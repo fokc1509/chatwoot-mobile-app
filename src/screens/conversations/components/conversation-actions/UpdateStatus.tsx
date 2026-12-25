@@ -82,6 +82,19 @@ const ATTENDANCE_CELLS: Record<AttendanceMenuItem, { value: StatusCollection; la
       value: { id: 'pending', icon: getStatusTypeIcon('pending') },
       labelKey: 'ATTENDANCE.MENU.IA',
     },
+    // Task 5: final icons and labels.
+    agendar: {
+      value: { id: 'open', icon: getStatusTypeIcon('open') },
+      labelKey: 'ATTENDANCE.MENU.AGENDAR',
+    },
+    aguardar: {
+      value: { id: 'open', icon: getStatusTypeIcon('snoozed') },
+      labelKey: 'ATTENDANCE.MENU.AGUARDAR',
+    },
+    retomar: {
+      value: { id: 'open', icon: getStatusTypeIcon('open') },
+      labelKey: 'ATTENDANCE.MENU.RETOMAR',
+    },
   };
 
 const filterStatusList = (status: ConversationStatus) => {
@@ -102,7 +115,11 @@ export const UpdateStatus = () => {
   // Bulk selection keeps the default status list.
   const attendanceItems = isMultipleConversationsSelected
     ? null
-    : attendanceMenuItems({ inbox, status: selectedConversation?.status });
+    : attendanceMenuItems({
+        inbox,
+        status: selectedConversation?.status,
+        labels: selectedConversation?.labels,
+      });
   const defaultStatusList = isMultipleConversationsSelected
     ? StatusList
     : filterStatusList(selectedConversation?.status || 'open');

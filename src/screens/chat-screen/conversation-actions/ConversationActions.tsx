@@ -104,7 +104,7 @@ export const ConversationActions = () => {
     }
   };
 
-  const attendanceItems = attendanceMenuItems({ inbox, status });
+  const attendanceItems = attendanceMenuItems({ inbox, status, labels: conversation?.labels });
   const onAttendanceAction = (item: AttendanceMenuItem) => {
     attendanceFlow.open(ATTENDANCE_MENU_FLOWS[item], { conversationId });
   };

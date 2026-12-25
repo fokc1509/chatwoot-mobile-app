@@ -50,7 +50,11 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   const isResolved = conversationStatus === CONVERSATION_STATUS.RESOLVED;
   // Commercial inbox: the resolve button becomes Descartar (reopen stays as is); hidden
   // while the inbox is still loading so the stock resolve never shows for it.
-  const statusAction = headerStatusAction({ inbox, status: conversationStatus });
+  const statusAction = headerStatusAction({
+    inbox,
+    status: conversationStatus,
+    labels: conversation?.labels,
+  });
   const isDiscardAction = statusAction === 'discard';
 
   const updateSlaStatus = useCallback(() => {

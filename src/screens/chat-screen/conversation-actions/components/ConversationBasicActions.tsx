@@ -103,12 +103,19 @@ const attendanceActionOptions: Record<AttendanceMenuItem, ConversationActionOpti
     actionStatus: 'pending',
     attendanceItem: 'ia',
   },
+  // Task 5: final icons and colors.
+  agendar: { ...conversationActionOptions[0], attendanceItem: 'agendar' },
+  aguardar: { ...conversationActionOptions[0], attendanceItem: 'aguardar' },
+  retomar: { ...conversationActionOptions[0], attendanceItem: 'retomar' },
 };
 
 const ATTENDANCE_LABEL_KEYS: Record<AttendanceMenuItem, string> = {
   descartar: 'ATTENDANCE.MENU.DESCARTAR',
   adiar: 'ATTENDANCE.MENU.ADIAR',
   ia: 'ATTENDANCE.MENU.IA',
+  agendar: 'ATTENDANCE.MENU.AGENDAR',
+  aguardar: 'ATTENDANCE.MENU.AGUARDAR',
+  retomar: 'ATTENDANCE.MENU.RETOMAR',
 };
 
 // Commercial inbox: "open" stays, the other status items become the attendance items.

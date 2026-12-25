@@ -3,10 +3,15 @@ import type { Inbox } from '@/types/Inbox';
 import type { Message } from '@/types/Message';
 import {
   ADIAR_MOTIVO_MIN,
+  AGUARDANDO_LANCAMENTO_LABEL,
   DISCARD_MOTIVOS,
+  LINHA_CORRETOR_LABEL,
   buildAdiarBody,
+  buildAgendarBody,
+  buildAguardarBody,
   buildClickBody,
   buildDiscardBody,
+  buildRetomarBody,
   buildSwitchToIaBody,
   canDirectDiscard,
   isCommercialInbox,
@@ -125,6 +130,8 @@ describe('resolveOptionFlow', () => {
     ['adiar_modal', 'adiar'],
     ['ia_confirm', 'ia'],
     ['enviar_msg_confirm', 'enviar_msg'],
+    ['agendar_modal', 'agendar'],
+    ['aguardar_modal', 'aguardar'],
   ])('frame %s → %s', (frame, flow) => {
     expect(resolveOptionFlow({ title: 'X', value: 'qualquer', frame }, ctx)).toBe(flow);
   });
@@ -146,6 +153,7 @@ describe('resolveOptionFlow', () => {
     ['adiar', 'adiar'],
     ['mover_ia', 'ia'],
     ['enviar_msg', 'enviar_msg'],
+    ['aguardar_lancamento', 'aguardar'],
   ])('legacy value %s → %s', (value, flow) => {
     expect(resolveOptionFlow({ title: 'X', value }, ctx)).toBe(flow);
   });
@@ -185,6 +193,13 @@ describe('resolveOptionFlow', () => {
     expect(resolveOptionFlow({ title: 'X', value: 'x', frame: 'discard' }, plain)).toBe('direct');
     expect(resolveOptionFlow({ title: 'X', value: 'descartar' }, plain)).toBe('direct');
     expect(resolveOptionFlow({ title: 'X', value: 'aprovar' }, plain)).toBe('direct');
+    expect(resolveOptionFlow({ title: 'X', value: 'x', frame: 'agendar_modal' }, plain)).toBe(
+      'direct',
+    );
+    expect(resolveOptionFlow({ title: 'X', value: 'x', frame: 'aguardar_modal' }, plain)).toBe(
+      'direct',
+    );
+    expect(resolveOptionFlow({ title: 'X', value: 'aguardar_lancamento' }, plain)).toBe('direct');
   });
 
   it('without followupExecutionId everything posts directly', () => {
@@ -220,6 +235,13 @@ describe('DISCARD_MOTIVOS', () => {
   });
 });
 
+describe('conversation labels', () => {
+  it('match the labels used by the server', () => {
+    expect(LINHA_CORRETOR_LABEL).toBe('fup-corretor');
+    expect(AGUARDANDO_LANCAMENTO_LABEL).toBe('aguardando-lancamento');
+  });
+});
+
 describe('body builders', () => {
   it('buildDiscardBody direct → discard', () => {
     expect(
@@ -250,6 +272,35 @@ describe('body builders', () => {
   it('buildSwitchToIaBody → switch_to_ia without parameters', () => {
     expect(buildSwitchToIaBody()).toEqual({
       action_type: 'switch_to_ia',
+      bucket: null,
+      motivo: null,
+    });
+  });
+
+  it('buildAgendarBody → agendar_visita with the visit fields', () => {
+    expect(
+      buildAgendarBody({ data: '2026-12-30', hora: '10:30', empreendimento: 'Alameda' }),
+    ).toEqual({
+      action_type: 'agendar_visita',
+      bucket: null,
+      motivo: null,
+      data: '2026-12-30',
+      hora: '10:30',
+      empreendimento: 'Alameda',
+    });
+  });
+
+  it('buildAguardarBody → aguardar_lancamento with motivo', () => {
+    expect(buildAguardarBody('aguarda Alameda')).toEqual({
+      action_type: 'aguardar_lancamento',
+      bucket: null,
+      motivo: 'aguarda Alameda',
+    });
+  });
+
+  it('buildRetomarBody → retomar_atendimento without parameters', () => {
+    expect(buildRetomarBody()).toEqual({
+      action_type: 'retomar_atendimento',
       bucket: null,
       motivo: null,
     });

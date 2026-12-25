@@ -6,7 +6,10 @@
 export type MessageOptionItem = {
   title: string;
   value: string;
-  /** Declared behavior: discard | adiar_modal | ia_confirm | enviar_msg_confirm. */
+  /**
+   * Declared behavior: discard | adiar_modal | ia_confirm | enviar_msg_confirm |
+   * agendar_modal | aguardar_modal.
+   */
   frame?: string;
 };
 
@@ -17,7 +20,10 @@ export type OptionFlow =
   | 'adiar'
   | 'ia'
   | 'enviar_msg'
-  | 'discard_request_legacy';
+  | 'discard_request_legacy'
+  | 'agendar'
+  | 'aguardar'
+  | 'retomar';
 
 export type DiscardBucket = 'reativacao' | 'descartado';
 
@@ -26,13 +32,25 @@ export type AttendanceActionType =
   | 'request_discard'
   | 'suggest_discard'
   | 'switch_to_ia'
-  | 'vigia_adiar';
+  | 'vigia_adiar'
+  | 'agendar_visita'
+  | 'aguardar_lancamento'
+  | 'retomar_atendimento';
+
+/** Visit chosen by the agent: `data` YYYY-MM-DD, `hora` HH:MM. */
+export type VisitaInput = { data: string; hora: string; empreendimento: string };
 
 /** Body of POST conversations/:id/attendance_action (same keys the web sends). */
 export type AttendanceActionBody = {
   action_type: AttendanceActionType;
   bucket: DiscardBucket | null;
   motivo: string | null;
+  /** agendar_visita only: YYYY-MM-DD. */
+  data?: string;
+  /** agendar_visita only: HH:MM. */
+  hora?: string;
+  /** agendar_visita only. */
+  empreendimento?: string;
 };
 
 /** Body of POST conversations/:id/interactive_messages. */

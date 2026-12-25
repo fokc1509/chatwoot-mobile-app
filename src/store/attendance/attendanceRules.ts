@@ -8,6 +8,7 @@ import type {
   InteractiveClickBody,
   MessageOptionItem,
   OptionFlow,
+  VisitaInput,
 } from './attendanceTypes';
 
 // Port of cw-arqos `helper/comercial.js` (isBotoesEnabled / Comercial.botoes?): the new
@@ -20,6 +21,13 @@ export const isCommercialInbox = (inbox: Inbox | null | undefined): boolean => {
   }
   return inbox?.customButtonLabels?.enabled === true;
 };
+
+// Conversation of the corretor's line (ResolveAction.vue isLinhaCorretor; the server's
+// Followups::PreReserva.linha_corretor? refuses a visit outside it).
+export const LINHA_CORRETOR_LABEL = 'fup-corretor';
+
+// Lead parked until a launch (`helper/attendanceFlow.js` AGUARDANDO_LANCAMENTO_LABEL).
+export const AGUARDANDO_LANCAMENTO_LABEL = 'aguardando-lancamento';
 
 export const DIRECT_DISCARD_PERMISSION = 'conversation_direct_discard';
 
@@ -44,6 +52,8 @@ const FRAME_FLOWS: Record<string, OptionFlow> = {
   adiar_modal: 'adiar',
   ia_confirm: 'ia',
   enviar_msg_confirm: 'enviar_msg',
+  agendar_modal: 'agendar',
+  aguardar_modal: 'aguardar',
 };
 
 // Legacy fallback (INTERCEPT_ACTION_TYPES): buttons without a frame routed by value.
@@ -52,6 +62,7 @@ const LEGACY_VALUE_FLOWS: Record<string, OptionFlow> = {
   adiar: 'adiar',
   mover_ia: 'ia',
   enviar_msg: 'enviar_msg',
+  aguardar_lancamento: 'aguardar',
 };
 
 const lookup = (map: Record<string, OptionFlow>, key: string): OptionFlow | undefined =>
@@ -123,6 +134,32 @@ export const buildAdiarBody = (motivo: string): AttendanceActionBody => ({
 
 export const buildSwitchToIaBody = (): AttendanceActionBody => ({
   action_type: 'switch_to_ia',
+  bucket: null,
+  motivo: null,
+});
+
+// A visit also carries its three fields (web ConversationApi.attendanceAction `extra`).
+export const buildAgendarBody = ({
+  data,
+  hora,
+  empreendimento,
+}: VisitaInput): AttendanceActionBody => ({
+  action_type: 'agendar_visita',
+  bucket: null,
+  motivo: null,
+  data,
+  hora,
+  empreendimento,
+});
+
+export const buildAguardarBody = (motivo: string): AttendanceActionBody => ({
+  action_type: 'aguardar_lancamento',
+  bucket: null,
+  motivo,
+});
+
+export const buildRetomarBody = (): AttendanceActionBody => ({
+  action_type: 'retomar_atendimento',
   bucket: null,
   motivo: null,
 });

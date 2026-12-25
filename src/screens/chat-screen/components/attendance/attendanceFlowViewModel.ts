@@ -122,6 +122,11 @@ export const flowActionBody = (
       return buildSwitchToIaBody();
     case 'enviar_msg':
       return null;
+    // Task 3
+    case 'agendar':
+    case 'aguardar':
+    case 'retomar':
+      return null;
   }
 };
 
