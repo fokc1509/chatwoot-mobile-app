@@ -122,18 +122,28 @@ A ligação toca primeiro para o responsável pela conversa, depois para um corr
 
 Isso cria algumas diferenças em relação ao app oficial:
 
-- **Quem está sem app e sem painel web aberto costuma ficar fora da roleta.** O time só inclui quem está "online". O
-  sinal de presença é da pessoa, não do aparelho: vale o app aberto ou o painel web aberto, com sinal nos últimos 20
-  segundos (valor padrão). Com só o painel aberto, o corretor é chamado, mas hoje só o navegador toca. O responsável
-  pela conversa e o agente padrão (usado quando não há time) tocam mesmo sem estar online. Fontes (servidor): `lib/online_status_tracker.rb`,
-  `app/services/whatsapp_calling/ring_candidates.rb`,
-  `app/javascript/shared/helpers/BaseActionCableConnector.js`.
-- **Já existe uma opção que muda isso, sem código.** No painel web, no menu do perfil, há a chave **"Marcar offline
-  automaticamente"**. Quem a desliga e fica com o status "online" continua na roleta com tudo fechado. O push de ligação
-  (itens 5 e 6) ainda é necessário para o celular tocar. Fonte (servidor):
+- **Quem entra na roleta.** O time só inclui quem está com o status "online" e cumpre uma de duas condições: tem o app
+  ou o painel web aberto (sinal nos últimos 20 segundos, valor padrão), ou está com a opção **"Marcar offline
+  automaticamente"** desligada. Essa chave fica no painel web, no menu do perfil. O sinal é da pessoa, não do aparelho:
+  com só o painel aberto, o corretor é chamado, mas hoje só o navegador toca. Fontes (servidor):
+  `lib/online_status_tracker.rb`, `app/services/whatsapp_calling/ring_candidates.rb`,
+  `app/javascript/shared/helpers/BaseActionCableConnector.js`,
   `app/javascript/dashboard/components-next/sidebar/SidebarProfileMenuStatus.vue`.
-- **O lado ruim dessa opção:** o corretor é chamado a qualquer hora, até ele mesmo se marcar como offline ou ocupado. E
-  cada corretor que não puder atender custa ao cliente mais 15 segundos de espera.
+- **Fora dessa regra:** o responsável pela conversa toca mesmo sem estar online. O agente padrão, usado quando não há
+  time, também, mas é pulado se estiver ocupado em outra ligação.
+- **Os corretores já devem estar com a opção desligada.** É o que dizem as anotações do servidor de agosto e novembro de
+  2026; falta conferir em produção, porque um usuário novo nasce com ela ligada. Se for assim, quem está com o status
+  "online" já é chamado hoje com tudo fechado, sem nada tocar no celular. Fontes (servidor):
+  `docs/followups/runbooks/2026-08-18-roleta-rotacao-justa.md`,
+  `docs/superpowers/specs/2026-11-01-roleta-quando-rodar-design.md`, `app/services/followups/runners/action.rb`,
+  `db/schema.rb`.
+- **O lado ruim da opção desligada:** o corretor é chamado a qualquer hora, até ele mesmo se marcar como offline ou
+  ocupado. Cada corretor que não puder atender custa ao cliente mais 15 segundos de espera, e isso provavelmente já
+  acontece hoje (hipótese). O push de ligação (itens 5 e 6) ajuda, porque faz o celular tocar.
+- **Mexer nisso também muda quem recebe leads.** A mesma lista de disponíveis é usada pela roleta de leads e pela
+  atribuição automática de conversas do Chatwoot. Religar a opção, ou o corretor se marcar como offline, afeta as três
+  coisas. Fontes (servidor): `app/services/followups/roleta/alocacao.rb`, `app/services/followups/runners/action.rb`,
+  `app/services/auto_assignment/agent_assignment_service.rb`, `app/models/concerns/inbox_agent_availability.rb`.
 - **O tempo é curto para celular bloqueado.** O app oficial conta com 60 segundos de toque; aqui são 15, e o push gasta
   parte disso (hipótese: quanto gasta, só medindo no aparelho). Os 60 segundos também
   estão fixos na parte nativa, então alinhar com a roleta exige mudar o app e gerar um build novo. Fontes:
@@ -172,7 +182,7 @@ A aba "Ligações" (fase 2) e as ligações do app oficial fazem coisas diferent
 - **Reserva:** você já decidiu a ordem: primeiro a ligação WhatsApp da inbox; se falhar, o discador. Ligação pelo
   discador não passa pelo servidor, então a roleta não sabe que o corretor está ocupado.
 - **Autorização da Meta:** se o cliente ainda não autorizou ligações, o servidor não liga. Ele tenta mandar ao
-  cliente um pedido de permissão; se o envio falhar, o app não fica sabendo. O app precisa tratar isso como caso próprio. Fonte (servidor):
+  cliente um pedido de permissão; se o envio falhar, a resposta ao app não diz; fica só um registro na conversa. O app precisa tratar isso como caso próprio. Fonte (servidor):
   `app/services/whatsapp_calling/outbound_call_service.rb`.
 
 ## O que falta
@@ -183,24 +193,24 @@ Os tamanhos são aproximados e supõem reaproveitar as telas do app oficial e o 
 - **Médio:** várias partes que precisam combinar, com testes.
 - **Grande:** peça nova, com rodadas de teste em aparelho.
 
-| #   | Item                                                                                                                                    | Onde                                            | Tamanho                                | Depende de                               |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------- | ---------------------------------------- |
-| 1   | Gerar builds de desenvolvimento novos (Android primeiro); os antigos não servem para este ramo                                          | build                                           | Pequeno, se compilar de primeira       | Seu OK                                   |
-| 2   | Reconhecer as inboxes da Arqos e os avisos `whatsapp_call.*`; mostrar a ligação nas telas prontas                                       | app                                             | Médio                                  | 1, para testar                           |
-| 3   | Atender, passar, desligar e ligar pela **Meta**, incluindo o pedido de permissão                                                        | app                                             | Médio                                  | 2                                        |
-| 4   | Áudio da **wzz**: tocar e gravar o som no formato dela, sem eco, com o app em segundo plano                                             | app (nativo), build                             | Grande                                 | 2 e um build novo                        |
-| 5   | Push de ligação no **Android**, com "pare de tocar", só para quem usa o app Arqos; conferir a permissão de tela cheia                   | servidor; app, se for preciso pedir a permissão | Médio                                  | 2                                        |
-| 6   | Push VoIP no **iPhone**: envio direto à Apple, também com "pare de tocar", com credencial guardada no servidor                          | servidor                                        | Médio                                  | 7, 8 e seu OK para a credencial          |
-| 7   | Registro do iPhone: enviar o `app_id`, separar dev de produção e valer para as inboxes da Arqos                                         | app, servidor                                   | Pequeno                                | 2                                        |
-| 8   | Chave de push da Apple (`.p8`), registro dos iPhones e primeiro build para iPhone físico                                                | conta Apple, build                              | Médio                                  | Conta Apple ativa e seu OK               |
-| 9a  | Manter na roleta quem está com tudo fechado, usando a opção que já existe ("Marcar offline automaticamente" desligada)                  | painel web, cada corretor                       | Sem código                             | 5 ou 6, para o celular tocar; pergunta 2 |
-| 9b  | Ou criar uma regra nova para isso, por exemplo por horário de trabalho                                                                  | servidor                                        | Médio                                  | 5 ou 6; pergunta 2                       |
-| 9c  | Tempo de toque: ajustar os 15 segundos da roleta e alinhar os 60 segundos fixos do app                                                  | servidor, app (nativo), build                   | Pequeno                                | Pergunta 3                               |
-| 10  | Parar de tocar no outro aparelho do mesmo corretor quando ele atende                                                                    | servidor, painel web, app                       | Médio                                  | 2; com o app fechado, 5 e 6              |
-| 11  | Botão Ligar da Fila de Ligações usar a inbox e cair no discador se falhar                                                               | app                                             | Pequeno                                | 3 ou 4; perguntas 1 e 4                  |
-| 12  | Marca e idioma: trocar logo e nome do Chatwoot e traduzir as telas nativas de chamada, hoje em inglês                                   | app (nativo), build                             | Pequeno                                | Build novo                               |
-| 13  | Testar em rede de operadora e, se o áudio da Meta falhar, contratar ou montar um servidor TURN (repassa o áudio quando a rede bloqueia) | servidor                                        | Pequeno para testar; médio se precisar | 3                                        |
-| 14  | Atualizar Expo e React Native para corrigir o consumo de memória, antes de publicar                                                     | app, build                                      | Médio                                  | Nada; melhor antes dos testes finais     |
+| #   | Item                                                                                                                                    | Onde                                            | Tamanho                                | Depende de                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------- | ------------------------------------ |
+| 1   | Gerar builds de desenvolvimento novos (Android primeiro); os antigos não servem para este ramo                                          | build                                           | Pequeno, se compilar de primeira       | Seu OK                               |
+| 2   | Reconhecer as inboxes da Arqos e os avisos `whatsapp_call.*`; mostrar a ligação nas telas prontas                                       | app                                             | Médio                                  | 1, para testar                       |
+| 3   | Atender, passar, desligar e ligar pela **Meta**, incluindo o pedido de permissão                                                        | app                                             | Médio                                  | 2                                    |
+| 4   | Áudio da **wzz**: tocar e gravar o som no formato dela, sem eco, com o app em segundo plano                                             | app (nativo), build                             | Grande                                 | 2 e um build novo                    |
+| 5   | Push de ligação no **Android**, com "pare de tocar", só para quem usa o app Arqos; conferir a permissão de tela cheia                   | servidor; app, se for preciso pedir a permissão | Médio                                  | 2                                    |
+| 6   | Push VoIP no **iPhone**: envio direto à Apple, também com "pare de tocar", com credencial guardada no servidor                          | servidor                                        | Médio                                  | 7, 8 e seu OK para a credencial      |
+| 7   | Registro do iPhone: enviar o `app_id`, separar dev de produção e valer para as inboxes da Arqos                                         | app, servidor                                   | Pequeno                                | 2                                    |
+| 8   | Chave de push da Apple (`.p8`), registro dos iPhones e primeiro build para iPhone físico                                                | conta Apple, build                              | Médio                                  | Conta Apple ativa e seu OK           |
+| 9a  | Conferir em produção quem está com a opção "Marcar offline automaticamente" desligada                                                   | servidor, só consulta                           | Sem código                             | Seu OK para a consulta               |
+| 9b  | Se você escolher, criar uma regra nova de quem é chamado, por exemplo por horário de trabalho                                           | servidor                                        | Médio                                  | 9a; pergunta 2                       |
+| 9c  | Tempo de toque: ajustar os 15 segundos da roleta e alinhar os 60 segundos fixos do app                                                  | servidor, app (nativo), build                   | Pequeno                                | Pergunta 3                           |
+| 10  | Parar de tocar no outro aparelho do mesmo corretor quando ele atende                                                                    | servidor, painel web, app                       | Médio                                  | 2; com o app fechado, 5 e 6          |
+| 11  | Botão Ligar da Fila de Ligações usar a inbox e cair no discador se falhar                                                               | app                                             | Pequeno                                | 3 ou 4; perguntas 1 e 4              |
+| 12  | Marca e idioma: trocar logo e nome do Chatwoot e traduzir as telas nativas de chamada, hoje em inglês                                   | app (nativo), build                             | Pequeno                                | Build novo                           |
+| 13  | Testar em rede de operadora e, se o áudio da Meta falhar, contratar ou montar um servidor TURN (repassa o áudio quando a rede bloqueia) | servidor                                        | Pequeno para testar; médio se precisar | 3                                    |
+| 14  | Atualizar Expo e React Native para corrigir o consumo de memória, antes de publicar                                                     | app, build                                      | Médio                                  | Nada; melhor antes dos testes finais |
 
 Detalhes que sustentam a tabela:
 
@@ -229,16 +239,23 @@ Detalhes que sustentam a tabela:
   Native 0.86.2.
 
 **Ordem recomendada:** Android antes do iPhone, porque não depende da Apple. Primeiro os itens 1 e 2, depois o provedor
-que você escolher (3 ou 4), depois 5, 9a (ou 9b), 9c e 10. O iPhone (6, 7 e 8) vem em seguida, reaproveitando tudo.
+que você escolher (3 ou 4), depois 5, 9b (se você escolher), 9c e 10. O item 9a pode ser feito já. O iPhone (6, 7 e 8) vem em seguida, reaproveitando tudo.
 
 ## Perguntas para o Felipe
 
 1. **Quais inboxes devem tocar no app primeiro?** Você já decidiu que Meta e wzz entram, conforme a inbox. A pergunta é
    a ordem. Se as primeiras forem só da Meta, o áudio da wzz (o item grande) pode ficar para depois. Se houver uma da
    wzz, ele vem antes. A Fila de Ligações usa a inbox comercial: ela terá ligação?
-2. **A roleta deve chamar o corretor que está sem o app e sem o painel web abertos?** Se sim, há dois caminhos. O
-   primeiro não tem código: cada corretor desliga "Marcar offline automaticamente" no painel e cuida do próprio status,
-   podendo ser chamado a qualquer hora. O segundo é criar uma regra nova, por exemplo só no horário de trabalho.
+2. **Quem está com tudo fechado deve continuar sendo chamado pela roleta?** Pelas anotações do servidor, isso já
+   acontece com quem está com o status "online" (a conferir, item 9a). As opções são:
+
+   - **manter como está:** o corretor cuida do próprio status e pode ser chamado a qualquer hora;
+   - **religar "Marcar offline automaticamente":** só é chamado quem tem o app ou o painel web aberto;
+   - **criar uma regra nova**, por exemplo só no horário de trabalho.
+
+   Atenção: religar a opção também muda quem recebe leads e conversas. Na regra nova, é preciso decidir se ela vale só
+   para ligações ou também para isso.
+
 3. **Quanto tempo deve tocar para cada corretor?** Hoje são 15 segundos. Podemos aumentar para todos ou só para quem
    será chamado no celular. Mais tempo por pessoa significa cliente esperando mais.
 4. **Se o cliente ainda não autorizou ligação pela Meta, o que o app faz?** Abre o discador na hora ou pergunta antes
