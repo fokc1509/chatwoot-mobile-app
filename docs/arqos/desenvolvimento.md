@@ -57,7 +57,8 @@ As ligações do app oficial ainda não funcionam com as inboxes da Arqos. O que
 
 **O que mudou no comportamento**
 
-- **Inboxes não comerciais:** em conversa pendente ou adiada, a ação do cabeçalho agora é "reabrir", como no oficial.
+- **Inboxes não comerciais:** em conversa pendente ou adiada, o botão do cabeçalho agora é "Abrir", como no oficial.
+  "Reabrir" aparece só nas resolvidas.
 - **Templates:** as telas de template do app oficial ficam escondidas pela constante `ARQOS_HIDE_UPSTREAM_TEMPLATES`
   (`src/constants/arqos.ts`). O único caminho continua sendo o da Arqos, pelo n8n.
 - **Modo escuro:** o app agora acompanha o tema do celular. As telas da Arqos ainda não foram revisadas para ele. No
@@ -70,7 +71,8 @@ As ligações do app oficial ainda não funcionam com as inboxes da Arqos. O que
 
 - Nada foi compilado nem aberto em aparelho depois da atualização. Só a geração dos projetos e o empacotamento do
   código foram conferidos.
-- No iPhone, verificar se o app dev abre e se conecta ao Metro. O `expo-dev-client` com o novo modo de abertura do
+- No iPhone, verificar se o app dev abre e se conecta ao Metro. O `expo-dev-client` (a peça que recebe o código ao vivo do
+  Metro) com o novo modo de abertura do
   oficial (`SceneDelegate`) é uma combinação nunca testada.
 - O Expo 57.0.7 com React Native 0.86.0 tem um defeito de consumo de memória. Está corrigido a partir do Expo 57.0.9
   com React Native 0.86.2. A correção ficou fora deste ramo por decisão e deve entrar antes da publicação.
