@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Dimensions, Pressable } from 'react-native';
+import { Dimensions, Pressable, View } from 'react-native';
+import { chunk } from 'lodash';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -9,11 +10,14 @@ import Animated, {
 
 import { Icon } from '@/components-next';
 import {
+  CalendarCheckIcon,
+  HourglassIcon,
   OpenIcon,
   ResolvedFilledIcon,
   PendingFilledIcon,
   SnoozedFilledIcon,
   Trash,
+  UndoIcon,
 } from '@/svg-icons';
 import { tailwind } from '@/theme';
 import { useHaptic, useScaleAnimation } from '@/utils';
@@ -38,7 +42,8 @@ type ConversationActionOptionsType = {
 };
 
 const SCREEN_WIDTH = Dimensions.get('screen').width;
-const ACTION_WIDTH = (SCREEN_WIDTH - 32 - 12 * 3) / 4;
+const ACTIONS_PER_ROW = 4;
+const ACTION_WIDTH = (SCREEN_WIDTH - 32 - 12 * (ACTIONS_PER_ROW - 1)) / ACTIONS_PER_ROW;
 
 const conversationActionOptions: ConversationActionOptionsType[] = [
   {
@@ -103,10 +108,33 @@ const attendanceActionOptions: Record<AttendanceMenuItem, ConversationActionOpti
     actionStatus: 'pending',
     attendanceItem: 'ia',
   },
-  // Task 5: final icons and colors.
-  agendar: { ...conversationActionOptions[0], attendanceItem: 'agendar' },
-  aguardar: { ...conversationActionOptions[0], attendanceItem: 'aguardar' },
-  retomar: { ...conversationActionOptions[0], attendanceItem: 'retomar' },
+  agendar: {
+    backgroundActionColor: 'bg-green-100',
+    backgroundActionPressedColor: 'bg-green-200',
+    borderActionColor: 'bg-green-700',
+    actionIcon: <CalendarCheckIcon stroke={tailwind.color('text-green-700') as string} />,
+    actionText: 'open',
+    actionStatus: 'open',
+    attendanceItem: 'agendar',
+  },
+  aguardar: {
+    backgroundActionColor: 'bg-violet-100',
+    backgroundActionPressedColor: 'bg-violet-200',
+    borderActionColor: 'bg-violet-700',
+    actionIcon: <HourglassIcon stroke={tailwind.color('text-violet-700') as string} />,
+    actionText: 'open',
+    actionStatus: 'open',
+    attendanceItem: 'aguardar',
+  },
+  retomar: {
+    backgroundActionColor: 'bg-blue-100',
+    backgroundActionPressedColor: 'bg-blue-200',
+    borderActionColor: 'bg-blue-700',
+    actionIcon: <UndoIcon stroke={tailwind.color('text-blue-700') as string} />,
+    actionText: 'open',
+    actionStatus: 'open',
+    attendanceItem: 'retomar',
+  },
 };
 
 const ATTENDANCE_LABEL_KEYS: Record<AttendanceMenuItem, string> = {
@@ -128,8 +156,10 @@ const buildAttendanceOptions = (items: AttendanceMenuItem[]): ConversationAction
 ];
 
 type ConversationActionOptionProps = {
-  index: number;
-  optionsCount: number;
+  /** Last tile of its row: no right margin. */
+  isLastInRow: boolean;
+  /** First row: tiles share the width. Wrapped rows keep the tile width to line up with it. */
+  fillRow: boolean;
   conversationAction: ConversationActionOptionsType;
   status: ConversationStatus | undefined;
   isMuted: boolean | false;
@@ -139,8 +169,8 @@ type ConversationActionOptionProps = {
 
 const ConversationActionOption = (props: ConversationActionOptionProps) => {
   const {
-    index,
-    optionsCount,
+    isLastInRow,
+    fillRow,
     conversationAction,
     status,
     updateConversationStatus,
@@ -188,9 +218,8 @@ const ConversationActionOption = (props: ConversationActionOptionProps) => {
 
   return (
     <Animated.View
-      style={[tailwind.style('flex-1', index !== optionsCount - 1 ? 'mr-3' : ''), animatedStyle]}>
+      style={[tailwind.style(fillRow ? 'flex-1' : '', isLastInRow ? '' : 'mr-3'), animatedStyle]}>
       <Pressable
-        key={index}
         style={({ pressed }) => [
           tailwind.style(
             'flex items-center justify-between rounded-xl pt-7 pb-3',
@@ -236,18 +265,22 @@ export const ConversationBasicActions = (props: ConversationBasicActionsProps) =
     : conversationActionOptions;
 
   return (
-    <Animated.View style={tailwind.style('flex flex-row justify-around px-4 pt-5')}>
-      {options.map((conversationAction, index) => (
-        <ConversationActionOption
-          key={index}
-          optionsCount={options.length}
-          onAttendanceAction={onAttendanceAction}
-          conversationAction={conversationAction}
-          status={status}
-          isMuted={isMuted}
-          updateConversationStatus={updateConversationStatus}
-          index={index}
-        />
+    <Animated.View style={tailwind.style('px-4 pt-5')}>
+      {chunk(options, ACTIONS_PER_ROW).map((row, rowIndex) => (
+        <View key={rowIndex} style={tailwind.style('flex flex-row', rowIndex > 0 ? 'mt-3' : '')}>
+          {row.map((conversationAction, index) => (
+            <ConversationActionOption
+              key={index}
+              isLastInRow={index === row.length - 1}
+              fillRow={rowIndex === 0}
+              onAttendanceAction={onAttendanceAction}
+              conversationAction={conversationAction}
+              status={status}
+              isMuted={isMuted}
+              updateConversationStatus={updateConversationStatus}
+            />
+          ))}
+        </View>
       ))}
     </Animated.View>
   );

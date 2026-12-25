@@ -56,10 +56,11 @@ const baseItems = (status: ConversationStatus | undefined): AttendanceMenuItem[]
  * - `null`: the inbox is not commercial, keep the default menu.
  * - `[]`: nothing but "open" (reopen) — snoozed conversation without the labels below, or
  *   inbox still loading.
- * Per status, as on the web dropdown: pending → Descartar; snoozed → none;
- * resolved → Adiar + IA; open (and unknown status) → Descartar + Adiar + IA.
- * Per label: the corretor's line adds Agendar in any status and Aguardar when open; a lead
- * awaiting a launch gets Retomar instead of Aguardar and Adiar (it is never snoozed).
+ * Base list per status, before the label rules (as on the web dropdown): pending → Descartar;
+ * snoozed → none; resolved → Adiar + IA; open (and unknown status) → Descartar + Adiar + IA.
+ * The labels then change that list: the corretor's line adds Agendar in any status and
+ * Aguardar when open; a lead awaiting a launch gets Retomar instead of Aguardar and Adiar
+ * (it is never snoozed).
  */
 export const attendanceMenuItems = ({
   inbox,

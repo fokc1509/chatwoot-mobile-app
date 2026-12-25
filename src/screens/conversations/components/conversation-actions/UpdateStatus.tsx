@@ -17,7 +17,7 @@ import { conversationActions } from '@/store/conversation/conversationActions';
 import { setCurrentState } from '@/store/conversation/conversationHeaderSlice';
 import i18n from '@/i18n';
 import { StatusOptions } from '@/types';
-import { Trash } from '@/svg-icons';
+import { CalendarCheckIcon, HourglassIcon, Trash, UndoIcon } from '@/svg-icons';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import {
   ATTENDANCE_MENU_FLOWS,
@@ -82,17 +82,16 @@ const ATTENDANCE_CELLS: Record<AttendanceMenuItem, { value: StatusCollection; la
       value: { id: 'pending', icon: getStatusTypeIcon('pending') },
       labelKey: 'ATTENDANCE.MENU.IA',
     },
-    // Task 5: final icons and labels.
     agendar: {
-      value: { id: 'open', icon: getStatusTypeIcon('open') },
+      value: { id: 'open', icon: <CalendarCheckIcon /> },
       labelKey: 'ATTENDANCE.MENU.AGENDAR',
     },
     aguardar: {
-      value: { id: 'open', icon: getStatusTypeIcon('snoozed') },
+      value: { id: 'open', icon: <HourglassIcon /> },
       labelKey: 'ATTENDANCE.MENU.AGUARDAR',
     },
     retomar: {
-      value: { id: 'open', icon: getStatusTypeIcon('open') },
+      value: { id: 'open', icon: <UndoIcon /> },
       labelKey: 'ATTENDANCE.MENU.RETOMAR',
     },
   };

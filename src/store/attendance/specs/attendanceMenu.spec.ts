@@ -73,6 +73,9 @@ describe('attendanceMenuItems by label', () => {
     ['snoozed', [corretor], ['agendar']],
     ['snoozed', [], []],
     ['resolved', [corretor], ['agendar', 'adiar', 'ia']],
+    ['resolved', [aguardando], ['retomar', 'ia']],
+    ['pending', [aguardando], ['descartar', 'retomar']],
+    ['snoozed', [aguardando], ['retomar']],
     ['open', undefined, ['descartar', 'adiar', 'ia']],
   ] as [ConversationStatus, string[] | undefined, AttendanceMenuItem[]][])(
     '%s with labels %j → %j',
