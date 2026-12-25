@@ -11,6 +11,7 @@ import type {
 } from '@/store/attendance/attendanceTypes';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { tailwind } from '@/theme';
+import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import {
   approvalBannerModel,
@@ -75,7 +76,9 @@ export const ApprovalBanner = ({ conversationId }: { conversationId: number }) =
       setStatus(null);
       refresh();
     } catch (error) {
-      showToast({ message: narrowAttendanceError(error).message });
+      if (!isCanceledError(error)) {
+        showToast({ message: narrowAttendanceError(error).message });
+      }
     } finally {
       sendingRef.current = false;
       setSending(false);

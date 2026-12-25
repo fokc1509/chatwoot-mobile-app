@@ -1,6 +1,6 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
 
-import { getHttpStatus } from '@/utils/httpUtils';
+import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { filterVisibleTemplates, normalizeTemplateRow } from './metaTemplateNormalize';
 import { getTemplateErrorMessage, MetaTemplateService } from './metaTemplateService';
 import type { MetaInboxConfig, MetaTemplate } from './metaTemplateTypes';
@@ -37,6 +37,7 @@ const fetchTemplates = createAsyncThunk<
     );
     return { inboxId, templates };
   } catch (error) {
+    if (isCanceledError(error)) throw error;
     return rejectWithValue({ inboxId, status: getHttpStatus(error) });
   }
 });
@@ -49,23 +50,29 @@ export const metaTemplateActions = {
   syncTemplates: createAsyncThunk<void, number, { rejectValue: string }>(
     'metaTemplates/syncTemplates',
     async (inboxId, { dispatch, rejectWithValue }) => {
+      let canceled = false;
       try {
         await MetaTemplateService.sync(inboxId);
       } catch (error) {
+        canceled = isCanceledError(error);
+        if (canceled) throw error;
         return rejectWithValue(getTemplateErrorMessage(error));
       } finally {
-        await dispatch(fetchTemplates(inboxId));
+        // After an account switch the inbox is not in the active account: the refetch
+        // would be denied and hide its template button.
+        if (!canceled) await dispatch(fetchTemplates(inboxId));
       }
     },
   ),
 
-  /** Never fails: a missing endpoint or any error means "free text only". */
+  /** A missing endpoint or any error means "free text only"; only a cancellation rejects. */
   fetchEmpreendimentos: createAsyncThunk<string[]>(
     'metaTemplates/fetchEmpreendimentos',
     async () => {
       try {
         return await MetaTemplateService.empreendimentos();
-      } catch {
+      } catch (error) {
+        if (isCanceledError(error)) throw error;
         return [];
       }
     },

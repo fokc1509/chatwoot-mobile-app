@@ -12,7 +12,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import { TAB_BAR_HEIGHT } from '@/constants';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import I18n from '@/i18n';
 import type { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
@@ -30,6 +29,8 @@ import {
 import { setTab } from '@/store/ligacao/ligacaoSlice';
 import type { LigacaoJanela, LigacaoLead, LigacaoTab } from '@/store/ligacao/ligacaoTypes';
 import { tailwind } from '@/theme';
+import { useTabBarHeight } from '@/utils';
+import { isCanceledError } from '@/utils/httpUtils';
 import { startLeadCall } from '@/utils/leadCall';
 import { showToast } from '@/utils/toastUtils';
 import { LigacaoFilters } from './components/LigacaoFilters';
@@ -54,12 +55,15 @@ const errorMessage = (error: unknown): string =>
   typeof error === 'string' && error ? error : I18n.t('LIGACOES.ERRORS.GENERIC');
 
 const toastError = (error: unknown) => {
+  // The account was switched meanwhile: the failure is not about what is on screen.
+  if (isCanceledError(error)) return;
   showToast({ message: errorMessage(error) });
 };
 
 const LigacoesScreen = () => {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<Navigation>();
+  const tabBarHeight = useTabBarHeight();
 
   const leads = useAppSelector(selectVisibleLeads);
   const minhaReserva = useAppSelector(selectMinhaReserva);
@@ -99,9 +103,7 @@ const LigacoesScreen = () => {
 
   const fetchWithFeedback = useCallback(
     (dias: LigacaoJanela | undefined) =>
-      dispatch(ligacaoActions.fetchLigacoes(dias))
-        .unwrap()
-        .catch(() => toastError(null)),
+      dispatch(ligacaoActions.fetchLigacoes(dias)).unwrap().catch(toastError),
     [dispatch],
   );
 
@@ -195,7 +197,10 @@ const LigacoesScreen = () => {
         })
         // A refused summary keeps the modal open with the text typed and the
         // error shown inline.
-        .catch(error => setResumoError(errorMessage(error)))
+        .catch(error => {
+          if (isCanceledError(error)) setResumo(null);
+          else setResumoError(errorMessage(error));
+        })
         .finally(() => setIsSavingResumo(false));
     },
     [dispatch, isSavingResumo, openConversation, resumo],
@@ -283,7 +288,7 @@ const LigacoesScreen = () => {
               {I18n.t('LIGACOES.EMPTY')}
             </Text>
           }
-          contentContainerStyle={tailwind.style(`pb-[${TAB_BAR_HEIGHT + 16}px]`)}
+          contentContainerStyle={tailwind.style(`pb-[${tabBarHeight + 16}px]`)}
           showsVerticalScrollIndicator={false}
         />
       )}

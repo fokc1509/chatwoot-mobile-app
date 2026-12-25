@@ -4,7 +4,7 @@ import I18n from '@/i18n';
 
 import { ConversationService } from '@/store/conversation/conversationService';
 import { updateConversation } from '@/store/conversation/conversationSlice';
-import { getHttpStatus } from '@/utils/httpUtils';
+import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { buildClickBody } from './attendanceRules';
 import { AttendanceService, getAttendanceErrorMessage } from './attendanceService';
 import type { AttendanceActionBody, AttendanceStatus, MessageOptionItem } from './attendanceTypes';
@@ -96,6 +96,7 @@ export const attendanceActions = {
           buildClickBody({ item, messageId, frameConfirmed }),
         );
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(toAttendanceError(error));
       }
       // Best-effort refresh: the click already succeeded.
@@ -109,6 +110,7 @@ export const attendanceActions = {
       try {
         await AttendanceService.action(conversationId, body);
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(toAttendanceError(error));
       }
       dispatch(refreshConversation(conversationId));
@@ -122,6 +124,7 @@ export const attendanceActions = {
       try {
         return await AttendanceService.status(conversationId);
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(toAttendanceError(error));
       }
     },

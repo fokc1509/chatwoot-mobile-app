@@ -20,6 +20,7 @@ import {
 } from '@/store/meta-template/metaTemplateSelectors';
 import type { MetaTemplate } from '@/store/meta-template/metaTemplateTypes';
 import { tailwind } from '@/theme';
+import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { FilterSelect } from './components/FilterSelect';
 import { ScreenHeader } from './components/ScreenHeader';
@@ -82,7 +83,10 @@ const MetaTemplatePickerScreen = ({ navigation, route }: Props) => {
 
   const handleRefresh = async () => {
     const result = await dispatch(metaTemplateActions.syncTemplates(inboxId));
-    if (metaTemplateActions.syncTemplates.rejected.match(result)) {
+    if (
+      metaTemplateActions.syncTemplates.rejected.match(result) &&
+      !isCanceledError(result.error)
+    ) {
       const message = result.payload;
       showToast({
         message:

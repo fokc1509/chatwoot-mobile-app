@@ -2,6 +2,7 @@ import type { AxiosRequestConfig } from 'axios';
 
 import { apiService } from '@/services/APIService';
 import I18n from '@/i18n';
+import { isCanceledError } from '@/utils/httpUtils';
 import type { EmpreendimentosResponse, MetaTemplateRow } from './metaTemplateTypes';
 
 // The server answers permission denials with 401/403, which the global handler
@@ -22,6 +23,7 @@ export class MetaTemplateService {
   }
 
   // Endpoint may be absent on older servers (404): any failure means "free text only".
+  // A cancellation is rethrown, so it cannot empty the list of the account switched to.
   static async empreendimentos(): Promise<string[]> {
     try {
       const response = await apiService.get<EmpreendimentosResponse>('empreendimentos', {
@@ -31,7 +33,8 @@ export class MetaTemplateService {
       return Array.isArray(nomes)
         ? nomes.filter((nome): nome is string => typeof nome === 'string')
         : [];
-    } catch {
+    } catch (error) {
+      if (isCanceledError(error)) throw error;
       return [];
     }
   }

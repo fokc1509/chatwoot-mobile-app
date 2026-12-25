@@ -1,9 +1,11 @@
+import axios from 'axios';
 import { configureStore, type AnyAction, type Middleware } from '@reduxjs/toolkit';
 
 import { ConversationService } from '@/store/conversation/conversationService';
 import conversationReducer, { addConversation } from '@/store/conversation/conversationSlice';
 import type { Conversation } from '@/types/Conversation';
 import { attendanceActions, narrowAttendanceError } from '../attendanceActions';
+import { buildSwitchToIaBody } from '../attendanceRules';
 import { AttendanceService } from '../attendanceService';
 import type { AttendanceStatus } from '../attendanceTypes';
 
@@ -33,6 +35,8 @@ const mockedFetchConversation = ConversationService.fetchConversation as jest.Mo
 const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 
+const canceledError = () => new axios.CanceledError('Ignoring response for a previous account');
+
 const setupStore = () => {
   const dispatched: AnyAction[] = [];
   const recorder: Middleware = () => next => action => {
@@ -56,6 +60,30 @@ describe('attendanceActions', () => {
     jest.resetAllMocks();
     mockedFetchConversation.mockResolvedValue({ conversation: { id: 42 } });
   });
+
+  it.each([
+    ['click', () => attendanceActions.clickOption({ conversationId: 42, item, messageId: 7 })],
+    [
+      'action',
+      () =>
+        attendanceActions.runAttendanceAction({
+          conversationId: 42,
+          body: buildSwitchToIaBody(),
+        }),
+    ],
+    ['status', () => attendanceActions.fetchAttendanceStatus(42)],
+  ] as const)(
+    '%s canceled by an account switch rejects as canceled, without a message or a refresh',
+    async (name, action) => {
+      mockedService[name].mockRejectedValue(canceledError());
+      const { store, dispatched } = setupStore();
+
+      const result = await store.dispatch(action() as unknown as AnyAction);
+
+      expect(result).toMatchObject({ error: { name: 'CanceledError' }, payload: undefined });
+      expect(types(dispatched)).not.toContain(REFRESH);
+    },
+  );
 
   describe('clickOption', () => {
     it('posts the click body built from the item and refreshes the conversation', async () => {

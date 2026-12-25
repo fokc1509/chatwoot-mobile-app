@@ -1,6 +1,7 @@
 import { createSlice, isAnyOf, type AnyAction, type PayloadAction } from '@reduxjs/toolkit';
 import { REHYDRATE } from 'redux-persist';
 
+import { isCanceledError } from '@/utils/httpUtils';
 import { ligacaoActions, type LigacaoListError, type LigacaoListPayload } from './ligacaoActions';
 import type { LigacaoState, LigacaoTab } from './ligacaoTypes';
 
@@ -93,6 +94,10 @@ const ligacaoSlice = createSlice({
         }
       })
       .addMatcher(isAnyOf(...fetchActions.map(thunk => thunk.rejected)), (state, action) => {
+        // Canceled by an account switch: the check of the new account is already running.
+        if (isCanceledError(action.error)) {
+          return;
+        }
         const error = action.payload as LigacaoListError | undefined;
         if (error && error.accountId !== state.accountId) {
           return; // late failure from a previous account

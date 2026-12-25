@@ -1,6 +1,7 @@
 import { createSlice, type AnyAction } from '@reduxjs/toolkit';
 import { REHYDRATE } from 'redux-persist';
 
+import { isCanceledError } from '@/utils/httpUtils';
 import { metaTemplateActions } from './metaTemplateActions';
 import type { MetaTemplateInboxState, MetaTemplateState } from './metaTemplateTypes';
 
@@ -72,7 +73,10 @@ const metaTemplateSlice = createSlice({
       .addCase(metaTemplateActions.fetchEmpreendimentos.fulfilled, (state, action) => {
         state.empreendimentos = action.payload;
       })
-      .addCase(metaTemplateActions.fetchEmpreendimentos.rejected, state => {
+      .addCase(metaTemplateActions.fetchEmpreendimentos.rejected, (state, action) => {
+        if (isCanceledError(action.error)) {
+          return;
+        }
         state.empreendimentos = [];
       });
   },

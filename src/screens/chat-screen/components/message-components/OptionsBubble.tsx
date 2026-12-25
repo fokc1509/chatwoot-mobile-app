@@ -8,6 +8,7 @@ import { selectConversationById } from '@/store/conversation/conversationSelecto
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import { tailwind } from '@/theme';
 import { Message } from '@/types';
+import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { useAttendanceFlow } from '../attendance/AttendanceFlowHost';
 import { MarkdownBubble } from './MarkdownBubble';
@@ -45,7 +46,9 @@ export const OptionsBubble = ({ item, variant }: OptionsBubbleProps) => {
         attendanceActions.clickOption({ conversationId, item: option, messageId: item.id }),
       ).unwrap();
     } catch (error) {
-      showToast({ message: narrowAttendanceError(error).message });
+      if (!isCanceledError(error)) {
+        showToast({ message: narrowAttendanceError(error).message });
+      }
     } finally {
       sendingRef.current = false;
       setSending(false);

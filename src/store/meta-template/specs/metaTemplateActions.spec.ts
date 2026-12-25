@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { configureStore, type AnyAction, type Middleware } from '@reduxjs/toolkit';
 
 import { metaTemplateActions } from '../metaTemplateActions';
@@ -31,6 +32,8 @@ const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 
 const INBOX_ID = 5;
+
+const canceledError = () => new axios.CanceledError('Ignoring response for a previous account');
 
 const setupStore = (metaInboxConfig?: MetaInboxConfig) => {
   const dispatched: AnyAction[] = [];
@@ -136,6 +139,44 @@ describe('metaTemplateActions', () => {
       await store.dispatch(metaTemplateActions.fetchTemplates(INBOX_ID));
 
       expect(store.getState().metaTemplates.byInbox[INBOX_ID].templates).toHaveLength(2);
+    });
+  });
+
+  describe('requests canceled by an account switch', () => {
+    it('fetchTemplates keeps the last known access and list and stops loading', async () => {
+      mockedService.list.mockResolvedValueOnce([row(1, 'a_b_c_d')]);
+      const { store } = setupStore({ enabled: true });
+      await store.dispatch(metaTemplateActions.fetchTemplates(INBOX_ID));
+      mockedService.list.mockRejectedValueOnce(canceledError());
+
+      const result = await store.dispatch(metaTemplateActions.fetchTemplates(INBOX_ID));
+
+      expect(result).toMatchObject({ error: { name: 'CanceledError' }, payload: undefined });
+      const entry = store.getState().metaTemplates.byInbox[INBOX_ID];
+      expect(entry).toMatchObject({ access: true, isLoading: false });
+      expect(entry.templates).toHaveLength(1);
+    });
+
+    it('syncTemplates does not refetch the old inbox under the new account', async () => {
+      mockedService.sync.mockRejectedValue(canceledError());
+      const { store } = setupStore({ enabled: true });
+
+      const result = await store.dispatch(metaTemplateActions.syncTemplates(INBOX_ID));
+
+      expect(result).toMatchObject({ error: { name: 'CanceledError' }, payload: undefined });
+      expect(mockedService.list).not.toHaveBeenCalled();
+      expect(store.getState().metaTemplates.byInbox[INBOX_ID].isLoading).toBe(false);
+    });
+
+    it('fetchEmpreendimentos keeps the names already loaded for the new account', async () => {
+      mockedService.empreendimentos.mockResolvedValueOnce(['Alameda']);
+      const { store } = setupStore();
+      await store.dispatch(metaTemplateActions.fetchEmpreendimentos());
+      mockedService.empreendimentos.mockRejectedValueOnce(canceledError());
+
+      await store.dispatch(metaTemplateActions.fetchEmpreendimentos());
+
+      expect(store.getState().metaTemplates.empreendimentos).toEqual(['Alameda']);
     });
   });
 

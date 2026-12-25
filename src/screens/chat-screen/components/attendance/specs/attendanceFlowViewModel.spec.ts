@@ -488,6 +488,24 @@ describe('submitFlow', () => {
     });
   });
 
+  it('a request canceled by an account switch closes silently and skips the click', async () => {
+    const deps = makeDeps({
+      runAction: jest.fn().mockRejectedValue({ name: 'CanceledError', message: 'canceled' }),
+    });
+    const session = openSession('adiar', {
+      conversationId: 7,
+      replayClick: { item, messageId: 9 },
+    });
+    const result = await submitFlow(deps, session, { adiarMotivo: 'retomar dia 15' });
+    expect(result).toEqual({ status: 'canceled' });
+    expect(deps.clickOption).not.toHaveBeenCalled();
+    expect(flowOutcome('adiar', { status: 'canceled' })).toEqual({
+      close: true,
+      toast: null,
+      inlineError: null,
+    });
+  });
+
   it('a serialized thunk crash also falls back to the generic error', async () => {
     const deps = makeDeps({
       runAction: jest.fn().mockRejectedValue({ name: 'TypeError', message: 'x is undefined' }),

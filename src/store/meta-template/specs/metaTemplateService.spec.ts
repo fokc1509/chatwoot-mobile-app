@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 import { apiService } from '@/services/APIService';
 import { getTemplateErrorMessage, MetaTemplateService } from '../metaTemplateService';
 import { mockMetaTemplateRow } from './metaTemplateMockData';
@@ -70,6 +72,12 @@ describe('MetaTemplateService', () => {
   it('empreendimentos() returns [] on a 404 rejection', async () => {
     (apiService.get as jest.Mock).mockRejectedValueOnce({ response: { status: 404 } });
     await expect(MetaTemplateService.empreendimentos()).resolves.toEqual([]);
+  });
+
+  it('empreendimentos() rethrows a request canceled by an account switch', async () => {
+    const canceled = new axios.CanceledError('Ignoring response for a previous account');
+    (apiService.get as jest.Mock).mockRejectedValueOnce(canceled);
+    await expect(MetaTemplateService.empreendimentos()).rejects.toBe(canceled);
   });
 
   it('empreendimentos() returns [] for a malformed body and drops non-strings', async () => {

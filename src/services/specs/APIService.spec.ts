@@ -1,15 +1,17 @@
 import { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 
 import { apiService } from '@/services/APIService';
+import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
 const mockDispatch = jest.fn();
+let mockAccountId = 1;
 
 jest.mock('@/store/storeAccessor', () => ({
   getStore: () => ({
     dispatch: mockDispatch,
     getState: () => ({
-      auth: { headers: null, user: { account_id: 1 } },
+      auth: { headers: null, user: { account_id: mockAccountId } },
       settings: { installationUrl: 'https://example.test/' },
     }),
   }),
@@ -48,7 +50,24 @@ const requestWith = (status: number, extra: AxiosRequestConfig = {}) =>
 describe('APIService response interceptor', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAccountId = 1;
   });
+
+  it.each([true, false])(
+    'cancels a request whose account was switched away from (skipGlobalErrorHandler: %s)',
+    async skipGlobalErrorHandler => {
+      const switchThenFail = (config: InternalAxiosRequestConfig) => {
+        mockAccountId = 2;
+        return failingAdapter(401)(config);
+      };
+      const error = await apiService
+        .get('ligacoes', { adapter: switchThenFail, skipGlobalErrorHandler })
+        .catch(e => e);
+      expect(isCanceledError(error)).toBe(true);
+      expect(mockDispatch).not.toHaveBeenCalled();
+      expect(showToast).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects without logout or toast when skipGlobalErrorHandler is set (401)', async () => {
     await expect(requestWith(401, { skipGlobalErrorHandler: true })).rejects.toMatchObject({

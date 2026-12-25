@@ -16,6 +16,7 @@ import type {
   MessageOptionItem,
   OptionFlow,
 } from '@/store/attendance/attendanceTypes';
+import { isCanceledError } from '@/utils/httpUtils';
 import {
   EMPTY_VISITA_FORM,
   visitaErrorKey,
@@ -240,7 +241,9 @@ export interface FlowDeps {
 export type FlowResult =
   | { status: 'success'; messageKey: string }
   | { status: 'error'; code?: string; reason?: string; message: string }
-  | { status: 'invalid' };
+  | { status: 'invalid' }
+  /** The account was switched while the request was in flight. */
+  | { status: 'canceled' };
 
 // Thunk rejections carry an AttendanceError; anything else is the generic error.
 const toFlowError = (error: unknown): FlowResult => ({
@@ -275,6 +278,7 @@ export const submitFlow = async (
       });
     }
   } catch (error) {
+    if (isCanceledError(error)) return { status: 'canceled' };
     return toFlowError(error);
   }
   return { status: 'success', messageKey: successMessageKey(flow, body) };
@@ -294,6 +298,7 @@ export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutco
   if (result.status === 'success') {
     return { close: true, toast: I18n.t(result.messageKey), inlineError: null };
   }
+  if (result.status === 'canceled') return { close: true, toast: null, inlineError: null };
   if (result.status === 'invalid') return { close: false, toast: null, inlineError: null };
   if (flow === 'adiar') {
     const inlineError =

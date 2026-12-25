@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { configureStore, type AnyAction, type Middleware } from '@reduxjs/toolkit';
 
 import { ligacaoActions } from '../ligacaoActions';
@@ -29,6 +30,8 @@ const mockedService = LigacaoService as jest.Mocked<typeof LigacaoService>;
 const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 
+const canceledError = () => new axios.CanceledError('Ignoring response for a previous account');
+
 const setupStore = (ligacoes: Partial<LigacaoState> = {}, accountId = 1) => {
   const dispatched: AnyAction[] = [];
   const recorder: Middleware = () => next => action => {
@@ -52,6 +55,44 @@ const types = (actions: AnyAction[]) => actions.map(action => action.type);
 describe('ligacaoActions', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+  });
+
+  describe('requests canceled by an account switch', () => {
+    it.each([
+      ['reservar', () => ligacaoActions.reservar(42)],
+      ['liberar', () => ligacaoActions.liberar(42)],
+      ['puxar', () => ligacaoActions.puxar(42)],
+      ['resumo', () => ligacaoActions.resumo({ displayId: 42, texto: 'x' })],
+    ] as const)('%s rejects as canceled, without an error message', async (name, action) => {
+      mockedService[name].mockRejectedValue(canceledError());
+      mockedService.list.mockResolvedValue(mockLigacaoListResponse);
+      const { store } = setupStore();
+
+      const result = await store.dispatch(action() as unknown as AnyAction);
+
+      expect(result).toMatchObject({ error: { name: 'CanceledError' }, payload: undefined });
+      expect(store.getState().ligacoes.pendingDisplayId).toBeNull();
+    });
+
+    it('a canceled list leaves the state to the request of the new account', async () => {
+      const { store } = setupStore({ accessByAccount: { 1: true } });
+      mockedService.list.mockImplementationOnce(async () => {
+        // The check of the new account is already running when the old one is canceled.
+        store.dispatch({
+          type: ligacaoActions.checkAccess.pending.type,
+          meta: { arg: undefined, requestId: 'new', requestStatus: 'pending', accountId: 2 },
+        });
+        throw canceledError();
+      });
+
+      const result = await store.dispatch(ligacaoActions.fetchLigacoes(30));
+
+      expect(result).toMatchObject({ error: { name: 'CanceledError' }, payload: undefined });
+      const state = store.getState().ligacoes;
+      expect(state.accountId).toBe(2);
+      expect(state.isLoading).toBe(true);
+      expect(state.accessByAccount).toEqual({ 1: true });
+    });
   });
 
   describe('checkAccess', () => {

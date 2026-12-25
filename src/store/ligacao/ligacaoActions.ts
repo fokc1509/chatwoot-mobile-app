@@ -1,5 +1,6 @@
 import { createAction, createAsyncThunk } from '@reduxjs/toolkit';
 
+import { isCanceledError } from '@/utils/httpUtils';
 import { getHttpStatus, getLigacaoErrorMessage, LigacaoService } from './ligacaoService';
 import type {
   LigacaoJanela,
@@ -47,6 +48,7 @@ const listThunk = <Arg>(
         const response = await LigacaoService.list(resolveDias(arg, getState));
         return { accountId, response };
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue({ accountId, status: getHttpStatus(error) });
       }
     },
@@ -82,6 +84,7 @@ export const ligacaoActions = {
           )?.lead ?? null;
         dispatch(reservaConfirmada({ display_id: displayId, lead, until, telefone }));
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(getLigacaoErrorMessage(error));
       } finally {
         await dispatch(fetchLigacoes(currentJanela(getState)));
@@ -95,6 +98,7 @@ export const ligacaoActions = {
       try {
         await LigacaoService.liberar(displayId);
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(getLigacaoErrorMessage(error));
       } finally {
         await dispatch(fetchLigacoes(currentJanela(getState)));
@@ -110,6 +114,7 @@ export const ligacaoActions = {
         const response = await LigacaoService.puxar(displayId);
         return response.display_id;
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(getLigacaoErrorMessage(error));
       } finally {
         await dispatch(fetchLigacoes(currentJanela(getState)));
@@ -123,6 +128,7 @@ export const ligacaoActions = {
       try {
         await LigacaoService.resumo(displayId, texto);
       } catch (error) {
+        if (isCanceledError(error)) throw error;
         return rejectWithValue(getLigacaoErrorMessage(error));
       } finally {
         await dispatch(fetchLigacoes(currentJanela(getState)));

@@ -38,6 +38,7 @@ import {
   parseTemplateVariables,
 } from '@/store/meta-template/metaTemplateVariables';
 import { tailwind } from '@/theme';
+import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { FieldInput } from './components/FieldInput';
 import { MediaLibrary } from './components/MediaLibrary';
@@ -183,7 +184,7 @@ const FillForm = ({ navigation, route, template }: FillFormProps) => {
     } catch (sendError) {
       sendingRef.current = false;
       // Shown on the screen, form kept as typed.
-      setError(getTemplateErrorMessage(sendError));
+      if (!isCanceledError(sendError)) setError(getTemplateErrorMessage(sendError));
       setIsSending(false);
     }
   };
