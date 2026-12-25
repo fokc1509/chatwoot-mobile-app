@@ -139,8 +139,9 @@ export function SearchContent({
   if (isSearchCompleted && !hasResults && !anySectionErrored && searchText.trim().length >= 2) {
     const sectionLabel =
       activeTab === 'all'
-        ? 'Results'
-        : i18n.t(SEARCH_SECTIONS.find(s => s.id === activeTab)?.labelKey || '') || 'Results';
+        ? i18n.t('SEARCH.ALL_RESULTS')
+        : i18n.t(SEARCH_SECTIONS.find(s => s.id === activeTab)?.labelKey || '') ||
+          i18n.t('SEARCH.ALL_RESULTS');
     return <SearchEmptyState sectionLabel={sectionLabel} searchQuery={searchQuery} />;
   }
 

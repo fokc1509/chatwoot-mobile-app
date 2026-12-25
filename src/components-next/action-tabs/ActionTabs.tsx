@@ -8,8 +8,9 @@ import Svg, { Path } from 'react-native-svg';
 import { useContainerWidth, useRefsContext } from '@/context';
 import { IOS_DESIGN, useHaptic, useScaleAnimation } from '@/utils';
 import { Icon } from '../common';
-import { useAppDispatch } from '@/hooks';
+import { useAppDispatch, useAppSelector } from '@/hooks';
 import { setActionState } from '@/store/conversation/conversationActionSlice';
+import { selectSelectedIds } from '@/store/conversation/conversationSelectedSlice';
 import { ACTION_TAB_HEIGHT, IOS_BAR_WIDTH } from './actionTabsLayout';
 import { ActionTabBarBackground } from './ActionTabBarBackground';
 import { IOSActionBar } from './IOSActionBar';
@@ -91,16 +92,20 @@ export const ActionTabs = () => {
   const dispatch = useAppDispatch();
 
   const { actionsModalSheetRef } = useRefsContext();
+  const hasSelection = useAppSelector(selectSelectedIds).length > 0;
 
   const handleBulkChangeStatus = () => {
+    if (!hasSelection) return;
     dispatch(setActionState('Status'));
     actionsModalSheetRef.current?.present();
   };
   const handleBulkChangeAssignee = () => {
+    if (!hasSelection) return;
     dispatch(setActionState('Assign'));
     actionsModalSheetRef.current?.present();
   };
   const handleBulkSetLabels = () => {
+    if (!hasSelection) return;
     dispatch(setActionState('Label'));
     actionsModalSheetRef.current?.present();
   };
