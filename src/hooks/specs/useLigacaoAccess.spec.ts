@@ -5,6 +5,8 @@ import { registerLigacaoAccessRefresh } from '../ligacaoAccessRefresh';
 const remove = jest.fn();
 
 jest.mock('react-native', () => ({
+  // jest-expo loads expo-modules-core through this mock, which reads Platform.select.
+  Platform: { OS: 'ios', select: (options: Record<string, unknown>) => options.ios },
   AppState: { addEventListener: jest.fn() },
 }));
 

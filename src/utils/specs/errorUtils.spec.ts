@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { errorMessage } from '@/utils/errorUtils';
 
 describe('#errorMessage', () => {
@@ -18,11 +19,11 @@ describe('#errorMessage', () => {
   });
 
   it('falls back when the object has no string message', () => {
-    expect(errorMessage({ message: { detail: 'nested' } })).toBe('Error');
+    expect(errorMessage({ message: { detail: 'nested' } })).toBe(i18n.t('COMMON.ERROR'));
   });
 
   it('falls back for null and undefined', () => {
-    expect(errorMessage(null)).toBe('Error');
-    expect(errorMessage(undefined)).toBe('Error');
+    expect(errorMessage(null)).toBe(i18n.t('COMMON.ERROR'));
+    expect(errorMessage(undefined)).toBe(i18n.t('COMMON.ERROR'));
   });
 });

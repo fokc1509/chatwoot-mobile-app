@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Sentry from '@sentry/react-native';
 
+import settingsReducer from '@/store/settings/settingsSlice';
+
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
@@ -36,6 +38,8 @@ const session = {
     webSocketUrl: 'wss://chat.example.com/cable',
   },
 };
+
+const defaultInstallationUrl = settingsReducer(undefined, { type: 'INIT' }).installationUrl;
 
 const loadStore = async () => {
   let loaded!: typeof import('@/store');
@@ -112,7 +116,7 @@ describe('store persistence', () => {
     const { store } = await loadStore();
 
     expect(store.getState().auth.accessToken).toBeNull();
-    expect(store.getState().settings.installationUrl).toBe('https://app.chatwoot.com/');
+    expect(store.getState().settings.installationUrl).toBe(defaultInstallationUrl);
   });
 
   it('clears the saved session on logout and keeps the server', async () => {

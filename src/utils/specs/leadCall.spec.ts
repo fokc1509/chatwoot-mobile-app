@@ -4,6 +4,8 @@ import { startLeadCall } from '../leadCall';
 import { showToast } from '@/utils/toastUtils';
 
 jest.mock('react-native', () => ({
+  // jest-expo loads expo-modules-core through this mock, which reads Platform.select.
+  Platform: { OS: 'ios', select: (options: Record<string, unknown>) => options.ios },
   Linking: { openURL: jest.fn() },
 }));
 
