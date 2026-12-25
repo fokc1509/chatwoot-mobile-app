@@ -1,3 +1,4 @@
+import I18n from '@/i18n';
 import {
   RESUMO_MAX,
   canSaveResumo,
@@ -5,6 +6,7 @@ import {
   formatRelativo,
   getCardView,
   getCvLabel,
+  getMotivoLabel,
   getTentativaLabel,
   isWriteAction,
   normalizeResumo,
@@ -119,6 +121,16 @@ describe('getCardView', () => {
     expect(empty.ia).toBe('—');
     expect(empty.tentativaLabel).toBe('—');
   });
+
+  it('carries the priority reason, or null when the server sends none', () => {
+    expect(getCardView(lead({ motivo: 'falha_template' }), null, NOW).motivoLabel).toBe(
+      I18n.t('LIGACOES.MOTIVO.FALHA_TEMPLATE'),
+    );
+    // Older servers omit the key; newer ones send null.
+    expect(mockLigacaoLead).not.toHaveProperty('motivo');
+    expect(getCardView(lead(), null, NOW).motivoLabel).toBeNull();
+    expect(getCardView(mockLigacaoLeadNulls, null, NOW).motivoLabel).toBeNull();
+  });
 });
 
 describe('formatHora', () => {
@@ -148,6 +160,22 @@ describe('getCvLabel', () => {
       'vinculado no CV',
     );
     expect(getCvLabel({ estado: 'livre', nome: null, minha: false })).toBe('prateleira');
+  });
+});
+
+describe('getMotivoLabel', () => {
+  it('labels the known reasons', () => {
+    expect(getMotivoLabel('falha_template')).toBe(I18n.t('LIGACOES.MOTIVO.FALHA_TEMPLATE'));
+    expect(getMotivoLabel('experimento_meta')).toBe(I18n.t('LIGACOES.MOTIVO.EXPERIMENTO_META'));
+  });
+
+  it('has the literal copy, so a missing translation fails', () => {
+    expect(getMotivoLabel('falha_template')).toBe('Falha de template');
+    expect(getMotivoLabel('experimento_meta')).toBe('Experimento Meta');
+  });
+
+  it.each([null, undefined, '', 'outro', 'constructor'])('%p → null', motivo => {
+    expect(getMotivoLabel(motivo)).toBeNull();
   });
 });
 

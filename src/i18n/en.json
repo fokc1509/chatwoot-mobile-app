@@ -528,6 +528,10 @@
       "EXPIROU": "expired",
       "FALEI": "talked"
     },
+    "MOTIVO": {
+      "FALHA_TEMPLATE": "Template failure",
+      "EXPERIMENTO_META": "Meta experiment"
+    },
     "CARD": {
       "RESPONDEU": "Replied %{tempo} ago",
       "RESPONDEU_AGORA": "Replied just now",

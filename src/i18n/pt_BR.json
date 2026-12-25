@@ -489,6 +489,10 @@
       "EXPIROU": "expirou",
       "FALEI": "falou"
     },
+    "MOTIVO": {
+      "FALHA_TEMPLATE": "Falha de template",
+      "EXPERIMENTO_META": "Experimento Meta"
+    },
     "CARD": {
       "RESPONDEU": "Respondeu há %{tempo}",
       "RESPONDEU_AGORA": "Respondeu agora",

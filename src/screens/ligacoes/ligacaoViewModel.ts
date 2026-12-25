@@ -27,6 +27,8 @@ export interface LigacaoCardView {
   ia: string;
   cvLabel: string;
   tentativaLabel: string;
+  /** Priority reason badge; null when there is none to show. */
+  motivoLabel: string | null;
   /** Only for `mine`; null when the phone is unknown. */
   telefone?: string | null;
   /** Only for `reserved_by_other`. */
@@ -91,6 +93,13 @@ export const getTentativaLabel = (
   return parts.filter(Boolean).join(SEPARADOR);
 };
 
+/** Badge text for the priority reason; an unknown reason gets no badge. */
+export const getMotivoLabel = (motivo: string | null | undefined): string | null => {
+  if (motivo === 'falha_template') return I18n.t('LIGACOES.MOTIVO.FALHA_TEMPLATE');
+  if (motivo === 'experimento_meta') return I18n.t('LIGACOES.MOTIVO.EXPERIMENTO_META');
+  return null;
+};
+
 const getRespondeuLabel = (iso: string | null, now: Date): string => {
   const tempo = formatRelativo(iso, now);
   if (tempo === VAZIO) return VAZIO;
@@ -119,6 +128,7 @@ export const getCardView = (
     ia: lead.ia || VAZIO,
     cvLabel: getCvLabel(lead.cv),
     tentativaLabel: getTentativaLabel(lead.ultima_tentativa, now),
+    motivoLabel: getMotivoLabel(lead.motivo),
     actions: [...ACTIONS_BY_STATE[state]],
   };
 

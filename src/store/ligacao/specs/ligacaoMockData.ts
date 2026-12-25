@@ -29,6 +29,7 @@ export const mockLigacaoLeadNulls: LigacaoLead = {
   ultima_tentativa: { agent_nome: null, at: null, resultado: null },
   reserva: { agent_id: 7, agent_nome: null, until: '2026-10-18T15:00:00Z', minha: false },
   pode_reservar: false,
+  motivo: null,
 };
 
 export const mockLigacaoListResponse: LigacaoListResponse = {

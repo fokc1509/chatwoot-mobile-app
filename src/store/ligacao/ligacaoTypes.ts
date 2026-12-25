@@ -38,6 +38,8 @@ export interface LigacaoLead {
   ultima_tentativa: LigacaoUltimaTentativa | null;
   reserva: LigacaoReserva | null;
   pode_reservar: boolean;
+  /** Why the lead is prioritized; older servers omit it. */
+  motivo?: 'falha_template' | 'experimento_meta' | string | null;
 }
 
 export interface LigacaoMinhaReserva {

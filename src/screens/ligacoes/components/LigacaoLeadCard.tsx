@@ -89,9 +89,20 @@ const LigacaoLeadCardComponent = (props: LigacaoLeadCardProps) => {
         'mx-4 mt-3 p-4 rounded-[16px] bg-white border border-blackA-A3',
         view.state === 'mine' ? 'border-amber-600' : '',
       )}>
-      <Text numberOfLines={2} style={tailwind.style('text-base font-inter-580-24 text-gray-950')}>
-        {view.nome}
-      </Text>
+      <View style={tailwind.style('flex-row flex-wrap items-center gap-x-2 gap-y-1')}>
+        <Text
+          numberOfLines={2}
+          style={tailwind.style('flex-shrink text-base font-inter-580-24 text-gray-950')}>
+          {view.nome}
+        </Text>
+        {view.motivoLabel ? (
+          <View style={tailwind.style('px-1.5 py-0.5 rounded-md bg-ruby-100')}>
+            <Text style={tailwind.style('text-xs font-inter-medium-24 text-ruby-900')}>
+              {view.motivoLabel}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       <Text numberOfLines={2} style={tailwind.style('mt-0.5 text-sm text-gray-900')}>
         {view.empreendimentos}
       </Text>
