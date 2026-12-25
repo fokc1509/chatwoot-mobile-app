@@ -42,6 +42,15 @@ describe('hojeSP', () => {
     expect(hojeSP(NIGHT_SP)).toBe('2026-12-25');
     expect(hojeSP(new Date('2026-12-26T03:00:00Z'))).toBe('2026-12-26');
   });
+
+  it('falls back to UTC-3 when the locale data formats another shape', () => {
+    jest
+      .spyOn(Intl, 'DateTimeFormat')
+      .mockImplementation(() => ({ format: () => '12/25/2026' }) as unknown as Intl.DateTimeFormat);
+    expect(hojeSP(NIGHT_SP)).toBe('2026-12-25');
+    expect(visitaDatas(NIGHT_SP)[0].value).toBe('2026-12-25');
+    expect(prefillVisita({ visitaPreReserva: { data: '2026-12-01' } }, NIGHT_SP).data).toBe('');
+  });
 });
 
 describe('visitaDatas', () => {

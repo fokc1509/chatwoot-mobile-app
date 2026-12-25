@@ -25,19 +25,24 @@ export const VISITA_DIAS = 90;
 
 const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
 /** Today (YYYY-MM-DD) in America/Sao_Paulo, where every visit rule runs. */
 export const hojeSP = (now: Date): string => {
   try {
-    return new Intl.DateTimeFormat('en-CA', {
+    const hoje = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Sao_Paulo',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
     }).format(now);
+    // The en-CA shape comes from the device's locale data, so it is not guaranteed.
+    if (DATA_ISO.test(hoje)) return hoje;
   } catch {
-    // Runtime without the zone: São Paulo is a fixed UTC-3 (no DST).
-    return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    // Runtime without the zone.
   }
+  // São Paulo is a fixed UTC-3 (no DST).
+  return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 };
 
 /** The next VISITA_DIAS days; UTC arithmetic, so the device time zone never matters. */
@@ -79,7 +84,7 @@ export const prefillVisita = (
     {}) as Partial<Record<keyof VisitaFormState, unknown>>;
   const data = String(fonte.data || '');
   return {
-    data: /^\d{4}-\d{2}-\d{2}$/.test(data) && data >= hojeSP(now) ? data : '',
+    data: DATA_ISO.test(data) && data >= hojeSP(now) ? data : '',
     hora: VISITA_HORARIOS.find(h => h === fonte.hora) ?? '',
     empreendimento: canonicalEmpreendimento(fonte.empreendimento),
   };
