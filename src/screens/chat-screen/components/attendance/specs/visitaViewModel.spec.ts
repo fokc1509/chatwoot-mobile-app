@@ -5,6 +5,7 @@ import {
   VISITA_HORARIOS,
   hojeSP,
   prefillVisita,
+  visitaCanConfirm,
   visitaDataLabel,
   visitaDatas,
   visitaDraftReducer,
@@ -56,14 +57,14 @@ describe('hojeSP', () => {
 });
 
 describe('visitaDatas', () => {
-  it('lists the next 90 days from today in São Paulo', () => {
+  it('lists the next 180 days from today in São Paulo', () => {
     const datas = visitaDatas(NIGHT_SP);
-    expect(VISITA_DIAS).toBe(90);
-    expect(datas).toHaveLength(90);
+    expect(VISITA_DIAS).toBe(180);
+    expect(datas).toHaveLength(180);
     expect(datas[0]).toEqual({ value: '2026-12-25', label: 'sex, 25/12/2026' });
     expect(datas[1]).toEqual({ value: '2026-12-26', label: 'sáb, 26/12/2026' });
     expect(datas[7].value).toBe('2027-01-01');
-    expect(datas[89].value).toBe('2027-03-24');
+    expect(datas[179].value).toBe('2027-06-22');
   });
 });
 
@@ -71,7 +72,7 @@ describe('visitaDataLabel', () => {
   it('formats any date like the list, even beyond it, and nothing when empty', () => {
     const [today] = visitaDatas(NIGHT_SP);
     expect(visitaDataLabel(today.value)).toBe(today.label);
-    expect(visitaDataLabel('2027-06-30')).toBe('qua, 30/06/2027');
+    expect(visitaDataLabel('2027-09-30')).toBe('qui, 30/09/2027');
     expect(visitaDataLabel('')).toBe('');
   });
 });
@@ -148,6 +149,19 @@ describe('prefillVisita', () => {
   });
 
   it.each([
+    ['2026-12-45', ''],
+    ['2026-02-30', ''],
+    ['2027-02-30', ''],
+    ['2026-13-01', ''],
+    ['2028-02-29', '2028-02-29'],
+  ])('prefills only real calendar dates: %s -> "%s"', (data, expected) => {
+    expect(prefillVisita({ visitaPreReserva: { ...preReserva, data } }, NOON_SP)).toEqual({
+      ...preReserva,
+      data: expected,
+    });
+  });
+
+  it.each([
     [null],
     [undefined],
     [{}],
@@ -167,6 +181,20 @@ describe('visitaValid', () => {
     expect(visitaValid({ ...full, hora: '' })).toBe(false);
     expect(visitaValid({ ...full, empreendimento: '' })).toBe(false);
     expect(visitaValid(EMPTY_VISITA_FORM)).toBe(false);
+  });
+});
+
+describe('visitaCanConfirm', () => {
+  const full = { data: '2026-12-30', hora: '10:30', empreendimento: 'Alameda' };
+
+  it('holds a complete form while the prefill is being refreshed', () => {
+    expect(visitaCanConfirm(full, true)).toBe(false);
+    expect(visitaCanConfirm(full, false)).toBe(true);
+  });
+
+  it('still needs the three fields after the refresh', () => {
+    expect(visitaCanConfirm({ ...full, hora: '' }, false)).toBe(false);
+    expect(visitaCanConfirm(EMPTY_VISITA_FORM, true)).toBe(false);
   });
 });
 

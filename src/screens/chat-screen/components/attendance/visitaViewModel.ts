@@ -21,11 +21,18 @@ export const VISITA_HORARIOS: string[] = Array.from(
 export const VISITA_EMPREENDIMENTOS = ['Vista Alta', 'BLVD Alti', 'Alameda'] as const;
 
 /** Selectable window, in days from today. */
-export const VISITA_DIAS = 90;
+export const VISITA_DIAS = 180;
 
 const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Real calendar day: Date.UTC rolls 2026-02-30 over, so the round trip differs. */
+const isDataReal = (data: string): boolean => {
+  if (!DATA_ISO.test(data)) return false;
+  const [y, m, d] = data.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === data;
+};
 
 /** Today (YYYY-MM-DD) in America/Sao_Paulo, where every visit rule runs. */
 export const hojeSP = (now: Date): string => {
@@ -79,7 +86,7 @@ const canonicalEmpreendimento = (nome: unknown): string => {
 
 /**
  * The broker's last confirmation (rescheduling) wins over the AI's pre-reservation.
- * A past date, an off-grid time or an unknown empreendimento is left to be picked.
+ * A past or impossible date, an off-grid time or an unknown empreendimento is left to be picked.
  */
 export const prefillVisita = (
   customAttributes: Record<string, unknown> | null | undefined,
@@ -90,7 +97,7 @@ export const prefillVisita = (
     {}) as Partial<Record<keyof VisitaFormState, unknown>>;
   const data = String(fonte.data || '');
   return {
-    data: DATA_ISO.test(data) && data >= hojeSP(now) ? data : '',
+    data: isDataReal(data) && data >= hojeSP(now) ? data : '',
     hora: VISITA_HORARIOS.find(h => h === fonte.hora) ?? '',
     empreendimento: canonicalEmpreendimento(fonte.empreendimento),
   };
@@ -98,6 +105,10 @@ export const prefillVisita = (
 
 export const visitaValid = (form: VisitaFormState): boolean =>
   !!form.data && !!form.hora && !!form.empreendimento;
+
+/** `prefilling`: the refetch is in flight, so the form may still show a stale visit. */
+export const visitaCanConfirm = (form: VisitaFormState, prefilling: boolean): boolean =>
+  !prefilling && visitaValid(form);
 
 /** The modal's form; `touched` protects it from a late prefill. */
 export interface VisitaDraft {

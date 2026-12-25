@@ -658,6 +658,7 @@
       "CONFIRM": "Confirm visit",
       "CANCEL": "Cancel",
       "SUCCESS": "Visit confirmed",
+      "UPDATING": "Updating visit details…",
       "ERRORS": {
         "TERMINAL": "Lead closed — the visit cannot be scheduled.",
         "LINHA_IA": "The conversation is with the AI — only the owning broker can confirm the visit.",

@@ -619,6 +619,7 @@
       "CONFIRM": "Confirmar visita",
       "CANCEL": "Cancelar",
       "SUCCESS": "Visita confirmada",
+      "UPDATING": "Atualizando dados da visita…",
       "ERRORS": {
         "TERMINAL": "Lead encerrado — não é possível agendar visita.",
         "LINHA_IA": "A conversa está com a IA — só o corretor dono pode confirmar a visita.",

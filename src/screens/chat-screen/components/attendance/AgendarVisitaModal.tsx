@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useReducer, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useReducer, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import I18n from '@/i18n';
@@ -9,10 +9,10 @@ import {
   EMPTY_VISITA_FORM,
   VISITA_EMPREENDIMENTOS,
   VISITA_HORARIOS,
+  visitaCanConfirm,
   visitaDataLabel,
   visitaDatas,
   visitaDraftReducer,
-  visitaValid,
   type VisitaFormState,
 } from './visitaViewModel';
 
@@ -61,10 +61,12 @@ const VisitaField = ({
             'mt-2 px-3 py-3 flex-row items-center rounded-[12px] border border-blackA-A4',
             pressed ? 'bg-gray-50' : '',
           )
-        }>
+        }
+      >
         <Text
           numberOfLines={1}
-          style={tailwind.style('flex-1 text-md', value ? 'text-gray-950' : 'text-gray-700')}>
+          style={tailwind.style('flex-1 text-md', value ? 'text-gray-950' : 'text-gray-700')}
+        >
           {display}
         </Text>
         <Text style={tailwind.style('text-md text-gray-700')}>▾</Text>
@@ -88,6 +90,8 @@ interface AgendarVisitaModalProps {
   error: string | null;
   /** Prefill; a new value after opening only replaces a form the agent has not touched. */
   initial: VisitaFormState;
+  /** The prefill is being refreshed: the form is read-only and cannot be confirmed. */
+  prefilling: boolean;
   onClearError: () => void;
   onSubmit: (form: VisitaFormState) => void;
   onCancel: () => void;
@@ -99,6 +103,7 @@ export const AgendarVisitaModal = ({
   submitting,
   error,
   initial,
+  prefilling,
   onClearError,
   onSubmit,
   onCancel,
@@ -109,7 +114,8 @@ export const AgendarVisitaModal = ({
   });
 
   // Order matters: a new `initial` seeds first, then an opening resets the draft.
-  useEffect(() => {
+  // Layout effect, so Confirm is never enabled over the form from before the seed.
+  useLayoutEffect(() => {
     dispatchDraft({ type: 'seed', initial });
   }, [initial]);
 
@@ -140,12 +146,19 @@ export const AgendarVisitaModal = ({
       submitting={submitting}
       cancelLabel={I18n.t('ATTENDANCE.AGENDAR_MODAL.CANCEL')}
       confirmLabel={I18n.t('ATTENDANCE.AGENDAR_MODAL.CONFIRM')}
-      confirmDisabled={!visitaValid(form)}
+      confirmDisabled={!visitaCanConfirm(form, prefilling)}
       onConfirm={handleConfirm}
-      onCancel={onCancel}>
+      onCancel={onCancel}
+    >
       <Text style={tailwind.style('text-sm text-gray-800')}>
         {I18n.t('ATTENDANCE.AGENDAR_MODAL.DESC')}
       </Text>
+      {/* Above the fields: the sheet is bottom-anchored, so they stay put when it goes. */}
+      {prefilling ? (
+        <Text accessibilityLiveRegion="polite" style={tailwind.style('mt-2 text-sm text-gray-700')}>
+          {I18n.t('ATTENDANCE.AGENDAR_MODAL.UPDATING')}
+        </Text>
+      ) : null}
       <View style={tailwind.style('mt-3 gap-3')}>
         <VisitaField
           label={I18n.t('ATTENDANCE.AGENDAR_MODAL.DATA')}
@@ -153,7 +166,7 @@ export const AgendarVisitaModal = ({
           value={form.data}
           valueLabel={visitaDataLabel(form.data)}
           options={dataOptions}
-          disabled={submitting}
+          disabled={submitting || prefilling}
           onChange={change('data')}
         />
         <VisitaField
@@ -162,7 +175,7 @@ export const AgendarVisitaModal = ({
           value={form.hora}
           valueLabel={form.hora}
           options={HORARIO_OPTIONS}
-          disabled={submitting}
+          disabled={submitting || prefilling}
           onChange={change('hora')}
         />
         <VisitaField
@@ -171,7 +184,7 @@ export const AgendarVisitaModal = ({
           value={form.empreendimento}
           valueLabel={form.empreendimento}
           options={EMPREENDIMENTO_OPTIONS}
-          disabled={submitting}
+          disabled={submitting || prefilling}
           onChange={change('empreendimento')}
         />
       </View>

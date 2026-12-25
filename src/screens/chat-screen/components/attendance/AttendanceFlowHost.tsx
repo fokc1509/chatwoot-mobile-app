@@ -31,7 +31,7 @@ import {
 } from './attendanceFlowViewModel';
 import { AdiarModal } from './AdiarModal';
 import { AgendarVisitaModal } from './AgendarVisitaModal';
-import { createLatestRequestGuard } from './approvalViewModel';
+import { createLatestRequestGuard, type RequestToken } from './approvalViewModel';
 import { ConfirmModal, type ConfirmScope } from './ConfirmModal';
 import { DiscardModal } from './DiscardModal';
 import { EMPTY_VISITA_FORM, prefillVisita, type VisitaFormState } from './visitaViewModel';
@@ -50,6 +50,9 @@ export interface AttendanceFlowApi {
 
 /** Longest wait for the adiar modal's onDismiss (its fade takes well under this). */
 const ADIAR_DISMISS_TIMEOUT_MS = 1000;
+
+/** Longest the visit form is held for the refetch; then the store copy can be confirmed. */
+const PREFILL_TIMEOUT_MS = 4000;
 
 const AttendanceFlowContextRef = createContext<AttendanceFlowApi | null>(null);
 
@@ -90,11 +93,20 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
   const store = useStore<RootState>();
   const [visitaInitial, setVisitaInitial] = useState<VisitaFormState>(EMPTY_VISITA_FORM);
   const visitaGuardRef = useRef(createLatestRequestGuard());
+  // Request holding the visit form; the token (not a boolean) restarts the cap per opening.
+  const [prefillToken, setPrefillToken] = useState<RequestToken | null>(null);
+  const releasePrefill = useCallback(() => setPrefillToken(null), []);
+  useEffect(() => {
+    if (!prefillToken) return undefined;
+    const timer = setTimeout(releasePrefill, PREFILL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [prefillToken, releasePrefill]);
   // Opens with the store copy, then re-seeds once: the AI may have written the
   // pre-reservation after the conversation list loaded.
   const prefillAgendar = useCallback(
     async (conversationId: number) => {
       const token = visitaGuardRef.current.begin(conversationId);
+      setPrefillToken(token);
       const seed = () =>
         setVisitaInitial(
           prefillVisita(
@@ -105,9 +117,11 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       seed();
       // Never throws: when it fails the store copy stays.
       await dispatch(attendanceActions.refreshConversation(conversationId));
-      if (visitaGuardRef.current.isCurrent(token, conversationId)) seed();
+      if (!visitaGuardRef.current.isCurrent(token, conversationId)) return;
+      seed();
+      releasePrefill();
     },
-    [dispatch, store],
+    [dispatch, store, releasePrefill],
   );
 
   const open = useCallback<AttendanceFlowApi['open']>(
@@ -140,7 +154,11 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     return () => clearTimeout(timer);
   }, [adiarClosing, adiarDismissed]);
 
-  const cancel = useCallback(() => update({ type: 'cancel' }), [update]);
+  const cancel = useCallback(() => {
+    update({ type: 'cancel' });
+    // Confirm is held meanwhile, so cancelling is the only way to close while prefilling.
+    releasePrefill();
+  }, [update, releasePrefill]);
   const clearError = useCallback(() => update({ type: 'clearError' }), [update]);
 
   const submit = useCallback(
@@ -199,6 +217,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         submitting={session.submitting}
         error={session.error}
         initial={visitaInitial}
+        prefilling={prefillToken !== null}
         onClearError={clearError}
         onSubmit={visita => submit({ visita })}
         onCancel={cancel}
