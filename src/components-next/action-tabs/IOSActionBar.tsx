@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import * as DropdownMenu from 'zeego/dropdown-menu';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { setCurrentState } from '@/store/conversation/conversationHeaderSlice';
-import { selectSelectedIds } from '@/store/conversation/conversationSelectedSlice';
+import { clearSelection, selectSelectedIds } from '@/store/conversation/conversationSelectedSlice';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
@@ -51,6 +51,7 @@ export const IOSActionBar = ({ barLeft, bottom }: { barLeft: number; bottom: num
     const ids = getBulkStatusIds(status, selectedIds);
     if (ids.length === 0) return;
     bulk({ fields: { status } }, ids);
+    dispatch(clearSelection());
     dispatch(setCurrentState('none'));
   };
 

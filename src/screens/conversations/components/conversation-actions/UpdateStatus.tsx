@@ -9,6 +9,7 @@ import { getStatusTypeIcon, useHaptic } from '@/utils';
 import { BottomSheetHeader, Icon } from '@/components-next';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import {
+  clearSelection,
   selectSelectedConversation,
   selectSelectedIds,
 } from '@/store/conversation/conversationSelectedSlice';
@@ -147,6 +148,7 @@ export const UpdateStatus = ({ runAfterDismiss }: UpdateStatusProps) => {
       const payload = { type: 'Conversation', ids, fields: { status } };
       dispatch(conversationActions.bulkAction(payload));
       actionsModalSheetRef.current?.dismiss();
+      dispatch(clearSelection());
       dispatch(setCurrentState('none'));
     } else {
       if (!selectedConversation?.id) return;

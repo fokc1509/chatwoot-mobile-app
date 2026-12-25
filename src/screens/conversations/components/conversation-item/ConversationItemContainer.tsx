@@ -121,9 +121,10 @@ export const ConversationItemContainer = memo((props: ConversationItemContainerP
   }, [dispatch, id, unreadCount]);
 
   const onStatusAction = useCallback(() => {
-    // Arqos: a bulk action leaves its selection behind, and the status sheet would act on it
-    // (with the default list) instead of on this conversation.
-    if (currentState !== 'Select') dispatch(clearSelection());
+    // Arqos: the status sheet acts on the selection when there is one, not on this conversation:
+    // ignore the swipe in select mode, and drop any leftover selection outside it.
+    if (currentState === 'Select') return;
+    dispatch(clearSelection());
     dispatch(selectSingleConversation(conversationItem));
     dispatch(setActionState('Status'));
     actionsModalSheetRef.current?.present();

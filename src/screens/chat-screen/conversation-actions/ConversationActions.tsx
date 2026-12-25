@@ -24,7 +24,10 @@ import { conversationActions } from '@/store/conversation/conversationActions';
 
 import { setActionState } from '@/store/conversation/conversationActionSlice';
 import { useRefsContext } from '@/context';
-import { selectSingleConversation } from '@/store/conversation/conversationSelectedSlice';
+import {
+  clearSelection,
+  selectSingleConversation,
+} from '@/store/conversation/conversationSelectedSlice';
 import { teamActions } from '@/store/team/teamActions';
 import { selectAllTeams } from '@/store/team/teamSelectors';
 import { selectInstallationUrl } from '@/store/settings/settingsSelectors';
@@ -118,6 +121,8 @@ export const ConversationActions = () => {
 
   const onChangeAssignee = () => {
     if (!conversation) return;
+    // Arqos: the assign sheet would act on conversations still selected in the list.
+    dispatch(clearSelection());
     dispatch(selectSingleConversation(conversation));
     dispatch(setActionState('Assign'));
     actionsModalSheetRef.current?.present();

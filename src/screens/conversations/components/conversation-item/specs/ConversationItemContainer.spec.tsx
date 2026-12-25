@@ -24,8 +24,9 @@ jest.mock('@/hooks', () => ({
   useAppDispatch: () => mockStore.dispatch,
   useAppSelector: (selector: (state: unknown) => unknown) => selector(mockStore.getState()),
 }));
+const mockPresent = jest.fn();
 jest.mock('@/context', () => ({
-  useRefsContext: () => ({ actionsModalSheetRef: { current: { present: jest.fn() } } }),
+  useRefsContext: () => ({ actionsModalSheetRef: { current: { present: () => mockPresent() } } }),
 }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock('@/navigation/split/SplitViewContext', () => ({ useSplitView: () => null }));
@@ -77,13 +78,19 @@ const swipeStatus = (state: 'Select' | 'none') => {
 };
 
 describe('status action of one conversation in the list', () => {
+  beforeEach(() => mockPresent.mockClear());
+
   it('ignores the selection a finished bulk action left behind', () => {
     const state = swipeStatus('none');
     expect(selectSelectedIds(state)).toEqual([]);
     expect(selectSelectedConversation(state)?.id).toBe(20);
+    expect(mockPresent).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the selection while the list is in select mode', () => {
-    expect(selectSelectedIds(swipeStatus('Select'))).toEqual([10]);
+  it('does nothing while the list is in select mode', () => {
+    const state = swipeStatus('Select');
+    expect(mockPresent).not.toHaveBeenCalled();
+    expect(selectSelectedIds(state)).toEqual([10]);
+    expect(selectSelectedConversation(state)).toBeNull();
   });
 });
