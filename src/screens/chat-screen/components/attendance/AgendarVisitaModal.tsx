@@ -61,12 +61,10 @@ const VisitaField = ({
             'mt-2 px-3 py-3 flex-row items-center rounded-[12px] border border-blackA-A4',
             pressed ? 'bg-gray-50' : '',
           )
-        }
-      >
+        }>
         <Text
           numberOfLines={1}
-          style={tailwind.style('flex-1 text-md', value ? 'text-gray-950' : 'text-gray-700')}
-        >
+          style={tailwind.style('flex-1 text-md', value ? 'text-gray-950' : 'text-gray-700')}>
           {display}
         </Text>
         <Text style={tailwind.style('text-md text-gray-700')}>▾</Text>
@@ -148,8 +146,7 @@ export const AgendarVisitaModal = ({
       confirmLabel={I18n.t('ATTENDANCE.AGENDAR_MODAL.CONFIRM')}
       confirmDisabled={!visitaCanConfirm(form, prefilling)}
       onConfirm={handleConfirm}
-      onCancel={onCancel}
-    >
+      onCancel={onCancel}>
       <Text style={tailwind.style('text-sm text-gray-800')}>
         {I18n.t('ATTENDANCE.AGENDAR_MODAL.DESC')}
       </Text>
