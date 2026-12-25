@@ -54,6 +54,16 @@ const loadStore = async () => {
   return loaded;
 };
 
+// Literals on purpose: an upstream merge that brings back its initial state must fail here.
+describe('Arqos defaults', () => {
+  it('starts on the Arqos server and in Brazilian Portuguese', () => {
+    const initial = settingsReducer(undefined, { type: 'INIT' });
+
+    expect(initial.installationUrl).toBe('https://atendimento.arqos.online/');
+    expect(initial.localeValue).toBe('pt_BR');
+  });
+});
+
 describe('store persistence', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();

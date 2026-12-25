@@ -4,7 +4,7 @@ import {
   VOICE_CALL_PROVIDERS,
   VOICE_CALL_STATUS,
 } from '@/constants';
-import { Message, MessageType, VoiceCallStatus } from '@/types';
+import { Message, MessageCall, MessageType, VoiceCallStatus } from '@/types';
 import { RING_TIMEOUT_MS } from '@/screens/call/constants/ringTimeouts';
 
 export type VoiceCallRecording = {
@@ -205,6 +205,16 @@ export const getVoiceCallDisplay = (message: Message): VoiceCallDisplay => {
     transcript: facts.transcript,
   };
 };
+
+export const isCallBackable = (
+  call: Pick<MessageCall, 'provider'> | null | undefined,
+  display: Pick<VoiceCallDisplay, 'isFailed' | 'isOutbound'>,
+  contactPhone?: string | null,
+) =>
+  !!call &&
+  display.isFailed &&
+  !display.isOutbound &&
+  (call.provider === VOICE_CALL_PROVIDERS.WHATSAPP || !!contactPhone);
 
 // Only WhatsApp rings expire client-side.
 export const isRingStillOpen = (

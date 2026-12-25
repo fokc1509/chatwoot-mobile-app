@@ -378,8 +378,8 @@
       }
     },
     "VOICE_CALL": {
-      "INCOMING_CALL": "Recebendo ligação",
-      "OUTGOING_CALL": "Ligando para o contato",
+      "INCOMING_CALL": "Ligação de entrada",
+      "OUTGOING_CALL": "Ligação de saída",
       "CALL_IN_PROGRESS": "Ligação em andamento",
       "NO_ANSWER_OUTBOUND_LABEL": "Não atendida",
       "NO_ANSWER_OUTBOUND_SUBTEXT": "O contato não atendeu",

@@ -46,6 +46,10 @@ Termos usados:
 **A condição para tudo isso aparecer:** a inbox precisa ser do tipo Twilio ou WhatsApp e o servidor precisa dizer que a
 voz está ligada nela (`voiceEnabled`). Fonte: `src/utils/inboxUtils.ts`.
 
+**Conversas antigas:** podem guardar mensagens de ligação criadas por uma versão anterior do servidor. O app agora as
+mostra no balão de ligação do app oficial, sem o botão "Retornar ligação". Se a produção ainda tem mensagens assim, não
+foi verificado. Fonte: `src/utils/voiceCallUtils.ts`.
+
 As permissões e exigências nativas já entram nos projetos Android e iOS gerados: microfone, tela cheia de chamada,
 áudio e VoIP em segundo plano, iOS 16.4 ou mais novo. O código nativo ainda **não foi compilado**. Isso só acontece no
 primeiro build.
@@ -250,7 +254,8 @@ que você escolher (3 ou 4), depois 5, 9b (se você escolher), 9c e 10. O item 9
    acontece com quem está com o status "online" (a conferir, item 9a). As opções são:
 
    - **manter como está:** o corretor cuida do próprio status e pode ser chamado a qualquer hora;
-   - **religar "Marcar offline automaticamente":** só é chamado quem tem o app ou o painel web aberto;
+   - **religar "Marcar offline automaticamente":** na vez do time, só é chamado quem tem o app ou o painel web
+     aberto. O responsável pela conversa e o agente padrão tocam mesmo assim;
    - **criar uma regra nova**, por exemplo só no horário de trabalho.
 
    Atenção: religar a opção também muda quem recebe leads e conversas. Na regra nova, é preciso decidir se ela vale só

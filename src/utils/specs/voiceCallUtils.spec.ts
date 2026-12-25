@@ -1,6 +1,11 @@
 import { Message, MessageCall } from '@/types';
 import { transformMessage } from '../camelCaseKeys';
-import { formatCallDuration, getVoiceCallDisplay, isRingStillOpen } from '../voiceCallUtils';
+import {
+  formatCallDuration,
+  getVoiceCallDisplay,
+  isCallBackable,
+  isRingStillOpen,
+} from '../voiceCallUtils';
 import { RING_TIMEOUT_MS } from '@/screens/call/constants/ringTimeouts';
 
 const completedInboundPayload = {
@@ -212,6 +217,29 @@ describe('getVoiceCallDisplay', () => {
     delete (message as Partial<Message>).call;
     delete message.contentAttributes?.data?.callDirection;
     expect(getVoiceCallDisplay(message).isOutbound).toBe(true);
+  });
+});
+
+describe('isCallBackable', () => {
+  const phone = '+5511999990000';
+
+  it('is false for a missed call message without a call object', () => {
+    const message = buildMessage();
+    delete (message as Partial<Message>).call;
+    message.contentAttributes!.data!.status = 'no-answer';
+    const display = getVoiceCallDisplay(message);
+
+    expect(display).toMatchObject({ isFailed: true, isOutbound: false });
+    expect(isCallBackable(message.call, display, phone)).toBe(false);
+  });
+
+  it('stays true for a missed inbound call that has a call object', () => {
+    const twilio = buildMessage({}, { status: 'no-answer', provider: 'twilio' });
+    expect(isCallBackable(twilio.call, getVoiceCallDisplay(twilio), phone)).toBe(true);
+    expect(isCallBackable(twilio.call, getVoiceCallDisplay(twilio), null)).toBe(false);
+
+    const whatsapp = buildMessage({}, { status: 'no-answer' });
+    expect(isCallBackable(whatsapp.call, getVoiceCallDisplay(whatsapp), null)).toBe(true);
   });
 });
 

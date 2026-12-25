@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { VOICE_CALL_PROVIDERS, VOICE_CALL_STATUS } from '@/constants';
+import { VOICE_CALL_STATUS } from '@/constants';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { store } from '@/store';
 import { selectUserId } from '@/store/auth/authSelectors';
@@ -17,7 +17,7 @@ import { isStillRinging } from '@/services/voice/ringCheck';
 import { systemCall } from '@/services/voice/systemCall';
 import type { Message } from '@/types';
 import { placeOutboundCall } from '@/utils/placeOutboundCall';
-import { isRingStillOpen, type getVoiceCallDisplay } from '@/utils/voiceCallUtils';
+import { isCallBackable, isRingStillOpen, type getVoiceCallDisplay } from '@/utils/voiceCallUtils';
 import { reportAnswerFailure, toastJoinOutcome } from '@/utils/voiceCallFeedback';
 
 type Display = ReturnType<typeof getVoiceCallDisplay>;
@@ -48,10 +48,7 @@ export const useCallBubbleActions = (item: Message, display: Display) => {
     !(hasActiveCall && activeCall?.callSid === callSid) &&
     (!assigneeId || assigneeId === currentUserId);
   const canCallBack =
-    display.isFailed &&
-    !display.isOutbound &&
-    (call?.provider === VOICE_CALL_PROVIDERS.WHATSAPP ||
-      !!conversation?.meta?.sender?.phoneNumber) &&
+    isCallBackable(call, display, conversation?.meta?.sender?.phoneNumber) &&
     !!inboxId &&
     !!item.conversationId &&
     !hasActiveCall &&
