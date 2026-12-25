@@ -1,9 +1,22 @@
-import React, { createContext, useCallback, useContext, useMemo, useReducer, useRef } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
+import { Platform } from 'react-native';
+import { useStore } from 'react-redux';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { attendanceActions } from '@/store/attendance/attendanceActions';
 import { canDirectDiscard } from '@/store/attendance/attendanceRules';
+import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUser } from '@/store/auth/authSelectors';
+import { conversationActions } from '@/store/conversation/conversationActions';
+import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { showToast } from '@/utils/toastUtils';
 import {
   INITIAL_FLOW_SESSION,
@@ -17,8 +30,18 @@ import {
   type FlowSession,
 } from './attendanceFlowViewModel';
 import { AdiarModal } from './AdiarModal';
-import { ConfirmModal } from './ConfirmModal';
+import { AgendarVisitaModal } from './AgendarVisitaModal';
+import { createLatestRequestGuard } from './approvalViewModel';
+import { ConfirmModal, type ConfirmScope } from './ConfirmModal';
 import { DiscardModal } from './DiscardModal';
+import { EMPTY_VISITA_FORM, prefillVisita, type VisitaFormState } from './visitaViewModel';
+
+/** Confirm-only flows and their copy. */
+const CONFIRM_SCOPES: Partial<Record<AttendanceFlow, ConfirmScope>> = {
+  ia: 'IA_CONFIRM',
+  enviar_msg: 'ENVIAR_MSG_CONFIRM',
+  retomar: 'RETOMAR_CONFIRM',
+};
 
 export interface AttendanceFlowApi {
   /** Opens the flow's modal; nothing is sent until the agent confirms. */
@@ -61,10 +84,55 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     [dispatch],
   );
 
-  const open = useCallback<AttendanceFlowApi['open']>(
-    (flow, ctx) => update({ type: 'open', flow, ctx, canDirect }),
-    [update, canDirect],
+  const store = useStore<RootState>();
+  const [visitaInitial, setVisitaInitial] = useState<VisitaFormState>(EMPTY_VISITA_FORM);
+  const visitaGuardRef = useRef(createLatestRequestGuard());
+  // Opens with the store copy, then re-seeds once: the AI may have written the
+  // pre-reservation after the conversation list loaded.
+  const prefillAgendar = useCallback(
+    async (conversationId: number) => {
+      const token = visitaGuardRef.current.begin(conversationId);
+      const seed = () =>
+        setVisitaInitial(
+          prefillVisita(
+            selectConversationById(store.getState(), conversationId)?.customAttributes,
+            new Date(),
+          ),
+        );
+      seed();
+      try {
+        await dispatch(conversationActions.fetchConversation(conversationId)).unwrap();
+      } catch {
+        return; // Offline or transient: the store copy stays.
+      }
+      if (visitaGuardRef.current.isCurrent(token, conversationId)) seed();
+    },
+    [dispatch, store],
   );
+
+  const open = useCallback<AttendanceFlowApi['open']>(
+    (flow, ctx) => {
+      update({ type: 'open', flow, ctx, canDirect });
+      // An ignored open (another flow already active) must not touch the prefill.
+      const active = sessionRef.current.active;
+      if (active?.flow === 'agendar' && active.ctx === ctx) prefillAgendar(ctx.conversationId);
+    },
+    [update, canDirect, prefillAgendar],
+  );
+
+  // iOS drops a modal presented while another is still closing, so there agendar waits
+  // for the adiar modal's onDismiss (an event Android does not have, nor need).
+  const [adiarClosing, setAdiarClosing] = useState(false);
+  const switchToAgendar = useCallback(() => {
+    const before = sessionRef.current;
+    update({ type: 'switch', flow: 'agendar' });
+    const { active } = sessionRef.current;
+    // Refused switch (submitting, or a second tap while adiar fades out).
+    if (!active || sessionRef.current === before) return;
+    setAdiarClosing(Platform.OS === 'ios');
+    prefillAgendar(active.ctx.conversationId);
+  }, [update, prefillAgendar]);
+  const adiarDismissed = useCallback(() => setAdiarClosing(false), []);
 
   const cancel = useCallback(() => update({ type: 'cancel' }), [update]);
   const clearError = useCallback(() => update({ type: 'clearError' }), [update]);
@@ -108,10 +176,30 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         onClearError={clearError}
         onSubmit={adiarMotivo => submit({ adiarMotivo })}
         onCancel={cancel}
+        onAgendarVisita={switchToAgendar}
+        onDismiss={adiarDismissed}
+      />
+      <AdiarModal
+        scope="AGUARDAR_MODAL"
+        visible={flow === 'aguardar'}
+        submitting={session.submitting}
+        error={session.error}
+        onClearError={clearError}
+        onSubmit={aguardarMotivo => submit({ aguardarMotivo })}
+        onCancel={cancel}
+      />
+      <AgendarVisitaModal
+        visible={flow === 'agendar' && !adiarClosing}
+        submitting={session.submitting}
+        error={session.error}
+        initial={visitaInitial}
+        onClearError={clearError}
+        onSubmit={visita => submit({ visita })}
+        onCancel={cancel}
       />
       <ConfirmModal
-        visible={flow === 'ia' || flow === 'enviar_msg'}
-        scope={shown?.flow === 'enviar_msg' ? 'ENVIAR_MSG_CONFIRM' : 'IA_CONFIRM'}
+        visible={!!flow && !!CONFIRM_SCOPES[flow]}
+        scope={(shown && CONFIRM_SCOPES[shown.flow]) ?? 'IA_CONFIRM'}
         submitting={session.submitting}
         onConfirm={() => submit({})}
         onCancel={cancel}

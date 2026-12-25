@@ -45,14 +45,20 @@ export const hojeSP = (now: Date): string => {
   return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 };
 
+/** "sex, 25/12/2026" for a YYYY-MM-DD date; empty stays empty. */
+export const visitaDataLabel = (value: string): string => {
+  if (!value) return '';
+  const [y, m, d] = value.split('-');
+  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  return `${DIAS_SEMANA[date.getUTCDay()]}, ${d}/${m}/${y}`;
+};
+
 /** The next VISITA_DIAS days; UTC arithmetic, so the device time zone never matters. */
 export const visitaDatas = (now: Date): { value: string; label: string }[] => {
   const [ano, mes, dia] = hojeSP(now).split('-').map(Number);
   return Array.from({ length: VISITA_DIAS }, (_, i) => {
-    const date = new Date(Date.UTC(ano, mes - 1, dia + i));
-    const value = date.toISOString().slice(0, 10);
-    const [y, m, d] = value.split('-');
-    return { value, label: `${DIAS_SEMANA[date.getUTCDay()]}, ${d}/${m}/${y}` };
+    const value = new Date(Date.UTC(ano, mes - 1, dia + i)).toISOString().slice(0, 10);
+    return { value, label: visitaDataLabel(value) };
   });
 };
 
@@ -92,6 +98,32 @@ export const prefillVisita = (
 
 export const visitaValid = (form: VisitaFormState): boolean =>
   !!form.data && !!form.hora && !!form.empreendimento;
+
+/** The modal's form; `touched` protects it from a late prefill. */
+export interface VisitaDraft {
+  form: VisitaFormState;
+  touched: boolean;
+}
+
+export type VisitaDraftAction =
+  | { type: 'open'; initial: VisitaFormState }
+  /** Prefill from the refetched conversation, after the modal opened. */
+  | { type: 'seed'; initial: VisitaFormState }
+  | { type: 'change'; field: keyof VisitaFormState; value: string }
+  | { type: 'submit' };
+
+export const visitaDraftReducer = (state: VisitaDraft, action: VisitaDraftAction): VisitaDraft => {
+  switch (action.type) {
+    case 'open':
+      return { form: action.initial, touched: false };
+    case 'seed':
+      return state.touched ? state : { ...state, form: action.initial };
+    case 'change':
+      return { form: { ...state.form, [action.field]: action.value }, touched: true };
+    case 'submit':
+      return { ...state, touched: true };
+  }
+};
 
 // Backend refusal codes (422 {error}) with a dedicated message.
 const ERROR_KEYS = new Map([

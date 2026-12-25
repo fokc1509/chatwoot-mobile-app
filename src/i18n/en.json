@@ -646,6 +646,7 @@
       "TITLE": "Schedule visit",
       "DESC": "Confirm the date, time and project of the lead's visit. Using it again reschedules the visit.",
       "DATA": "Date",
+      "DATA_PLACEHOLDER": "Select the date",
       "HORA": "Time",
       "HORA_PLACEHOLDER": "Select a time (09:00–19:00)",
       "EMPREENDIMENTO": "Project",

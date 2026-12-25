@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 
 import I18n from '@/i18n';
 import { tailwind } from '@/theme';
@@ -7,6 +7,8 @@ import { adiarValid } from './attendanceFlowViewModel';
 import { AttendanceModalShell } from './ConfirmModal';
 
 interface AdiarModalProps {
+  /** Copy block: Adiar 15 dias, or Aguardando lançamento (same form, same minimum). */
+  scope?: 'ADIAR_MODAL' | 'AGUARDAR_MODAL';
   visible: boolean;
   submitting: boolean;
   /** Server error shown inline; the modal stays open so the text is kept. */
@@ -14,16 +16,26 @@ interface AdiarModalProps {
   onClearError: () => void;
   onSubmit: (motivo: string) => void;
   onCancel: () => void;
+  /** "É para marcar visita?" shortcut (adiar only). */
+  onAgendarVisita?: () => void;
+  /** iOS only: the modal has finished closing. */
+  onDismiss?: () => void;
 }
 
-/** Adiar 15 dias (`vigia_adiar`): motivo of at least 5 characters. */
+/**
+ * Adiar 15 dias (`vigia_adiar`) and Aguardando lançamento (`aguardar_lancamento`):
+ * motivo of at least 5 characters.
+ */
 export const AdiarModal = ({
+  scope = 'ADIAR_MODAL',
   visible,
   submitting,
   error,
   onClearError,
   onSubmit,
   onCancel,
+  onAgendarVisita,
+  onDismiss,
 }: AdiarModalProps) => {
   const [motivo, setMotivo] = useState('');
 
@@ -41,15 +53,38 @@ export const AdiarModal = ({
   return (
     <AttendanceModalShell
       visible={visible}
-      title={I18n.t('ATTENDANCE.ADIAR_MODAL.TITLE')}
+      title={I18n.t(`ATTENDANCE.${scope}.TITLE`)}
       submitting={submitting}
-      cancelLabel={I18n.t('ATTENDANCE.ADIAR_MODAL.CANCEL')}
-      confirmLabel={I18n.t('ATTENDANCE.ADIAR_MODAL.CONFIRM')}
+      cancelLabel={I18n.t(`ATTENDANCE.${scope}.CANCEL`)}
+      confirmLabel={I18n.t(`ATTENDANCE.${scope}.CONFIRM`)}
       confirmDisabled={!valid}
       onConfirm={() => onSubmit(motivo)}
-      onCancel={onCancel}>
+      onCancel={onCancel}
+      onDismiss={onDismiss}>
+      {scope === 'AGUARDAR_MODAL' ? (
+        <Text style={tailwind.style('mb-3 text-sm text-gray-800')}>
+          {I18n.t('ATTENDANCE.AGUARDAR_MODAL.HELP')}
+        </Text>
+      ) : null}
+      {scope === 'ADIAR_MODAL' && onAgendarVisita ? (
+        <View style={tailwind.style('mb-3 flex-row flex-wrap items-center gap-1')}>
+          <Text style={tailwind.style('text-sm text-gray-800')}>
+            {I18n.t('ATTENDANCE.ADIAR_MODAL.AGENDAR_HINT')}
+          </Text>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityState={{ disabled: submitting }}
+            disabled={submitting}
+            hitSlop={8}
+            onPress={onAgendarVisita}>
+            <Text style={tailwind.style('text-sm font-inter-medium-24 text-blue-800 underline')}>
+              {I18n.t('ATTENDANCE.ADIAR_MODAL.AGENDAR_LINK')}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
       <Text style={tailwind.style('text-sm font-inter-medium-24 text-gray-950')}>
-        {I18n.t('ATTENDANCE.ADIAR_MODAL.LABEL')}
+        {I18n.t(`ATTENDANCE.${scope}.LABEL`)}
       </Text>
       <TextInput
         value={motivo}
@@ -58,14 +93,14 @@ export const AdiarModal = ({
         autoFocus
         editable={!submitting}
         textAlignVertical="top"
-        placeholder={I18n.t('ATTENDANCE.ADIAR_MODAL.PLACEHOLDER')}
+        placeholder={I18n.t(`ATTENDANCE.${scope}.PLACEHOLDER`)}
         placeholderTextColor={tailwind.color('text-gray-700')}
         style={tailwind.style(
           'mt-2 min-h-[88px] max-h-[160px] p-3 rounded-[12px] border border-blackA-A4 text-md text-gray-950',
         )}
       />
       <Text style={tailwind.style('mt-1 text-xs text-right text-gray-800')}>
-        {I18n.t('ATTENDANCE.ADIAR_MODAL.COUNTER', { count: motivo.trim().length })}
+        {I18n.t(`ATTENDANCE.${scope}.COUNTER`, { count: motivo.trim().length })}
       </Text>
       {error ? (
         <Text accessibilityRole="alert" style={tailwind.style('mt-2 text-sm text-ruby-800')}>

@@ -607,6 +607,7 @@
       "TITLE": "Agendar visita",
       "DESC": "Confirme data, horário e empreendimento da visita do lead. Usar de novo reagenda a visita.",
       "DATA": "Data",
+      "DATA_PLACEHOLDER": "Selecione a data",
       "HORA": "Horário",
       "HORA_PLACEHOLDER": "Selecione o horário (09:00–19:00)",
       "EMPREENDIMENTO": "Empreendimento",

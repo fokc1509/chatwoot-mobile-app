@@ -17,6 +17,8 @@ interface AttendanceModalShellProps {
   confirmDisabled?: boolean;
   onConfirm?: () => void;
   cancelLabel?: string;
+  /** iOS only: the sheet has finished closing (another one can be presented). */
+  onDismiss?: () => void;
   children?: React.ReactNode;
 }
 
@@ -30,13 +32,19 @@ export const AttendanceModalShell = ({
   confirmDisabled = false,
   onConfirm,
   cancelLabel = I18n.t('ATTENDANCE.DISCARD_MODAL.CANCEL'),
+  onDismiss,
   children,
 }: AttendanceModalShellProps) => {
   const requestClose = () => {
     if (!submitting) onCancel();
   };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={requestClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={requestClose}
+      onDismiss={onDismiss}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={tailwind.style('flex-1 bg-blackA-A9 justify-end')}>
@@ -66,7 +74,7 @@ export const AttendanceModalShell = ({
   );
 };
 
-type ConfirmScope = 'IA_CONFIRM' | 'ENVIAR_MSG_CONFIRM';
+export type ConfirmScope = 'IA_CONFIRM' | 'ENVIAR_MSG_CONFIRM' | 'RETOMAR_CONFIRM';
 
 interface ConfirmModalProps {
   visible: boolean;
@@ -76,7 +84,7 @@ interface ConfirmModalProps {
   onCancel: () => void;
 }
 
-/** Confirm-only flows: Mover p/ IA (`switch_to_ia`) and Enviar mensagem. */
+/** Confirm-only flows: Mover p/ IA (`switch_to_ia`), Enviar mensagem and Retomar atendimento. */
 export const ConfirmModal = ({
   visible,
   scope,

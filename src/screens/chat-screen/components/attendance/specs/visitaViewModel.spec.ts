@@ -5,7 +5,9 @@ import {
   VISITA_HORARIOS,
   hojeSP,
   prefillVisita,
+  visitaDataLabel,
   visitaDatas,
+  visitaDraftReducer,
   visitaErrorKey,
   visitaValid,
 } from '../visitaViewModel';
@@ -62,6 +64,46 @@ describe('visitaDatas', () => {
     expect(datas[1]).toEqual({ value: '2026-12-26', label: 'sáb, 26/12/2026' });
     expect(datas[7].value).toBe('2027-01-01');
     expect(datas[89].value).toBe('2027-03-24');
+  });
+});
+
+describe('visitaDataLabel', () => {
+  it('formats any date like the list, even beyond it, and nothing when empty', () => {
+    const [today] = visitaDatas(NIGHT_SP);
+    expect(visitaDataLabel(today.value)).toBe(today.label);
+    expect(visitaDataLabel('2027-06-30')).toBe('qua, 30/06/2027');
+    expect(visitaDataLabel('')).toBe('');
+  });
+});
+
+describe('visitaDraftReducer', () => {
+  const stored = { data: '2026-12-28', hora: '09:00', empreendimento: 'Vista Alta' };
+  const refetched = { ...stored, hora: '15:00' };
+  const opened = visitaDraftReducer(
+    { form: refetched, touched: true },
+    { type: 'open', initial: stored },
+  );
+
+  it('open discards the previous draft', () => {
+    expect(opened).toEqual({ form: stored, touched: false });
+  });
+
+  it('seed replaces an untouched draft', () => {
+    expect(visitaDraftReducer(opened, { type: 'seed', initial: refetched }).form).toEqual(
+      refetched,
+    );
+  });
+
+  it('change sets one field and later seeds are ignored', () => {
+    const changed = visitaDraftReducer(opened, { type: 'change', field: 'hora', value: '10:30' });
+    expect(changed.form).toEqual({ ...stored, hora: '10:30' });
+    expect(visitaDraftReducer(changed, { type: 'seed', initial: refetched })).toBe(changed);
+  });
+
+  it('submit keeps what the agent confirmed: later seeds are ignored', () => {
+    const submitted = visitaDraftReducer(opened, { type: 'submit' });
+    expect(submitted.form).toEqual(stored);
+    expect(visitaDraftReducer(submitted, { type: 'seed', initial: refetched })).toBe(submitted);
   });
 });
 
