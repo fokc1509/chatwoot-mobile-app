@@ -3,6 +3,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import I18n from '@/i18n';
 
 import { conversationActions } from '@/store/conversation/conversationActions';
+import { getHttpStatus } from '@/utils/httpUtils';
 import { buildClickBody } from './attendanceRules';
 import { AttendanceService, getAttendanceErrorMessage } from './attendanceService';
 import type { AttendanceActionBody, AttendanceStatus, MessageOptionItem } from './attendanceTypes';
@@ -10,6 +11,8 @@ import type { AttendanceActionBody, AttendanceStatus, MessageOptionItem } from '
 /** Rejection payload; `code: 'MOTIVO_REQUIRED'` lets the adiar modal show it inline. */
 export interface AttendanceError {
   code?: string;
+  /** Raw `error` of a 422 when it is a machine code (e.g. 'fora_da_grade'). */
+  reason?: string;
   message: string;
 }
 
@@ -26,19 +29,31 @@ export interface RunAttendanceActionPayload {
   body: AttendanceActionBody;
 }
 
+/** Bare machine code ('nao_aplicavel'), as opposed to a user-facing text. */
+export const isMachineCode = (text: unknown): text is string =>
+  typeof text === 'string' && /^[a-z_]+$/.test(text);
+
 const toAttendanceError = (error: unknown): AttendanceError => {
-  const message = getAttendanceErrorMessage(error);
-  const code = (error as { response?: { data?: { code?: unknown } } } | null)?.response?.data?.code;
-  return typeof code === 'string' && code.length > 0 ? { code, message } : { message };
+  const data = (error as { response?: { data?: { code?: unknown; error?: unknown } } } | null)
+    ?.response?.data;
+  const result: AttendanceError = { message: getAttendanceErrorMessage(error) };
+  if (typeof data?.code === 'string' && data.code) result.code = data.code;
+  if (getHttpStatus(error) === 422 && isMachineCode(data?.error)) result.reason = data.error;
+  return result;
 };
 
 /**
  * Narrows a rejection caught from `.unwrap()` of the attendance thunks. Their rejection
- * payload is an AttendanceError ({ code?, message }) with a user-facing message; anything
+ * payload is an AttendanceError ({ code?, reason?, message }) with a user-facing message; anything
  * else (Error, RTK SerializedError with `name`, non-objects) gets the generic error.
  */
 export const narrowAttendanceError = (error: unknown): AttendanceError => {
-  const e = error as { code?: unknown; message?: unknown; name?: unknown } | null;
+  const e = error as {
+    code?: unknown;
+    reason?: unknown;
+    message?: unknown;
+    name?: unknown;
+  } | null;
   const isAttendanceError =
     !!e &&
     typeof e === 'object' &&
@@ -47,8 +62,10 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
     typeof e.message === 'string' &&
     e.message.length > 0;
   if (!isAttendanceError) return { message: I18n.t('ATTENDANCE.ERROR') };
-  const message = e.message as string;
-  return typeof e.code === 'string' && e.code ? { code: e.code, message } : { message };
+  const result: AttendanceError = { message: e.message as string };
+  if (typeof e.code === 'string' && e.code) result.code = e.code;
+  if (typeof e.reason === 'string' && e.reason) result.reason = e.reason;
+  return result;
 };
 
 type ThunkConfig = { rejectValue: AttendanceError };

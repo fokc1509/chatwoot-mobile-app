@@ -29,6 +29,8 @@ jest.mock('@/i18n', () => ({
 
 const item: MessageOptionItem = { title: 'Adiar', value: 'adiar', frame: 'adiar_modal' };
 
+const visita = { data: '2026-12-30', hora: '10:30', empreendimento: 'Alameda' };
+
 const makeDeps = (
   overrides: Partial<FlowDeps> = {},
 ): FlowDeps & {
@@ -157,6 +159,33 @@ describe('flowActionBody', () => {
     });
     expect(flowActionBody('enviar_msg', {}, true)).toBeNull();
   });
+
+  it('agendar sends agendar_visita with the three visit fields', () => {
+    expect(flowActionBody('agendar', { visita }, true)).toEqual({
+      action_type: 'agendar_visita',
+      bucket: null,
+      motivo: null,
+      data: '2026-12-30',
+      hora: '10:30',
+      empreendimento: 'Alameda',
+    });
+  });
+
+  it('aguardar sends aguardar_lancamento with the trimmed motivo', () => {
+    expect(flowActionBody('aguardar', { aguardarMotivo: '  espera a Alameda ' }, true)).toEqual({
+      action_type: 'aguardar_lancamento',
+      bucket: null,
+      motivo: 'espera a Alameda',
+    });
+  });
+
+  it('retomar sends retomar_atendimento', () => {
+    expect(flowActionBody('retomar', {}, true)).toEqual({
+      action_type: 'retomar_atendimento',
+      bucket: null,
+      motivo: null,
+    });
+  });
 });
 
 describe('flowInputValid', () => {
@@ -168,6 +197,13 @@ describe('flowInputValid', () => {
     expect(flowInputValid('adiar', { adiarMotivo: 'abcde' })).toBe(true);
     expect(flowInputValid('ia', {})).toBe(true);
     expect(flowInputValid('enviar_msg', {})).toBe(true);
+    expect(flowInputValid('agendar', {})).toBe(false);
+    expect(flowInputValid('agendar', { visita: { ...visita, hora: '' } })).toBe(false);
+    expect(flowInputValid('agendar', { visita })).toBe(true);
+    expect(flowInputValid('aguardar', {})).toBe(false);
+    expect(flowInputValid('aguardar', { aguardarMotivo: 'abcd' })).toBe(false);
+    expect(flowInputValid('aguardar', { aguardarMotivo: 'abcde' })).toBe(true);
+    expect(flowInputValid('retomar', {})).toBe(true);
   });
 });
 
@@ -176,7 +212,11 @@ describe('successMessageKey', () => {
     const key = (flow: AttendanceFlow, canDirect = true) =>
       successMessageKey(
         flow,
-        flowActionBody(flow, { discard: discardForm(), adiarMotivo: 'abcde' }, canDirect),
+        flowActionBody(
+          flow,
+          { discard: discardForm(), adiarMotivo: 'abcde', aguardarMotivo: 'abcde', visita },
+          canDirect,
+        ),
       );
     expect(key('discard')).toBe('ATTENDANCE.DISCARD_MODAL.SUCCESS');
     expect(key('discard', false)).toBe('ATTENDANCE.DISCARD_MODAL.REQUEST_SUCCESS');
@@ -184,6 +224,9 @@ describe('successMessageKey', () => {
     expect(key('adiar')).toBe('ATTENDANCE.ADIAR_MODAL.SUCCESS');
     expect(key('ia')).toBe('ATTENDANCE.IA_CONFIRM.SUCCESS');
     expect(key('enviar_msg')).toBe('ATTENDANCE.ENVIAR_MSG_CONFIRM.SUCCESS');
+    expect(key('agendar')).toBe('ATTENDANCE.AGENDAR_MODAL.SUCCESS');
+    expect(key('aguardar')).toBe('ATTENDANCE.AGUARDAR_MODAL.SUCCESS');
+    expect(key('retomar')).toBe('ATTENDANCE.RETOMAR_CONFIRM.SUCCESS');
   });
 });
 
@@ -252,6 +295,25 @@ describe('flowSessionReducer', () => {
   it('clearError drops the inline error', () => {
     const withError = { ...openSession('adiar'), error: 'x' };
     expect(flowSessionReducer(withError, { type: 'clearError' }).error).toBeNull();
+  });
+
+  it('switch moves an open adiar to another flow, dropping the replay click', () => {
+    const adiar = {
+      ...openSession('adiar', { conversationId: 7, replayClick: { item, messageId: 1 } }),
+      error: 'curto',
+    };
+    const next = flowSessionReducer(adiar, { type: 'switch', flow: 'agendar' });
+    expect(next.active?.flow).toBe('agendar');
+    expect(next.active?.ctx).toStrictEqual({ conversationId: 7 });
+    expect(next.submitting).toBe(false);
+    expect(next.error).toBeNull();
+  });
+
+  it('switch is ignored while submitting, from another flow or with none open', () => {
+    const submitting = flowSessionReducer(openSession('adiar'), { type: 'submit' });
+    for (const state of [submitting, openSession('ia'), INITIAL_FLOW_SESSION]) {
+      expect(flowSessionReducer(state, { type: 'switch', flow: 'agendar' })).toBe(state);
+    }
   });
 });
 
@@ -329,6 +391,39 @@ describe('submitFlow', () => {
       frameConfirmed: true,
     });
     expect(result).toEqual({ status: 'success', messageKey: 'ATTENDANCE.ADIAR_MODAL.SUCCESS' });
+  });
+
+  it('agendar books the visit before replaying the click', async () => {
+    const calls: string[] = [];
+    const deps = makeDeps({
+      runAction: jest.fn(async () => {
+        calls.push('action');
+      }),
+      clickOption: jest.fn(async () => {
+        calls.push('click');
+      }),
+    });
+    const session = openSession('agendar', {
+      conversationId: 7,
+      replayClick: { item, messageId: 55 },
+    });
+    const result = await submitFlow(deps, session, { visita });
+    expect(calls).toEqual(['action', 'click']);
+    expect(deps.clickOption).toHaveBeenCalledWith(
+      expect.objectContaining({ frameConfirmed: true }),
+    );
+    expect(result).toEqual({ status: 'success', messageKey: 'ATTENDANCE.AGENDAR_MODAL.SUCCESS' });
+  });
+
+  it('a refused visit skips the replay and returns the reason', async () => {
+    const error = { reason: 'fora_da_grade', message: 'fora_da_grade' };
+    const deps = makeDeps({ runAction: jest.fn().mockRejectedValue(error) });
+    const session = openSession('agendar', {
+      conversationId: 7,
+      replayClick: { item, messageId: 55 },
+    });
+    expect(await submitFlow(deps, session, { visita })).toEqual({ status: 'error', ...error });
+    expect(deps.clickOption).not.toHaveBeenCalled();
   });
 
   it('without replayClick only the action runs', async () => {
@@ -430,6 +525,57 @@ describe('flowOutcome', () => {
         inlineError: null,
       });
     }
+  });
+
+  it('agendar refusals stay in the modal with the copy of the reason', () => {
+    const outcome = (result: { reason?: string; message: string }) =>
+      flowOutcome('agendar', { status: 'error', ...result });
+    const inline = (inlineError: string) => ({ close: false, toast: null, inlineError });
+    expect(outcome({ reason: 'fora_da_grade', message: 'fora_da_grade' })).toEqual(
+      inline('ATTENDANCE.AGENDAR_MODAL.ERRORS.FORA_DA_GRADE'),
+    );
+    expect(outcome({ reason: 'xyz', message: 'xyz' })).toEqual(inline('ATTENDANCE.ERROR'));
+    expect(outcome({ message: 'Sem permissão' })).toEqual(inline('Sem permissão'));
+  });
+
+  it('aguardar closes only when the supervisor decision is pending', () => {
+    expect(
+      flowOutcome('aguardar', {
+        status: 'error',
+        code: 'PENDENTE_SUPERVISAO',
+        message: 'Aguarde',
+      }),
+    ).toEqual({ close: true, toast: 'Aguarde', inlineError: null });
+    expect(
+      flowOutcome('aguardar', { status: 'error', code: 'MOTIVO_REQUIRED', message: 'm' }),
+    ).toEqual({
+      close: false,
+      toast: null,
+      inlineError: 'ATTENDANCE.AGUARDAR_MODAL.MOTIVO_REQUIRED',
+    });
+    expect(flowOutcome('aguardar', { status: 'error', message: 'Sem permissão' })).toEqual({
+      close: false,
+      toast: null,
+      inlineError: 'Sem permissão',
+    });
+  });
+
+  it('retomar closes and toasts the error', () => {
+    expect(flowOutcome('retomar', { status: 'error', message: 'Falhou.' })).toEqual({
+      close: true,
+      toast: 'Falhou.',
+      inlineError: null,
+    });
+  });
+
+  it('a bare machine code is never shown by the new flows', () => {
+    const error = { status: 'error', reason: 'nao_aplicavel', message: 'nao_aplicavel' } as const;
+    const inline = { close: false, toast: null, inlineError: 'ATTENDANCE.ERROR' };
+    const toast = { close: true, toast: 'ATTENDANCE.ERROR', inlineError: null };
+    expect(flowOutcome('aguardar', error)).toEqual(inline);
+    expect(flowOutcome('agendar', error)).toEqual(inline);
+    expect(flowOutcome('retomar', error)).toEqual(toast);
+    expect(flowOutcome('aguardar', { ...error, code: 'PENDENTE_SUPERVISAO' })).toEqual(toast);
   });
 
   it('invalid input keeps the modal open silently', () => {

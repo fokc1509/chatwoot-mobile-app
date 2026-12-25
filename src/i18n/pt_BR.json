@@ -599,7 +599,46 @@
       "MOTIVO_REQUIRED": "Informe um motivo com pelo menos 5 caracteres.",
       "CONFIRM": "Confirmar adiamento",
       "CANCEL": "Cancelar",
-      "SUCCESS": "Contato adiado por 15 dias"
+      "SUCCESS": "Contato adiado por 15 dias",
+      "AGENDAR_HINT": "É para marcar visita?",
+      "AGENDAR_LINK": "Agendar visita"
+    },
+    "AGENDAR_MODAL": {
+      "TITLE": "Agendar visita",
+      "DESC": "Confirme data, horário e empreendimento da visita do lead. Usar de novo reagenda a visita.",
+      "DATA": "Data",
+      "HORA": "Horário",
+      "HORA_PLACEHOLDER": "Selecione o horário (09:00–19:00)",
+      "EMPREENDIMENTO": "Empreendimento",
+      "EMPREENDIMENTO_PLACEHOLDER": "Selecione o empreendimento",
+      "CONFIRM": "Confirmar visita",
+      "CANCEL": "Cancelar",
+      "SUCCESS": "Visita confirmada",
+      "ERRORS": {
+        "TERMINAL": "Lead encerrado — não é possível agendar visita.",
+        "LINHA_IA": "A conversa está com a IA — só o corretor dono pode confirmar a visita.",
+        "FORMATO": "Data ou horário inválido.",
+        "DATA_PASSADA": "Essa data e horário já passaram. Escolha um horário futuro.",
+        "FORA_DA_GRADE": "Escolha um horário entre 09:00 e 19:00.",
+        "EMPREENDIMENTO": "Selecione o empreendimento."
+      }
+    },
+    "AGUARDAR_MODAL": {
+      "TITLE": "Aguardando lançamento",
+      "HELP": "O lead sai da cobrança e recebe novidades do empreendimento a cada 30 dias. Você continua sendo o corretor dele.",
+      "LABEL": "Motivo (obrigatório)",
+      "PLACEHOLDER": "Ex.: lead aguarda o lançamento da Alameda",
+      "COUNTER": "%{count} caracteres (mínimo 5)",
+      "MOTIVO_REQUIRED": "Informe um motivo com pelo menos 5 caracteres.",
+      "CONFIRM": "Confirmar",
+      "CANCEL": "Cancelar",
+      "SUCCESS": "Lead em aguardando lançamento."
+    },
+    "RETOMAR_CONFIRM": {
+      "TITLE": "Retomar atendimento?",
+      "DESC": "O lead sai de aguardando lançamento e volta ao seu atendimento normal; a cobrança volta a valer.",
+      "CONFIRM": "Retomar atendimento",
+      "SUCCESS": "Atendimento retomado."
     },
     "DISCARD_MODAL": {
       "TITLE": "Descartar lead",
@@ -651,7 +690,10 @@
     "MENU": {
       "DESCARTAR": "Descartar",
       "ADIAR": "Adiar contato?",
-      "IA": "Atendimento IA"
+      "IA": "Atendimento IA",
+      "AGENDAR": "Agendar visita",
+      "AGUARDAR": "Aguardando lançamento",
+      "RETOMAR": "Retomar atendimento"
     }
   }
 }

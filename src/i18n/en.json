@@ -638,7 +638,46 @@
       "MOTIVO_REQUIRED": "Enter a reason with at least 5 characters.",
       "CONFIRM": "Confirm postponement",
       "CANCEL": "Cancel",
-      "SUCCESS": "Contact postponed for 15 days"
+      "SUCCESS": "Contact postponed for 15 days",
+      "AGENDAR_HINT": "Is it to book a visit?",
+      "AGENDAR_LINK": "Schedule visit"
+    },
+    "AGENDAR_MODAL": {
+      "TITLE": "Schedule visit",
+      "DESC": "Confirm the date, time and project of the lead's visit. Using it again reschedules the visit.",
+      "DATA": "Date",
+      "HORA": "Time",
+      "HORA_PLACEHOLDER": "Select a time (09:00–19:00)",
+      "EMPREENDIMENTO": "Project",
+      "EMPREENDIMENTO_PLACEHOLDER": "Select the project",
+      "CONFIRM": "Confirm visit",
+      "CANCEL": "Cancel",
+      "SUCCESS": "Visit confirmed",
+      "ERRORS": {
+        "TERMINAL": "Lead closed — the visit cannot be scheduled.",
+        "LINHA_IA": "The conversation is with the AI — only the owning broker can confirm the visit.",
+        "FORMATO": "Invalid date or time.",
+        "DATA_PASSADA": "This date and time have already passed. Pick a future one.",
+        "FORA_DA_GRADE": "Pick a time between 09:00 and 19:00.",
+        "EMPREENDIMENTO": "Select the project."
+      }
+    },
+    "AGUARDAR_MODAL": {
+      "TITLE": "Waiting for the launch",
+      "HELP": "The lead leaves the reminders and receives project news every 30 days. You remain their broker.",
+      "LABEL": "Reason (required)",
+      "PLACEHOLDER": "E.g.: lead is waiting for the Alameda launch",
+      "COUNTER": "%{count} characters (minimum 5)",
+      "MOTIVO_REQUIRED": "Enter a reason with at least 5 characters.",
+      "CONFIRM": "Confirm",
+      "CANCEL": "Cancel",
+      "SUCCESS": "Lead waiting for the launch."
+    },
+    "RETOMAR_CONFIRM": {
+      "TITLE": "Resume attendance?",
+      "DESC": "The lead leaves the launch waiting list and returns to your regular attendance; reminders apply again.",
+      "CONFIRM": "Resume attendance",
+      "SUCCESS": "Attendance resumed."
     },
     "DISCARD_MODAL": {
       "TITLE": "Discard lead",
@@ -690,7 +729,10 @@
     "MENU": {
       "DESCARTAR": "Discard",
       "ADIAR": "Postpone contact?",
-      "IA": "AI attendance"
+      "IA": "AI attendance",
+      "AGENDAR": "Schedule visit",
+      "AGUARDAR": "Waiting for the launch",
+      "RETOMAR": "Resume attendance"
     }
   }
 }

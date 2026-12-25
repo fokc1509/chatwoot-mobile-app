@@ -144,6 +144,36 @@ describe('attendanceActions', () => {
       expect(types(dispatched)).not.toContain(REFRESH);
     });
 
+    it('carries the machine code of a 422 `error` as reason', async () => {
+      mockedService.action.mockRejectedValue(httpError(422, { error: 'fora_da_grade' }));
+      const { store } = setupStore();
+
+      const result = await store.dispatch(
+        attendanceActions.runAttendanceAction({ conversationId: 42, body }),
+      );
+
+      expect(result.payload).toEqual({ reason: 'fora_da_grade', message: expect.any(String) });
+    });
+
+    it('keeps the code and the server text of PENDENTE_SUPERVISAO, without reason', async () => {
+      mockedService.action.mockRejectedValue(
+        httpError(422, {
+          error: 'Aguarde a decisão da supervisão.',
+          code: 'PENDENTE_SUPERVISAO',
+        }),
+      );
+      const { store } = setupStore();
+
+      const result = await store.dispatch(
+        attendanceActions.runAttendanceAction({ conversationId: 42, body }),
+      );
+
+      expect(result.payload).toEqual({
+        code: 'PENDENTE_SUPERVISAO',
+        message: 'Aguarde a decisão da supervisão.',
+      });
+    });
+
     it('rejects a 403 with the server message and does not log out', async () => {
       mockedService.action.mockRejectedValue(httpError(403, { error: 'Papel sem permissão' }));
       const { store, dispatched } = setupStore();
@@ -202,6 +232,14 @@ describe('narrowAttendanceError', () => {
       code: 'MOTIVO_REQUIRED',
       message: 'curto',
     });
+  });
+
+  it('keeps a non-empty reason', () => {
+    expect(narrowAttendanceError({ reason: 'linha_ia', message: 'x' })).toEqual({
+      reason: 'linha_ia',
+      message: 'x',
+    });
+    expect(narrowAttendanceError({ reason: '', message: 'x' })).toEqual({ message: 'x' });
   });
 
   it('falls back to the generic error for anything else', () => {

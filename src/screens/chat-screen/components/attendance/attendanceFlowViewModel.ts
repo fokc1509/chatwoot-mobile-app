@@ -1,10 +1,13 @@
 import I18n from '@/i18n';
-import { narrowAttendanceError } from '@/store/attendance/attendanceActions';
+import { isMachineCode, narrowAttendanceError } from '@/store/attendance/attendanceActions';
 import {
   ADIAR_MOTIVO_MIN,
   DISCARD_MOTIVOS,
   buildAdiarBody,
+  buildAgendarBody,
+  buildAguardarBody,
   buildDiscardBody,
+  buildRetomarBody,
   buildSwitchToIaBody,
 } from '@/store/attendance/attendanceRules';
 import type {
@@ -13,6 +16,12 @@ import type {
   MessageOptionItem,
   OptionFlow,
 } from '@/store/attendance/attendanceTypes';
+import {
+  EMPTY_VISITA_FORM,
+  visitaErrorKey,
+  visitaValid,
+  type VisitaFormState,
+} from './visitaViewModel';
 
 // Pure logic of the attendance flow host (port of cw-arqos AttendanceFlowHost.vue,
 // AttendanceDiscardModal.vue and AttendanceAdiarModal.vue). The components only render
@@ -86,6 +95,8 @@ export const adiarValid = (motivo: string): boolean => motivo.trim().length >= A
 export interface FlowInput {
   discard?: DiscardFormState;
   adiarMotivo?: string;
+  aguardarMotivo?: string;
+  visita?: VisitaFormState;
 }
 
 const isDiscardFlow = (flow: AttendanceFlow) =>
@@ -96,6 +107,9 @@ export const flowInputValid = (flow: AttendanceFlow, input: FlowInput): boolean 
     return !!input.discard && input.discard.step === 2 && discardStepValid(2, input.discard);
   }
   if (flow === 'adiar') return adiarValid(input.adiarMotivo ?? '');
+  // Same minimum as adiar (web: one motivo modal serves both).
+  if (flow === 'aguardar') return adiarValid(input.aguardarMotivo ?? '');
+  if (flow === 'agendar') return !!input.visita && visitaValid(input.visita);
   return true;
 };
 
@@ -122,11 +136,12 @@ export const flowActionBody = (
       return buildSwitchToIaBody();
     case 'enviar_msg':
       return null;
-    // Task 3
     case 'agendar':
+      return buildAgendarBody(input.visita ?? EMPTY_VISITA_FORM);
     case 'aguardar':
+      return buildAguardarBody((input.aguardarMotivo ?? '').trim());
     case 'retomar':
-      return null;
+      return buildRetomarBody();
   }
 };
 
@@ -137,6 +152,9 @@ const SUCCESS_KEYS: Record<string, string> = {
   switch_to_ia: 'ATTENDANCE.IA_CONFIRM.SUCCESS',
   vigia_adiar: 'ATTENDANCE.ADIAR_MODAL.SUCCESS',
   enviar_msg: 'ATTENDANCE.ENVIAR_MSG_CONFIRM.SUCCESS',
+  agendar_visita: 'ATTENDANCE.AGENDAR_MODAL.SUCCESS',
+  aguardar_lancamento: 'ATTENDANCE.AGUARDAR_MODAL.SUCCESS',
+  retomar_atendimento: 'ATTENDANCE.RETOMAR_CONFIRM.SUCCESS',
 };
 
 export const successMessageKey = (
@@ -149,7 +167,7 @@ export const successMessageKey = (
 export interface FlowSession {
   active: { flow: AttendanceFlow; ctx: AttendanceFlowContext; requestMode: boolean } | null;
   submitting: boolean;
-  /** Inline error (adiar modal); other flows report through a toast. */
+  /** Inline error (adiar, aguardar and agendar modals); other flows report through a toast. */
   error: string | null;
 }
 
@@ -163,6 +181,8 @@ export interface FlowOutcome {
 
 export type FlowSessionAction =
   | { type: 'open'; flow: AttendanceFlow; ctx: AttendanceFlowContext; canDirect: boolean }
+  /** "É para marcar visita?" link of the adiar modal. */
+  | { type: 'switch'; flow: AttendanceFlow }
   | { type: 'cancel' }
   | { type: 'submit' }
   | { type: 'finish'; outcome: FlowOutcome }
@@ -178,6 +198,18 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           flow: action.flow,
           ctx: action.ctx,
           requestMode: isDiscardRequestMode(action.flow, action.canDirect),
+        },
+        submitting: false,
+        error: null,
+      };
+    case 'switch':
+      if (state.active?.flow !== 'adiar' || state.submitting) return state;
+      // The follow-up button asked for adiar: its click must not be replayed by another flow.
+      return {
+        active: {
+          ...state.active,
+          flow: action.flow,
+          ctx: { conversationId: state.active.ctx.conversationId },
         },
         submitting: false,
         error: null,
@@ -207,7 +239,7 @@ export interface FlowDeps {
 
 export type FlowResult =
   | { status: 'success'; messageKey: string }
-  | { status: 'error'; code?: string; message: string }
+  | { status: 'error'; code?: string; reason?: string; message: string }
   | { status: 'invalid' };
 
 // Thunk rejections carry an AttendanceError; anything else is the generic error.
@@ -248,9 +280,14 @@ export const submitFlow = async (
   return { status: 'success', messageKey: successMessageKey(flow, body) };
 };
 
+// The server refuses the new flows with bare codes too: those never reach the user.
+const userText = (message: string): string =>
+  isMachineCode(message) ? I18n.t('ATTENDANCE.ERROR') : message;
+
 /**
- * What the host does with a result. Adiar keeps the modal open on any error so the
- * agent keeps the text (web onAdiarSubmit); MOTIVO_REQUIRED shows the fixed copy. The
+ * What the host does with a result. Adiar, aguardar and agendar keep the modal open on
+ * errors so the agent keeps the input; MOTIVO_REQUIRED and the visit refusals show fixed
+ * copy. Aguardar closes when a supervisor decision is pending (nothing to fix there). The
  * other flows close and toast, as the web closes those dialogs before the request.
  */
 export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutcome => {
@@ -265,5 +302,22 @@ export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutco
         : result.message;
     return { close: false, toast: null, inlineError };
   }
-  return { close: true, toast: result.message, inlineError: null };
+  if (flow === 'agendar') {
+    const key = visitaErrorKey(result.reason);
+    return {
+      close: false,
+      toast: null,
+      inlineError: key ? I18n.t(key) : userText(result.message),
+    };
+  }
+  if (flow === 'aguardar' && result.code !== 'PENDENTE_SUPERVISAO') {
+    const inlineError =
+      result.code === 'MOTIVO_REQUIRED'
+        ? I18n.t('ATTENDANCE.AGUARDAR_MODAL.MOTIVO_REQUIRED')
+        : userText(result.message);
+    return { close: false, toast: null, inlineError };
+  }
+  const toast =
+    flow === 'aguardar' || flow === 'retomar' ? userText(result.message) : result.message;
+  return { close: true, toast, inlineError: null };
 };
