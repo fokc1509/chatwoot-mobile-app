@@ -1,12 +1,13 @@
+import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
 import { Pressable, Text, Animated } from 'react-native';
 
 import { AVAILABILITY_STATUS_LIST } from '@/constants';
 import { TickIcon } from '@/svg-icons';
-import { tailwind } from '@/theme';
 import { AvailabilityStatus, AvailabilityStatusListItemType } from '@/types';
 import { useHaptic } from '@/utils';
 import { Icon } from '@/components-next/common/icon';
+import i18n from 'i18n';
 
 type StatusCellProps = {
   item: AvailabilityStatusListItemType;
@@ -21,6 +22,7 @@ const StatusCell = ({
   availabilityStatus,
   changeAvailabilityStatus,
 }: StatusCellProps) => {
+  const tailwind = useTailwind();
   const hapticSelection = useHaptic();
 
   const handlePress = () => {
@@ -44,7 +46,7 @@ const StatusCell = ({
             style={tailwind.style(
               'text-base capitalize text-gray-950 font-inter-420-20 leading-[21px] tracking-[0.16px]',
             )}>
-            {item.status}
+            {i18n.t(`AVAILABILITY.${item.status.toUpperCase()}`)}
           </Text>
           {isSelected && <Icon icon={<TickIcon />} size={20} />}
         </Animated.View>
@@ -59,16 +61,19 @@ export const AvailabilityStatusList = ({
 }: {
   availabilityStatus: string;
   changeAvailabilityStatus: (status: string) => void;
-}) => (
-  <Animated.View style={tailwind.style('py-1 pl-3')}>
-    {AVAILABILITY_STATUS_LIST.map((item, index) => (
-      <StatusCell
-        key={item.status}
-        item={item as AvailabilityStatusListItemType}
-        index={index}
-        availabilityStatus={availabilityStatus as AvailabilityStatus}
-        changeAvailabilityStatus={changeAvailabilityStatus}
-      />
-    ))}
-  </Animated.View>
-);
+}) => {
+  const tailwind = useTailwind();
+  return (
+    <Animated.View style={tailwind.style('py-1 pl-3')}>
+      {AVAILABILITY_STATUS_LIST.map((item, index) => (
+        <StatusCell
+          key={item.status}
+          item={item as AvailabilityStatusListItemType}
+          index={index}
+          availabilityStatus={availabilityStatus as AvailabilityStatus}
+          changeAvailabilityStatus={changeAvailabilityStatus}
+        />
+      ))}
+    </Animated.View>
+  );
+};

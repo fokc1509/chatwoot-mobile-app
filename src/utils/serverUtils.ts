@@ -31,7 +31,12 @@ export function checkServerSupport({ installedVersion, userRole }: ServerSupport
   if (!minimumVersion || !installedVersion) {
     return;
   }
-  const shouldShowServerUpgradeWarning = semver.lt(installedVersion, minimumVersion);
+  const installedSemver = semver.valid(installedVersion) ?? semver.coerce(installedVersion);
+  const minimumSemver = semver.valid(minimumVersion) ?? semver.coerce(minimumVersion);
+  if (!installedSemver || !minimumSemver) {
+    return;
+  }
+  const shouldShowServerUpgradeWarning = semver.lt(installedSemver, minimumSemver);
   if (shouldShowServerUpgradeWarning) {
     if (userRole === 'administrator') {
       Alert.alert(
@@ -46,3 +51,10 @@ export function checkServerSupport({ installedVersion, userRole }: ServerSupport
     }
   }
 }
+
+const VOIP_PUSH_MIN_VERSION = '4.19.0';
+
+export const supportsVoipPush = (installedVersion: string): boolean => {
+  const installed = semver.coerce(installedVersion);
+  return !installed || semver.gte(installed, VOIP_PUSH_MIN_VERSION);
+};

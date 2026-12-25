@@ -11,6 +11,13 @@ export const SCREENS = {
 };
 
 export const TAB_BAR_HEIGHT = 83;
+export const SIDE_TAB_BAR_WIDTH = 40;
+// Measured inset of side status items.
+export const SIDE_STATUS_COLUMN_SHIFT = 5;
+export const SIDE_TAB_BAR_GAP = 8;
+// Side status bar height, measured.
+export const SIDE_STATUS_BAR_CLEARANCE = 168;
+export const SIDE_STATUS_BAR_CLEARANCE_COMPACT = 214;
 export const TEXT_INPUT_CONTAINER_HEIGHT = 57;
 
 export const userStatusList = [
@@ -135,6 +142,7 @@ export const INBOX_TYPES = {
   LINE: 'Channel::Line',
   SMS: 'Channel::Sms',
   INSTAGRAM: 'Channel::Instagram',
+  TIKTOK: 'Channel::Tiktok',
 };
 
 export const INBOX_FEATURES = {
@@ -187,7 +195,8 @@ export const LANGUAGES = {
   tr: 'Turkish',
   uk: 'Ukrainian',
   vi: 'Vietnamese',
-  zh: 'Chinese',
+  zh_CN: 'Chinese (Simplified)',
+  zh_TW: 'Chinese (Traditional)',
 };
 
 export const URL_REGEX = {
@@ -235,6 +244,7 @@ export const NOTIFICATION_PREFERENCE_TYPES = {
   push_sla_missed_first_response: 'CONVERSATION_SLA_MISSED_FIRST_RESPONSE',
   push_sla_missed_next_response: 'CONVERSATION_SLA_MISSED_NEXT_RESPONSE',
   push_sla_missed_resolution: 'CONVERSATION_SLA_MISSED_RESOLUTION',
+  push_voice_call_missed: 'VOICE_CALL_MISSED',
 };
 
 export const NOTIFICATION_TYPES = [
@@ -246,6 +256,7 @@ export const NOTIFICATION_TYPES = [
   'sla_missed_first_response',
   'sla_missed_next_response',
   'sla_missed_resolution',
+  'voice_call_missed',
 ];
 
 export const URL_WITHOUT_HTTP_REGEX =
@@ -291,7 +302,34 @@ export const MEDIA_TYPES = [
 
 export const CONTENT_TYPES = {
   INCOMING_EMAIL: 'incoming_email',
+  VOICE_CALL: 'voice_call',
 };
+
+export const VOICE_CALL_STATUS = {
+  RINGING: 'ringing',
+  IN_PROGRESS: 'in-progress',
+  COMPLETED: 'completed',
+  NO_ANSWER: 'no-answer',
+  FAILED: 'failed',
+  REJECTED: 'rejected',
+} as const;
+
+export const VOICE_CALL_PROVIDERS = {
+  TWILIO: 'twilio',
+  WHATSAPP: 'whatsapp',
+} as const;
+
+export const VOICE_CALL_END_REASON = {
+  AGENT_REJECTED: 'agent_rejected',
+  OUTSIDE_WORKING_HOURS: 'outside_working_hours',
+} as const;
+
+export const VOICE_CALL_FAILURES = {
+  SYSTEM_UI_INCOMING: 'system_ui_incoming',
+  SYSTEM_UI_OUTGOING: 'system_ui_outgoing',
+  TWILIO_CALL_FAILED: 'twilio_call_failed',
+  WEBRTC_CONNECTION_LOST: 'webrtc_connection_lost',
+} as const;
 
 export const ORIENTATION = {
   LEFT: 'left',
@@ -303,6 +341,7 @@ export const SENDER_TYPES = {
   CONTACT: 'Contact',
   USER: 'User',
   AGENT_BOT: 'agent_bot',
+  CAPTAIN_ASSISTANT: 'captain_assistant',
 };
 
 export const MESSAGE_VARIANTS = {

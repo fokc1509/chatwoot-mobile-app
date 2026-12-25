@@ -88,14 +88,14 @@ export const attendanceMenuItems = ({
 export type HeaderStatusAction = 'hidden' | 'discard' | 'reopen' | 'resolve';
 
 /**
- * Header status button: stock toggle (resolve / reopen) for non-commercial inboxes;
+ * Header status button: stock toggle (resolve when open, otherwise open) for non-commercial inboxes;
  * for commercial ones Descartar when the menu offers it, otherwise reopen (resolved and
  * snoozed, like the web main button). Hidden while the inbox is loading.
  */
 export const headerStatusAction = ({ inbox, status, labels }: MenuInput): HeaderStatusAction => {
   if (isAttendanceInboxLoading({ inbox })) return 'hidden';
   const items = attendanceMenuItems({ inbox, status, labels });
-  if (items === null) return status === 'resolved' ? 'reopen' : 'resolve';
+  if (items === null) return status === 'open' ? 'resolve' : 'reopen';
   if (status !== 'resolved' && items.includes('descartar')) return 'discard';
   return 'reopen';
 };

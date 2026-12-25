@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Keyboard, Pressable, Text, TextInput } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { KeyboardStickyView } from 'react-native-keyboard-controller';
+import { useTailwind } from '@/theme/useTailwind';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  KeyboardStickyView,
+  useReanimatedKeyboardAnimation,
+} from 'react-native-keyboard-controller';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -15,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useChatWindowContext, useRefsContext } from '@/context';
 import {
+  IOS_DESIGN,
   useHaptic,
   isAWhatsAppChannel,
   isAnEmailChannel,
@@ -28,16 +32,28 @@ import {
 } from '@/utils';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { MESSAGE_MAX_LENGTH, REPLY_EDITOR_MODES } from '@/constants';
-import { tailwind } from '@/theme';
 import {
   selectMessageContent,
   selectAttachments,
   selectQuoteMessage,
   resetSentMessage,
+  resetAttachments,
   selectIsPrivateMessage,
   togglePrivateMessage,
   setMessageContent,
+  setQuoteMessage,
+  selectEmailDraft,
+  setEmailDraft,
+  updateEmailDraft,
+  clearEmailRecipients,
 } from '@/store/conversation/sendMessageSlice';
+import { useIsInComposePane, useSplitView } from '@/navigation/split/SplitViewContext';
+import { PaneHeader } from '@/navigation/split/PaneHeader';
+import { GlassCircleButton } from '@/components-next/side-toolbar/GlassCircleButton';
+import { GlassPillButton } from '@/components-next/side-toolbar/GlassPillButton';
+import { CloseIcon } from '@/svg-icons';
+import { Locked, Unlock } from './MessageTextInput';
+import { useRestoreReplyModeOnRefocus } from './useRestoreReplyModeOnRefocus';
 import { selectUserId, selectUserName, selectUserThumbnail } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
@@ -46,8 +62,6 @@ import {
   selectTemplateAccess,
   shouldShowTemplateButton,
 } from '@/store/meta-template/metaTemplateSelectors';
-import type { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
-import i18n from '@/i18n';
 
 import { AddCommandButton } from './buttons/AddCommandButton';
 import { SendMessageButton } from './buttons/SendMessageButton';
@@ -57,12 +71,15 @@ import { ReplyWarning } from './ReplyWarning';
 import { CannedResponses } from './CannedResponses';
 import { AttachedMedia } from '../message-components/AttachedMedia';
 import { CommandOptionsMenu } from '../message-components/CommandOptionsMenu';
-import { SendMessagePayload } from '@/store/conversation/conversationTypes';
+import { AttachmentFile, SendMessagePayload } from '@/store/conversation/conversationTypes';
 import { TypingIndicator } from './TypingIndicator';
-import { getTypingUsersText } from '@/utils';
+import { getLastMessage, getTypingUsersText } from '@/utils';
+import { isVoiceCallMessage } from '@/utils/voiceCallRouting';
 import { selectTypingUsersByConversationId } from '@/store/conversation/conversationTypingSlice';
 import { Agent, CannedResponse, Conversation } from '@/types';
 import AnalyticsHelper from '@/utils/analyticsUtils';
+import { showToast } from '@/utils/toastUtils';
+import i18n from '@/i18n';
 import { CONVERSATION_EVENTS } from '@/constants/analyticsEvents';
 import {
   allMessageVariables,
@@ -74,6 +91,32 @@ import { getLastEmailInSelectedChat } from '@/store/conversation/conversationSel
 import { selectAssignableParticipantsByInboxId } from '@/store/assignable-agent/assignableAgentSelectors';
 import { AudioRecorder } from '../audio-recorder/AudioRecorder';
 import { VoiceRecordButton } from './buttons/VoiceRecordButton';
+import { CopilotButton } from './buttons/CopilotButton';
+import { ReplyGlassCircle } from './buttons/ReplyGlassCircle';
+import { ReplySendOrMicButton } from './buttons/ReplySendOrMicButton';
+import { CopilotReplyMenu } from './CopilotReplyMenu';
+import { AddAttachmentMenu } from './AddAttachmentMenu';
+import { Icon } from '@/components-next/common';
+import { AddIcon, SparkleIcon } from '@/svg-icons';
+import { CopilotMenu } from '../copilot/CopilotMenu';
+import { CopilotEditorSection } from '../copilot/CopilotEditorSection';
+import { CopilotInputBar } from '../copilot/CopilotInputBar';
+import { ToneSelectionSheet } from '../copilot/ToneSelectionSheet';
+import {
+  selectIsCopilotActive,
+  selectIsGenerating,
+  selectGeneratedContent,
+  selectOriginalContent,
+  selectFollowUpContext,
+  setOriginalContent,
+  resetCopilot,
+} from '@/store/copilot/copilotSlice';
+import { executeCopilotAction, sendCopilotFollowUp } from '@/store/copilot/copilotActions';
+import type { CopilotActionKey } from '@/types/Copilot';
+import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
 
 const SHEET_APPEAR_SPRING_CONFIG = {
   damping: 20,
@@ -87,36 +130,73 @@ const SHEET_APPEAR_SPRING_CONFIG = {
 
 const AnimatedKeyboardStickyView = Animated.createAnimatedComponent(KeyboardStickyView);
 const BottomSheetContent = () => {
+  const tailwind = useTailwind();
+  const paneRightInset = usePaneRightInset();
+  const iosStyle = IOS_DESIGN;
+  const navigation = useNavigation<NativeStackNavigationProp<TabBarExcludedScreenParamList>>();
+  const isComposer = useIsInComposePane();
+  const splitView = useSplitView();
+  const isComposeColumnOpen = splitView?.secondary?.kind === 'compose';
+  const openComposer = () =>
+    splitView ? splitView.openCompose() : navigation.navigate('ComposeScreen', { conversationId });
+  const closeComposer = () => (splitView ? splitView.closeSecondary() : navigation.goBack());
   const hapticSelection = useHaptic();
   const dispatch = useAppDispatch();
   const { bottom } = useSafeAreaInsets();
+  const { progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const { messageListRef } = useRefsContext();
 
   // Selectors
   const userId = useAppSelector(selectUserId);
   const userThumbnail = useAppSelector(selectUserThumbnail);
   const userName = useAppSelector(selectUserName);
-  const messageContent = useAppSelector(selectMessageContent);
   const attachedFiles = useAppSelector(selectAttachments);
   const quoteMessage = useAppSelector(selectQuoteMessage);
   const isPrivate = useAppSelector(selectIsPrivateMessage);
+  const isFocused = useIsFocused();
+  useRestoreReplyModeOnRefocus(isPrivate, isFocused);
 
   // Context
   const {
     isAddMenuOptionSheetOpen,
     setAddMenuOptionSheetState,
     textInputRef,
-    isTextInputFocused,
     conversationId,
     isVoiceRecorderOpen,
     setIsVoiceRecorderOpen,
+    isCopilotMenuOpen,
+    setIsCopilotMenuOpen,
   } = useChatWindowContext();
+
+  const messageContent = useAppSelector(state => selectMessageContent(state, conversationId));
+
+  // Copilot
+  const copilotAbortRef = useRef<{ abort: () => void; unwrap: () => Promise<unknown> } | null>(
+    null,
+  );
+  const isCopilotActive = useAppSelector(selectIsCopilotActive);
+  const isGenerating = useAppSelector(selectIsGenerating);
+  const generatedContent = useAppSelector(selectGeneratedContent);
+  const originalContent = useAppSelector(selectOriginalContent);
+  const followUpContext = useAppSelector(selectFollowUpContext);
+  const { toneSelectionSheetRef } = useRefsContext();
+
+  // Reset copilot state and abort in-flight requests when conversation changes or unmount
+  useEffect(() => {
+    copilotAbortRef.current?.abort();
+    dispatch(resetCopilot());
+    setIsCopilotMenuOpen(false);
+    toneSelectionSheetRef.current?.dismiss();
+    return () => {
+      copilotAbortRef.current?.abort();
+      dispatch(resetCopilot());
+    };
+  }, [conversationId, dispatch, setIsCopilotMenuOpen, toneSelectionSheetRef]);
 
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
   const { inboxId, canReply } = conversation || {};
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
 
-  const navigation = useNavigation<NativeStackNavigationProp<TabBarExcludedScreenParamList>>();
   const templateAccess = useAppSelector(selectTemplateAccess(inboxId));
   // The closed-window banner has its own entry, so the reply box only offers
   // templates while the conversation can be replied to.
@@ -133,10 +213,15 @@ const BottomSheetContent = () => {
   const agents = inboxId ? selectAgents(inboxId, '') : [];
 
   const [replyEditorMode, setReplyEditorMode] = useState(REPLY_EDITOR_MODES.REPLY);
-  const [ccEmails, setCCEmails] = useState('');
-  const [bccEmails, setBCCEmails] = useState('');
-  const [toEmails, setToEmails] = useState('');
-  const [selectedCannedResponse, setSelectedCannedResponse] = useState<string | null>(null);
+  const emailDraft = useAppSelector(selectEmailDraft);
+  const isDraftForThisConversation = emailDraft.conversationId === conversationId;
+  const ccEmails = isDraftForThisConversation ? emailDraft.cc : '';
+  const bccEmails = isDraftForThisConversation ? emailDraft.bcc : '';
+  const toEmails = isDraftForThisConversation ? emailDraft.to : '';
+  const setCCEmails = (cc: string) => dispatch(updateEmailDraft({ conversationId, cc }));
+  const setBCCEmails = (bcc: string) => dispatch(updateEmailDraft({ conversationId, bcc }));
+  const setToEmails = (to: string) => dispatch(updateEmailDraft({ conversationId, to }));
+  const [copilotFollowUpText, setCopilotFollowUpText] = useState('');
 
   const typingUsers = useAppSelector(selectTypingUsersByConversationId(conversationId));
   const typingText = useMemo(() => getTypingUsersText({ users: typingUsers }), [typingUsers]);
@@ -150,15 +235,16 @@ const BottomSheetContent = () => {
   );
 
   useEffect(() => {
-    if (!lastEmail) return;
-    const {
-      contentAttributes: { email: emailAttributes = {} },
-    } = lastEmail;
+    if (!lastEmail || !isFocused) return;
+    if (isDraftForThisConversation && emailDraft.sourceMessageId === lastEmail.id) return;
+    const emailAttributes = lastEmail.contentAttributes?.email;
+    if (!emailAttributes) return;
 
     // Retrieve the email of the current conversation's sender
     const conversationContact = conversation?.meta?.sender?.email || '';
+    const from = emailAttributes.from ?? [];
     let cc = emailAttributes.cc ? [...emailAttributes.cc] : [];
-    let to = [];
+    let to: string[] = [];
 
     // there might be a situation where the current conversation will include a message from a third person,
     // and the current conversation contact is in CC.
@@ -170,8 +256,8 @@ const BottomSheetContent = () => {
 
     // If the last incoming message sender is different from the conversation contact, add them to the "to"
     // and add the conversation contact to the CC
-    if (!emailAttributes.from.includes(conversationContact)) {
-      to.push(...emailAttributes.from);
+    if (!from.includes(conversationContact)) {
+      to.push(...from);
       cc.push(conversationContact);
     }
 
@@ -182,37 +268,65 @@ const BottomSheetContent = () => {
     bcc = [...new Set(bcc)];
     cc = [...new Set(cc)];
     to = [...new Set(to)];
-    setCCEmails(cc.join(', '));
-    setBCCEmails(bcc.join(', '));
-    setToEmails(to.join(', '));
+    dispatch(
+      setEmailDraft({
+        conversationId,
+        sourceMessageId: lastEmail.id,
+        to: to.join(', '),
+        cc: cc.join(', '),
+        bcc: bcc.join(', '),
+      }),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastEmail]);
+  }, [lastEmail, isFocused]);
 
   const messageVariables = allMessageVariables({
     conversation: conversation as Conversation,
   });
 
+  const [opensOnCall, setOpensOnCall] = useState<boolean>();
   useEffect(() => {
-    if (canReply || (inbox && isAWhatsAppChannel(inbox))) {
+    if (opensOnCall !== undefined || !conversation) return;
+    const lastMessage = getLastMessage(conversation);
+    setOpensOnCall(isVoiceCallMessage(lastMessage));
+  }, [conversation, opensOnCall]);
+
+  const canSendReply = !!canReply || (!!inbox && isAWhatsAppChannel(inbox));
+  useEffect(() => {
+    if (canSendReply) {
       setReplyEditorMode(REPLY_EDITOR_MODES.REPLY);
-      dispatch(togglePrivateMessage(false));
+      dispatch(togglePrivateMessage(!!opensOnCall));
     } else {
       setReplyEditorMode(REPLY_EDITOR_MODES.NOTE);
       dispatch(togglePrivateMessage(true));
+      dispatch(setQuoteMessage(null));
     }
-  }, [inbox, canReply, dispatch]);
+  }, [canSendReply, opensOnCall, dispatch]);
 
-  const derivedAddMenuOptionStateValue = useDerivedValue(() => {
+  // The composer shares the chat's attachments
+  useEffect(() => {
+    if (isComposer) return;
+    const clearQuoteAndAttachments = () => {
+      dispatch(setQuoteMessage(null));
+      dispatch(resetAttachments());
+    };
+    clearQuoteAndAttachments();
+    return clearQuoteAndAttachments;
+  }, [conversationId, isComposer, dispatch]);
+
+  const derivedAddMenuOptionStateValue = useDerivedValue<number>(() => {
     return isAddMenuOptionSheetOpen
       ? withSpring(1, SHEET_APPEAR_SPRING_CONFIG)
       : withSpring(0, SHEET_APPEAR_SPRING_CONFIG);
   });
 
+  // The bottom inset gives way to the keyboard as it opens, since the keyboard height
+  // already covers the home indicator or navigation bar.
   const animatedInputWrapperStyle = useAnimatedStyle(
     () => ({
-      marginBottom: isTextInputFocused ? 0 : bottom,
+      marginBottom: bottom * (1 - keyboardProgress.value),
     }),
-    [isTextInputFocused],
+    [bottom],
   );
 
   const handleShowAddMenuOption = () => {
@@ -222,19 +336,92 @@ const BottomSheetContent = () => {
     } else {
       Keyboard.dismiss();
       hapticSelection?.();
+      setIsCopilotMenuOpen(false);
       setAddMenuOptionSheetState(true);
     }
   };
 
-  // TODO: Implement this
-  const setReplyToInPayload = (messagePayload: Record<string, unknown>) => {
-    //     ...(quoteMessage?.id && {
-    //       contentAttributes: { inReplyTo: quoteMessage.id },
-    //     }),
+  const handleToggleCopilotMenu = () => {
+    hapticSelection?.();
+    if (isCopilotMenuOpen) {
+      setIsCopilotMenuOpen(false);
+    } else {
+      Keyboard.dismiss();
+      setAddMenuOptionSheetState(false);
+      setIsCopilotMenuOpen(true);
+    }
+  };
+
+  const handleCopilotAction = (actionKey: CopilotActionKey) => {
+    setIsCopilotMenuOpen(false);
+    copilotAbortRef.current?.abort();
+    dispatch(setOriginalContent(messageContent));
+    const promise = dispatch(
+      executeCopilotAction({ actionKey, content: messageContent, conversationId }),
+    );
+    copilotAbortRef.current = promise;
+    promise.unwrap().catch((err: { name?: string }) => {
+      if (err?.name === 'AbortError') return;
+      showToast({ message: i18n.t('COPILOT.GENERATION_FAILED') });
+    });
+  };
+
+  const handleCopilotChangeTone = () => {
+    toneSelectionSheetRef.current?.present();
+  };
+
+  const handleToneSelected = (tone: CopilotActionKey) => {
+    setIsCopilotMenuOpen(false);
+    copilotAbortRef.current?.abort();
+    dispatch(setOriginalContent(messageContent));
+    const promise = dispatch(
+      executeCopilotAction({ actionKey: tone, content: messageContent, conversationId }),
+    );
+    copilotAbortRef.current = promise;
+    promise.unwrap().catch((err: { name?: string }) => {
+      if (err?.name === 'AbortError') return;
+      showToast({ message: i18n.t('COPILOT.GENERATION_FAILED') });
+    });
+  };
+
+  const handleCopilotAccept = () => {
+    dispatch(setMessageContent({ conversationId, content: generatedContent }));
+    dispatch(resetCopilot());
+  };
+
+  const handleCopilotDiscard = () => {
+    copilotAbortRef.current?.abort();
+    dispatch(setMessageContent({ conversationId, content: originalContent }));
+    dispatch(resetCopilot());
+  };
+
+  const handleCopilotFollowUp = (message: string) => {
+    if (followUpContext && message.trim().length > 0) {
+      copilotAbortRef.current?.abort();
+      const promise = dispatch(sendCopilotFollowUp({ followUpContext, message, conversationId }));
+      copilotAbortRef.current = promise;
+      promise.unwrap().catch((err: { name?: string }) => {
+        if (err?.name === 'AbortError') return;
+        showToast({ message: i18n.t('COPILOT.FOLLOW_UP_FAILED') });
+      });
+      setCopilotFollowUpText('');
+    }
+  };
+
+  const setReplyToInPayload = (messagePayload: SendMessagePayload) => {
+    if (quoteMessage?.id && !isPrivate) {
+      return {
+        ...messagePayload,
+        contentAttributes: {
+          ...messagePayload.contentAttributes,
+          inReplyTo: quoteMessage.id,
+        },
+      };
+    }
     return messagePayload;
   };
 
-  const getMessagePayload = (message: string, audioFile: File | null) => {
+  const getMessagePayload = (message: string, audioFile: AttachmentFile | null) => {
     let updatedMessage = message;
     if (isPrivate) {
       const regex = /@\[([\w\s]+)\]\((\d+)\)/g;
@@ -294,11 +481,11 @@ const BottomSheetContent = () => {
     return messagePayload;
   };
 
-  const onRecordingComplete = async (audioFile: File | null) => {
+  const onRecordingComplete = async (audioFile: AttachmentFile | null) => {
     confirmOnSendReply(audioFile);
   };
 
-  const confirmOnSendReply = (audioFile: File | null) => {
+  const confirmOnSendReply = (audioFile: AttachmentFile | null) => {
     hapticSelection?.();
     if (textInputRef && 'current' in textInputRef && textInputRef.current) {
       (textInputRef.current as TextInput).clear();
@@ -335,12 +522,9 @@ const BottomSheetContent = () => {
 
   const sendMessage = (messagePayload: SendMessagePayload) => {
     dispatch(conversationActions.sendMessage(messagePayload));
-    dispatch(resetSentMessage());
-    setSelectedCannedResponse(null);
-    dispatch(setMessageContent(''));
-    setCCEmails('');
-    setBCCEmails('');
-    setToEmails('');
+    dispatch(resetSentMessage(conversationId));
+    dispatch(clearEmailRecipients());
+    if (isComposer) closeComposer();
     messageListRef?.current?.scrollToOffset({ offset: 0, animated: true });
   };
 
@@ -388,7 +572,7 @@ const BottomSheetContent = () => {
       variables: messageVariables,
     });
     AnalyticsHelper.track(CONVERSATION_EVENTS.INSERTED_A_CANNED_RESPONSE);
-    setSelectedCannedResponse(updatedContent);
+    dispatch(setMessageContent({ conversationId, content: updatedContent }));
   };
 
   const onPressVoiceRecordIcon = () => {
@@ -397,6 +581,132 @@ const BottomSheetContent = () => {
   };
 
   const shouldShowCannedResponses = messageContent?.charAt(0) === '/';
+
+  if (iosStyle && !isComposer && isComposeColumnOpen) return null;
+
+  if (isComposer) {
+    const canSend = messageContent.trim().length > 0 || attachmentsLength > 0;
+    const canTogglePrivate = replyEditorMode === REPLY_EDITOR_MODES.REPLY;
+    return (
+      <KeyboardAvoidingView
+        behavior="padding"
+        style={tailwind.style('flex-1', isPrivate ? 'bg-amber-50' : 'bg-white')}>
+        <PaneHeader
+          title={i18n.t(
+            isPrivate ? 'CONVERSATION.COMPOSE.PRIVATE_NOTE' : 'CONVERSATION.COMPOSE.REPLY',
+          )}
+          left={
+            <GlassCircleButton
+              icon={<CloseIcon stroke={tailwind.color('text-gray-950')} strokeWidth={1.5} />}
+              onPress={closeComposer}
+              accessibilityLabel={i18n.t('CONVERSATION.COMPOSE.CLOSE')}
+            />
+          }
+          right={
+            <GlassPillButton
+              label={i18n.t('CONVERSATION.COMPOSE.SEND')}
+              onPress={() => confirmOnSendReply(null)}
+              disabled={!canSend || isCopilotActive}
+            />
+          }
+        />
+        {shouldShowReplyHeader && (
+          <ReplyEmailHead
+            ccEmails={ccEmails}
+            bccEmails={bccEmails}
+            toEmails={toEmails}
+            onUpdateCC={setCCEmails}
+            onUpdateBCC={setBCCEmails}
+            onUpdateTo={setToEmails}
+            contactEmail={conversation?.meta?.sender?.email || undefined}
+            iosStyle
+          />
+        )}
+        {quoteMessage && !isPrivate && <QuoteReply />}
+        {shouldShowCannedResponses && (
+          <CannedResponses searchKey={messageContent} onSelect={onSelectCannedResponse} />
+        )}
+        {isCopilotActive && (
+          <CopilotEditorSection
+            isGenerating={isGenerating}
+            generatedContent={generatedContent}
+            originalContent={originalContent}
+            onAccept={handleCopilotAccept}
+            onDiscard={handleCopilotDiscard}
+          />
+        )}
+        <View style={tailwind.style('flex-1 flex-row')}>
+          <MessageTextInput
+            composer
+            iosStyle
+            maxLength={maxLength()}
+            replyEditorMode={replyEditorMode}
+            agents={agents as Agent[]}
+            messageContent={messageContent}
+          />
+        </View>
+        {attachmentsLength > 0 ? <AttachedMedia /> : null}
+        <Animated.View
+          style={[
+            tailwind.style('flex-row items-center gap-2 px-3 pt-2 pb-2'),
+            animatedInputWrapperStyle,
+          ]}>
+          {isCopilotActive ? (
+            <>
+              <CopilotInputBar
+                isGenerating={isGenerating}
+                onSendFollowUp={handleCopilotFollowUp}
+                onFollowUpTextChange={setCopilotFollowUpText}
+              />
+              <SendMessageButton
+                variant="copilot"
+                onPress={() => handleCopilotFollowUp(copilotFollowUpText)}
+                disabled={isGenerating || copilotFollowUpText.trim().length === 0}
+              />
+            </>
+          ) : (
+            <>
+              {shouldShowFileUpload && (
+                <AddAttachmentMenu>
+                  <ReplyGlassCircle>
+                    <Icon icon={<AddIcon stroke={tailwind.color('text-gray-950')} />} size={22} />
+                  </ReplyGlassCircle>
+                </AddAttachmentMenu>
+              )}
+              {isGenerating ? (
+                <CopilotButton isThinking glass disabled />
+              ) : (
+                <CopilotReplyMenu
+                  editorContent={messageContent}
+                  editorMode={replyEditorMode}
+                  onSelectAction={handleCopilotAction}>
+                  <ReplyGlassCircle>
+                    <Icon
+                      icon={<SparkleIcon stroke={tailwind.color('text-gray-950')} />}
+                      size={22}
+                    />
+                  </ReplyGlassCircle>
+                </CopilotReplyMenu>
+              )}
+              <View style={tailwind.style('flex-1')} />
+              {canTogglePrivate ? (
+                <Pressable
+                  onPress={() => dispatch(togglePrivateMessage(!isPrivate))}
+                  accessibilityRole="button"
+                  accessibilityLabel={i18n.t('CONVERSATION.COMPOSE.PRIVATE_NOTE')}
+                  accessibilityState={{ selected: isPrivate }}>
+                  <ReplyGlassCircle>
+                    <Icon size={29} icon={isPrivate ? <Locked plain /> : <Unlock />} />
+                  </ReplyGlassCircle>
+                </Pressable>
+              ) : null}
+            </>
+          )}
+        </Animated.View>
+        <ToneSelectionSheet ref={toneSelectionSheetRef} onSelectTone={handleToneSelected} />
+      </KeyboardAvoidingView>
+    );
+  }
 
   return (
     <AnimatedKeyboardStickyView style={[tailwind.style('bg-white'), animatedInputWrapperStyle]}>
@@ -414,17 +724,25 @@ const BottomSheetContent = () => {
       )}
 
       <Animated.View
-        layout={LinearTransition.springify().damping(38).stiffness(240)}
-        style={tailwind.style(
-          `pb-2 border-t-[1px] border-t-blackA-A3 ${shouldShowReplyHeader ? 'pt-0' : 'pt-2'}`,
-        )}>
-        {quoteMessage && (
+        layout={
+          isCopilotActive
+            ? undefined
+            : LinearTransition.springify().mass(1).damping(29).stiffness(140)
+        }
+        style={[
+          tailwind.style(
+            iosStyle ? 'pb-2' : 'pb-2 border-t-[1px] border-t-blackA-A3',
+            shouldShowReplyHeader && !iosStyle ? 'pt-0' : 'pt-2',
+          ),
+          { paddingRight: paneRightInset },
+        ]}>
+        {quoteMessage && !isPrivate && (
           <Animated.View entering={FadeIn.duration(250)} exiting={FadeOut.duration(10)}>
-            <QuoteReply />s
+            <QuoteReply />
           </Animated.View>
         )}
 
-        {shouldShowReplyHeader && (
+        {shouldShowReplyHeader && !iosStyle && (
           <ReplyEmailHead
             ccEmails={ccEmails}
             bccEmails={bccEmails}
@@ -437,6 +755,15 @@ const BottomSheetContent = () => {
 
         {typingText && <TypingIndicator typingText={typingText} />}
 
+        {isCopilotActive && (
+          <CopilotEditorSection
+            isGenerating={isGenerating}
+            generatedContent={generatedContent}
+            originalContent={originalContent}
+            onAccept={handleCopilotAccept}
+            onDiscard={handleCopilotDiscard}
+          />
+        )}
         {showTemplateButton && !isVoiceRecorderOpen ? (
           <Animated.View style={tailwind.style('flex flex-row px-3 pb-2')}>
             <Pressable
@@ -458,35 +785,114 @@ const BottomSheetContent = () => {
           <AudioRecorder onRecordingComplete={onRecordingComplete} audioFormat={audioFormat()} />
         ) : null}
         {!isVoiceRecorderOpen ? (
-          <Animated.View style={tailwind.style('flex flex-row px-1 items-end z-20 relative')}>
-            {attachmentsLength === 0 && shouldShowFileUpload && (
+          <Animated.View
+            layout={
+              isCopilotActive
+                ? undefined
+                : LinearTransition.springify().mass(1).damping(15).stiffness(105)
+            }
+            style={tailwind.style(
+              iosStyle
+                ? 'flex flex-row px-3 gap-2 items-end z-20 relative'
+                : 'flex flex-row px-1 items-end z-20 relative',
+            )}>
+            {iosStyle && !isCopilotActive && attachmentsLength === 0 && shouldShowFileUpload && (
+              <AddAttachmentMenu>
+                <ReplyGlassCircle>
+                  <Icon icon={<AddIcon stroke={tailwind.color('text-gray-950')} />} size={22} />
+                </ReplyGlassCircle>
+              </AddAttachmentMenu>
+            )}
+            {!iosStyle && !isCopilotActive && attachmentsLength === 0 && shouldShowFileUpload && (
               <AddCommandButton
                 onPress={handleShowAddMenuOption}
                 derivedAddMenuOptionStateValue={derivedAddMenuOptionStateValue}
+                glass={iosStyle}
               />
             )}
-            <MessageTextInput
-              maxLength={maxLength()}
-              replyEditorMode={replyEditorMode}
-              selectedCannedResponse={selectedCannedResponse}
-              agents={agents as Agent[]}
-              messageContent={messageContent}
-            />
-            {(messageContent.length > 0 || attachmentsLength > 0) && (
-              <SendMessageButton onPress={() => confirmOnSendReply(null)} />
+            {iosStyle && !isCopilotActive && !isGenerating ? (
+              <CopilotReplyMenu
+                editorContent={messageContent}
+                editorMode={replyEditorMode}
+                onSelectAction={handleCopilotAction}>
+                <ReplyGlassCircle>
+                  <Icon icon={<SparkleIcon stroke={tailwind.color('text-gray-950')} />} size={22} />
+                </ReplyGlassCircle>
+              </CopilotReplyMenu>
+            ) : (
+              <CopilotButton
+                isActive={isCopilotMenuOpen || isCopilotActive}
+                isThinking={isGenerating}
+                onPress={isCopilotActive ? undefined : handleToggleCopilotMenu}
+                disabled={isCopilotActive}
+                glass={iosStyle}
+              />
             )}
-            {messageContent.length === 0 && attachmentsLength === 0 && shouldShowFileUpload ? (
-              <VoiceRecordButton onPress={onPressVoiceRecordIcon} />
-            ) : null}
+            {isCopilotActive ? (
+              <>
+                <CopilotInputBar
+                  isGenerating={isGenerating}
+                  onSendFollowUp={handleCopilotFollowUp}
+                  onFollowUpTextChange={setCopilotFollowUpText}
+                />
+                <SendMessageButton
+                  variant="copilot"
+                  onPress={() => handleCopilotFollowUp(copilotFollowUpText)}
+                  disabled={isGenerating || copilotFollowUpText.trim().length === 0}
+                />
+              </>
+            ) : iosStyle ? (
+              <>
+                <MessageTextInput
+                  iosStyle
+                  onExpand={inbox && isAnEmailChannel(inbox) ? openComposer : undefined}
+                  maxLength={maxLength()}
+                  replyEditorMode={replyEditorMode}
+                  agents={agents as Agent[]}
+                  messageContent={messageContent}
+                />
+                <ReplySendOrMicButton
+                  showSend={messageContent.length > 0 || attachmentsLength > 0}
+                  showMic={!!shouldShowFileUpload}
+                  onSend={() => confirmOnSendReply(null)}
+                  onMic={onPressVoiceRecordIcon}
+                />
+              </>
+            ) : (
+              <>
+                <MessageTextInput
+                  maxLength={maxLength()}
+                  replyEditorMode={replyEditorMode}
+                  agents={agents as Agent[]}
+                  messageContent={messageContent}
+                />
+                {(messageContent.length > 0 || attachmentsLength > 0) && (
+                  <SendMessageButton onPress={() => confirmOnSendReply(null)} />
+                )}
+                {messageContent.length === 0 && attachmentsLength === 0 && shouldShowFileUpload ? (
+                  <VoiceRecordButton onPress={onPressVoiceRecordIcon} />
+                ) : null}
+              </>
+            )}
+            {isCopilotMenuOpen && (
+              <CopilotMenu
+                editorContent={messageContent}
+                editorMode={replyEditorMode}
+                onSelectAction={handleCopilotAction}
+                onSelectChangeTone={handleCopilotChangeTone}
+              />
+            )}
           </Animated.View>
         ) : null}
       </Animated.View>
 
-      {isAddMenuOptionSheetOpen ? (
+      {!isCopilotActive && isAddMenuOptionSheetOpen ? (
         <CommandOptionsMenu />
-      ) : attachmentsLength > 0 ? (
+      ) : !isCopilotActive && attachmentsLength > 0 ? (
         <AttachedMedia />
       ) : null}
+
+      <ToneSelectionSheet ref={toneSelectionSheetRef} onSelectTone={handleToneSelected} />
     </AnimatedKeyboardStickyView>
   );
 };

@@ -1,4 +1,5 @@
 import { Channel } from './common/Channel';
+import type { TwilioContentTemplates, WhatsAppMessageTemplate } from './MessageTemplate';
 import type { MetaInboxConfig } from '@/store/meta-template/metaTemplateTypes';
 
 export type Inbox = {
@@ -12,7 +13,10 @@ export type Inbox = {
   additionalAttributes?: {
     agentReplyTimeWindowMessage?: string;
   };
-  provider: string;
+  provider?: string;
+  voiceEnabled?: boolean;
+  messageTemplates?: WhatsAppMessageTemplate[];
+  contentTemplates?: TwilioContentTemplates;
   // `meta_inbox_config` (camelCased by transformInbox); enables Meta templates.
   metaInboxConfig?: MetaInboxConfig | null;
   // Arqos commercial automations (camelCased `automacoes_comerciais`); with `botoes`

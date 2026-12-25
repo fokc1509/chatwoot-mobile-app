@@ -1,4 +1,4 @@
-import { INBOX_TYPES, INBOX_FEATURES } from '@/constants';
+import { INBOX_TYPES, INBOX_FEATURES, VOICE_CALL_PROVIDERS } from '@/constants';
 import { Inbox } from '@/types/Inbox';
 
 // This is a single source of truth for inbox features
@@ -10,6 +10,7 @@ export const INBOX_FEATURE_MAP = {
     INBOX_TYPES.TWITTER,
     INBOX_TYPES.WHATSAPP,
     INBOX_TYPES.TELEGRAM,
+    INBOX_TYPES.TIKTOK,
     INBOX_TYPES.API,
   ],
   [INBOX_FEATURES.REPLY_TO_OUTGOING]: [
@@ -17,6 +18,7 @@ export const INBOX_FEATURE_MAP = {
     INBOX_TYPES.TWITTER,
     INBOX_TYPES.WHATSAPP,
     INBOX_TYPES.TELEGRAM,
+    INBOX_TYPES.TIKTOK,
     INBOX_TYPES.API,
   ],
 };
@@ -64,11 +66,8 @@ export const isAWhatsAppChannel = (inbox: Inbox | undefined) => {
   return inbox?.channelType === INBOX_TYPES.WHATSAPP || isATwilioWhatsAppChannel(inbox);
 };
 
-export const is360DialogWhatsAppChannel = (inboxType?: string) => {
-  if (!inboxType) {
-    return false;
-  }
-  return inboxType === INBOX_TYPES.WHATSAPP && inboxType === 'default';
+export const is360DialogWhatsAppChannel = (inbox: Inbox | undefined) => {
+  return inbox?.channelType === INBOX_TYPES.WHATSAPP && whatsAppAPIProvider(inbox) === 'default';
 };
 
 export const isATwilioWhatsAppChannel = (inbox: Inbox | undefined) => {
@@ -85,10 +84,29 @@ export const isASmsInbox = (inbox: Inbox | undefined) => {
   return inbox?.channelType === INBOX_TYPES.SMS || isATwilioSMSChannel(inbox);
 };
 
-export const whatsAppAPIProvider = (inbox: Inbox) => {
-  return inbox.provider || '';
+export const whatsAppAPIProvider = (inbox: Inbox | undefined) => {
+  return inbox?.provider || '';
 };
 
 export const isAnInstagramChannel = (inbox: Inbox | undefined) => {
   return inbox?.channelType === INBOX_TYPES.INSTAGRAM;
 };
+
+export const inboxSupportsReplyTo = (inbox: Inbox | undefined) => {
+  const channelType = inbox?.channelType;
+  const incoming = inboxHasFeature(INBOX_FEATURES.REPLY_TO, channelType);
+  const outgoing =
+    inboxHasFeature(INBOX_FEATURES.REPLY_TO_OUTGOING, channelType) &&
+    !is360DialogWhatsAppChannel(inbox);
+  return { incoming, outgoing };
+};
+
+export const getVoiceCallProvider = (inbox: Inbox | undefined) => {
+  if (!inbox?.voiceEnabled) return null;
+  if (inbox.channelType === INBOX_TYPES.TWILIO) return VOICE_CALL_PROVIDERS.TWILIO;
+  if (inbox.channelType === INBOX_TYPES.WHATSAPP) return VOICE_CALL_PROVIDERS.WHATSAPP;
+  return null;
+};
+
+export const isVoiceCallEnabled = (inbox: Inbox | undefined) =>
+  getVoiceCallProvider(inbox) !== null;

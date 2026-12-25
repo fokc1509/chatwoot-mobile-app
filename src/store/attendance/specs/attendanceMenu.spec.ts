@@ -106,8 +106,8 @@ describe('headerStatusAction', () => {
 
   it('keeps the stock toggle for a non-commercial inbox', () => {
     expect(headerStatusAction({ inbox: regular, status: 'open', labels: [] })).toBe('resolve');
-    expect(headerStatusAction({ inbox: regular, status: 'pending', labels: [] })).toBe('resolve');
-    expect(headerStatusAction({ inbox: regular, status: 'snoozed', labels: [] })).toBe('resolve');
+    expect(headerStatusAction({ inbox: regular, status: 'pending', labels: [] })).toBe('reopen');
+    expect(headerStatusAction({ inbox: regular, status: 'snoozed', labels: [] })).toBe('reopen');
     expect(headerStatusAction({ inbox: regular, status: 'resolved', labels: [] })).toBe('reopen');
   });
 

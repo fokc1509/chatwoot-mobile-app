@@ -16,18 +16,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     name: variant.appName,
     slug: 'arqos-atendimento',
-    version: '4.4.0',
+    version: '4.11.7',
     orientation: 'portrait',
     icon: variant.isDev ? './assets/icon-dev.png' : './assets/icon.png',
-    userInterfaceStyle: 'light',
-    newArchEnabled: false,
+    userInterfaceStyle: 'automatic',
     scheme: variant.scheme,
-    splash: {
-      image: './assets/splash.png',
-      resizeMode: 'contain',
-      backgroundColor: '#E9E4DE',
-      enableFullScreenImage_legacy: true,
-    },
     ios: {
       supportsTablet: true,
       bundleIdentifier: variant.appId,
@@ -35,10 +28,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         NSCameraUsageDescription: 'O app usa a câmera para enviar fotos e vídeos nas conversas.',
         NSPhotoLibraryUsageDescription:
           'O app acessa a galeria de fotos para enviar imagens nas conversas.',
-        NSMicrophoneUsageDescription: 'O app usa o microfone para gravar mensagens de áudio.',
+        NSMicrophoneUsageDescription:
+          'O app usa o microfone para ligações de voz e para gravar mensagens de áudio.',
         NSAppleMusicUsageDescription:
           'O app não usa o Apple Music, mas uma API do sistema pode exigir esta permissão.',
-        UIBackgroundModes: ['fetch', 'remote-notification'],
+        UIBackgroundModes: ['fetch', 'remote-notification', 'audio', 'voip'],
         ITSAppUsesNonExemptEncryption: false,
       },
       // Please use the relative path to the google-services.json file
@@ -53,7 +47,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         backgroundColor: '#E9E4DE',
       },
       package: variant.appId,
-      permissions: ['android.permission.CAMERA', 'android.permission.RECORD_AUDIO'],
+      permissions: [
+        'android.permission.CAMERA',
+        'android.permission.RECORD_AUDIO',
+        'android.permission.POST_NOTIFICATIONS',
+        'android.permission.USE_FULL_SCREEN_INTENT',
+        'android.permission.FOREGROUND_SERVICE',
+        'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+        'android.permission.MANAGE_OWN_CALLS',
+      ],
       // Please use the relative path to the google-services.json file
       googleServicesFile: process.env.EXPO_PUBLIC_ANDROID_GOOGLE_SERVICES_FILE,
       intentFilters: [
@@ -78,32 +80,54 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     owner: process.env.EXPO_OWNER || EAS_OWNER || undefined,
     plugins: [
       'expo-font',
-      ['react-native-permissions', { iosPermissions: ['Camera', 'PhotoLibrary', 'MediaLibrary'] }],
+      'expo-image',
+      'expo-status-bar',
       [
-        '@sentry/react-native/expo',
+        'expo-splash-screen',
+        {
+          image: './assets/splash.png',
+          resizeMode: 'contain',
+          backgroundColor: '#E9E4DE',
+          enableFullScreenImage_legacy: true,
+        },
+      ],
+      [
+        'react-native-permissions',
+        {
+          iosPermissions: ['Camera', 'PhotoLibrary', 'MediaLibrary', 'Notifications', 'Microphone'],
+        },
+      ],
+      [
+        '@sentry/react-native',
         {
           url: 'https://sentry.io/',
           project: process.env.EXPO_PUBLIC_SENTRY_PROJECT_NAME,
           organization: process.env.EXPO_PUBLIC_SENTRY_ORG_NAME,
         },
       ],
+      'expo-web-browser',
+      '@config-plugins/react-native-webrtc',
+      '@react-native-community/datetimepicker',
       '@react-native-firebase/app',
       '@react-native-firebase/messaging',
       [
         'expo-build-properties',
         {
-          // https://github.com/invertase/notifee/issues/808#issuecomment-2175934609
+          // compileSdk/targetSdk 36 = Expo SDK 54 / RN 0.81 default (Android 16).
+          // notifee (issue #808) needs compileSdk >= 35, satisfied by 36.
           android: {
             minSdkVersion: 24,
-            compileSdkVersion: 35,
-            targetSdkVersion: 35,
+            compileSdkVersion: 36,
+            targetSdkVersion: 36,
             enableProguardInReleaseBuilds: true,
           },
-          ios: { useFrameworks: 'static' },
         },
       ],
       './with-ffmpeg-pod.js',
+      './with-android-notification-channel.js',
+      './with-notifee-maven-repo.js',
+      './with-ios-modular-headers.js',
+      './with-ios-scene-lifecycle.js',
     ],
-    androidNavigationBar: { backgroundColor: '#E9E4DE' },
   };
 };

@@ -91,9 +91,41 @@ describe('ConversationService', () => {
     });
   });
 
+  it('merges new custom attributes into the server copy before saving', async () => {
+    (apiService.get as jest.Mock).mockResolvedValueOnce({
+      data: { custom_attributes: { plan_2b: 'gold', 'order.id': '99', ticket_ref: '' } },
+    });
+    (apiService.post as jest.Mock).mockResolvedValueOnce({
+      data: { custom_attributes: { plan_2b: 'gold', 'order.id': '99', ticket_ref: 'TKT-1' } },
+    });
+
+    const result = await ConversationService.updateCustomAttributes({
+      conversationId: 1,
+      customAttributes: { ticket_ref: 'TKT-1' },
+    });
+
+    expect(apiService.get).toHaveBeenCalledWith('conversations/1');
+    expect(apiService.post).toHaveBeenCalledWith('conversations/1/custom_attributes', {
+      custom_attributes: { plan_2b: 'gold', 'order.id': '99', ticket_ref: 'TKT-1' },
+    });
+    expect(result).toEqual({
+      conversationId: 1,
+      customAttributes: { plan2B: 'gold', orderId: '99', ticketRef: 'TKT-1' },
+    });
+  });
+
   it('should mute conversation', async () => {
     await ConversationService.muteConversation({ conversationId: 1 });
 
     expect(apiService.post).toHaveBeenCalledWith('conversations/1/mute');
+  });
+
+  it('should retry a message', async () => {
+    (apiService.post as jest.Mock).mockResolvedValueOnce({ data: { id: 12 } });
+
+    const result = await ConversationService.retryMessage({ conversationId: 1, messageId: 12 });
+
+    expect(apiService.post).toHaveBeenCalledWith('conversations/1/messages/12/retry');
+    expect(result).toEqual({ id: 12 });
   });
 });

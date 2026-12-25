@@ -1,10 +1,10 @@
+import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, ScrollView } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { useRefsContext } from '@/context';
 import { TickIcon } from '@/svg-icons';
-import { tailwind } from '@/theme';
 import { useHaptic } from '@/utils';
 import { BottomSheetHeader, Icon } from '@/components-next/common';
 import { selectFilters, setFilters } from '@/store/conversation/conversationFilterSlice';
@@ -20,6 +20,7 @@ type InboxCellProps = {
 };
 
 const InboxCell = (props: InboxCellProps) => {
+  const tailwind = useTailwind();
   const { filtersModalSheetRef } = useRefsContext();
   const dispatch = useAppDispatch();
   const { value, isLastItem } = props;
@@ -30,7 +31,7 @@ const InboxCell = (props: InboxCellProps) => {
   const handlePreferredAssigneeTypePress = () => {
     hapticSelection?.();
     dispatch(setFilters({ key: 'inbox_id', value: value.id.toString() }));
-    setTimeout(() => filtersModalSheetRef.current?.dismiss({ overshootClamping: true }), 1);
+    setTimeout(() => filtersModalSheetRef.current?.dismiss(), 1);
   };
 
   return (
@@ -62,27 +63,8 @@ const InboxCell = (props: InboxCellProps) => {
   );
 };
 
-type InboxStackProps = {
-  list: { id: number; name: string; channelType: Channel; medium: string }[];
-};
-
-const InboxStack = (props: InboxStackProps) => {
-  const { list } = props;
-  return (
-    <Animated.ScrollView
-      style={tailwind.style('pl-3 pb-4')}
-      bounces={false}
-      showsVerticalScrollIndicator={true}
-      scrollEventThrottle={16}
-      nestedScrollEnabled={true}>
-      {list.map((value, index) => (
-        <InboxCell key={index} {...{ value, index, isLastItem: index === list.length - 1 }} />
-      ))}
-    </Animated.ScrollView>
-  );
-};
-
 export const InboxFilters = () => {
+  const tailwind = useTailwind();
   const inboxes = useAppSelector(selectAllInboxes);
   const inboxList = [
     {
@@ -104,13 +86,21 @@ export const InboxFilters = () => {
   }));
 
   return (
-    <Animated.ScrollView
-      bounces={false}
-      showsVerticalScrollIndicator={true}
-      scrollEventThrottle={16}
-      nestedScrollEnabled={true}>
-      <BottomSheetHeader headerText={i18n.t('CONVERSATION.FILTERS.INBOX.TITLE')} />
-      <InboxStack list={inboxList} />
-    </Animated.ScrollView>
+    <ScrollView
+      contentContainerStyle={tailwind.style('pb-4')}
+      stickyHeaderIndices={[0]}
+      showsVerticalScrollIndicator={true}>
+      <Animated.View style={tailwind.style('bg-white pb-3')}>
+        <BottomSheetHeader headerText={i18n.t('CONVERSATION.FILTERS.INBOX.TITLE')} />
+      </Animated.View>
+      <Animated.View style={tailwind.style('pl-3')}>
+        {inboxList.map((value, index) => (
+          <InboxCell
+            key={index}
+            {...{ value, index, isLastItem: index === inboxList.length - 1 }}
+          />
+        ))}
+      </Animated.View>
+    </ScrollView>
   );
 };

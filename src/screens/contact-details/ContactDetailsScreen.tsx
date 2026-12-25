@@ -1,7 +1,8 @@
+import { FullScreenPage } from '@/navigation/split/FullScreenPage';
+import { IOS_DESIGN } from '@/utils';
 import React, { useEffect } from 'react';
 import { View, Platform } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import camelCase from 'camelcase';
 
 import { TAB_BAR_HEIGHT } from '@/constants';
@@ -17,7 +18,7 @@ import {
   GithubIcon,
   LinkedinIcon,
 } from '@/svg-icons';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { AttributeListType, CustomAttribute, GenericListType } from '@/types';
 
 import {
@@ -25,6 +26,7 @@ import {
   ContactBasicActions,
   ContactMetaInformation,
   ContactLabelActions,
+  ContactPreviousConversations,
 } from './components';
 import { AttributeList } from '@/components-next';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -32,10 +34,12 @@ import { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { contactLabelActions } from '@/store/contact/contactLabelActions';
+import { contactConversationActions } from '@/store/contact/contactConversationActions';
 import { getContactCustomAttributes } from '@/store/custom-attribute/customAttributeSlice';
 import { selectContactById } from '@/store/contact/contactSelectors';
 import { selectContactLabelsByContactId } from '@/store/contact/contactLabelSlice';
 import i18n from '@/i18n';
+import { useIsInContactPane } from '@/navigation/split/SplitViewContext';
 
 type ContactDetailsScreenProps = NativeStackScreenProps<
   TabBarExcludedScreenParamList,
@@ -73,7 +77,7 @@ const allSocialMediaProfiles: GenericListType[] = [
     title: 'Linkedin',
     subtitleType: 'dark',
     key: 'linkedin',
-    link: 'https://linkedin.com/',
+    link: 'https://linkedin.com/in/',
   },
   {
     icon: <InstagramFilledIcon />,
@@ -118,6 +122,8 @@ const processContactAttributes = (
 };
 
 const ContactDetailsScreen = (props: ContactDetailsScreenProps) => {
+  const tailwind = useTailwind();
+  const isInContactPane = useIsInContactPane();
   const { conversationId, contactId: routeContactId } = props.route.params;
   const dispatch = useAppDispatch();
 
@@ -179,6 +185,7 @@ const ContactDetailsScreen = (props: ContactDetailsScreenProps) => {
   useEffect(() => {
     if (contactId) {
       dispatch(contactLabelActions.getContactLabels({ contactId }));
+      dispatch(contactConversationActions.getContactConversations({ contactId }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -191,74 +198,86 @@ const ContactDetailsScreen = (props: ContactDetailsScreenProps) => {
       type: 'link',
     }));
 
-  const fullLocation =
-    location || [city, country].filter(Boolean).join(', ') || null;
+  const fullLocation = location || [city, country].filter(Boolean).join(', ') || null;
 
   const userDetails: GenericListType[] = [
     {
       icon: <LocationIcon />,
       subtitle: fullLocation || i18n.t('CONTACT_DETAILS.VALUE_UNAVAILABLE'),
-      title: 'Location',
+      title: i18n.t('CONTACT_DETAILS.LOCATION'),
       subtitleType: 'dark',
     },
     {
       icon: <CallIcon />,
       subtitle: phoneNumber || i18n.t('CONTACT_DETAILS.VALUE_UNAVAILABLE'),
-      title: 'Phone',
+      title: i18n.t('CONTACT_DETAILS.PHONE'),
       subtitleType: 'dark',
     },
     {
       icon: <EmailIcon />,
       subtitle: email || i18n.t('CONTACT_DETAILS.VALUE_UNAVAILABLE'),
-      title: 'Email',
+      title: i18n.t('CONTACT_DETAILS.EMAIL'),
       subtitleType: 'dark',
     },
     {
       icon: <CompanyIcon />,
       subtitle: companyName || i18n.t('CONTACT_DETAILS.VALUE_UNAVAILABLE'),
-      title: 'Company',
+      title: i18n.t('CONTACT_DETAILS.COMPANY'),
       subtitleType: 'dark',
     },
   ];
 
   const allDetails = [...userDetails, ...socialMediaDetails];
 
-  return (
-    <BottomSheetModalProvider>
-      <View
-        style={tailwind.style(
-          `flex-1 bg-white pt-6 ${Platform.OS === 'android' ? 'pt-12' : 'pt-6'}`,
-        )}>
-        <ContactDetailsScreenHeader
-          name={name || contactName || ''}
-          thumbnail={thumbnail || contactThumbnail || ''}
-          bio={description || ''}
+  const content = (
+    <View
+      style={tailwind.style(
+        isInContactPane || IOS_DESIGN
+          ? 'flex-1'
+          : `flex-1 bg-white pt-6 ${Platform.OS === 'android' ? 'pt-12' : 'pt-6'}`,
+      )}>
+      <ContactDetailsScreenHeader
+        name={name || contactName || ''}
+        thumbnail={thumbnail || contactThumbnail || ''}
+        bio={description || ''}
+      />
+      <Animated.ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={tailwind.style(`pb-[${TAB_BAR_HEIGHT}]`)}>
+        <ContactBasicActions
+          style={tailwind.style('mt-[23px] px-4')}
+          phoneNumber={phoneNumber || ''}
+          email={email || ''}
+          contactId={contactId}
+          conversation={conversation}
+          caller={{ name, phone: phoneNumber, avatar: thumbnail }}
         />
-        <Animated.ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={tailwind.style(`pb-[${TAB_BAR_HEIGHT}]`)}>
-          {email || phoneNumber ? (
-            <Animated.View style={tailwind.style('mt-[23px] px-4')}>
-              <ContactBasicActions phoneNumber={phoneNumber || ''} email={email || ''} />
-            </Animated.View>
-          ) : null}
-          <Animated.View style={tailwind.style('pt-10')}>
-            <AttributeList list={allDetails as AttributeListType[]} />
+        <Animated.View style={tailwind.style(isInContactPane || IOS_DESIGN ? 'pt-8' : 'pt-10')}>
+          <AttributeList list={allDetails as AttributeListType[]} />
+        </Animated.View>
+        {hasContactCustomAttributes && (
+          <Animated.View style={tailwind.style(isInContactPane || IOS_DESIGN ? 'pt-8' : 'pt-10')}>
+            <ContactMetaInformation attributes={usedContactCustomAttributes} />
           </Animated.View>
-          {hasContactCustomAttributes && (
-            <Animated.View style={tailwind.style('pt-10')}>
-              <ContactMetaInformation attributes={usedContactCustomAttributes} />
-            </Animated.View>
-          )}
-          {contactId ? (
-            <Animated.View style={tailwind.style('pt-10')}>
-              <ContactLabelActions labels={contactLabels} contactId={contactId} />
-            </Animated.View>
-          ) : null}
-        </Animated.ScrollView>
-      </View>
-    </BottomSheetModalProvider>
+        )}
+        {contactId ? (
+          <Animated.View style={tailwind.style(isInContactPane || IOS_DESIGN ? 'pt-8' : 'pt-10')}>
+            <ContactLabelActions labels={contactLabels} contactId={contactId} />
+          </Animated.View>
+        ) : null}
+        {contactId ? (
+          <ContactPreviousConversations
+            contactId={contactId}
+            currentConversationId={conversationId}
+          />
+        ) : null}
+      </Animated.ScrollView>
+    </View>
   );
+  if (IOS_DESIGN && !isInContactPane) {
+    return <FullScreenPage background="bg-gray-50">{content}</FullScreenPage>;
+  }
+  return content;
 };
 
 export default ContactDetailsScreen;

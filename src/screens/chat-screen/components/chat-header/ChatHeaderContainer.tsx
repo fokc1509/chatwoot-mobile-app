@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useRef, useCallback, useEffect } from 'react';
 import { StackActions, useNavigation } from '@react-navigation/native';
+import { useIsInDetailPane, useSplitView } from '@/navigation/split/SplitViewContext';
 import { useChatWindowContext, useRefsContext } from '@/context';
 import { showToast } from '@/utils/toastUtils';
 import i18n from '@/i18n';
@@ -12,11 +13,16 @@ import { ChatHeader } from './ChatHeader';
 import { DashboardList } from './DropdownMenu';
 import { ImageSourcePropType } from 'react-native';
 import { SLAStatus } from '@/types/common/SLA';
-import { evaluateSLAStatus } from '@chatwoot/utils';
-import { resetSentMessage } from '@/store/conversation/sendMessageSlice';
+import { evaluateSLAStatus } from '@/utils/slaUtils';
 import { selectAllDashboardApps } from '@/store/dashboard-app/dashboardAppSlice';
 import { selectUser } from '@/store/auth/authSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
+import { selectHasActiveCall, selectHasIncomingCall } from '@/store/call/callSelectors';
+import { getVoiceCallProvider } from '@/utils/inboxUtils';
+import { placeOutboundCall } from '@/utils/placeOutboundCall';
+import { IOS_DESIGN, getChannelIcon } from '@/utils';
+import { Channel } from '@/types';
+import { useRequiredAttributes } from '@/screens/resolve-attributes/useRequiredAttributes';
 import { ATTENDANCE_MENU_FLOWS, headerStatusAction } from '@/store/attendance/attendanceMenu';
 import { useAttendanceFlow } from '../attendance/AttendanceFlowHost';
 
@@ -28,6 +34,8 @@ type ChatScreenHeaderProps = {
 const REFRESH_INTERVAL = 60000;
 
 export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
+  const isInDetailPane = useIsInDetailPane();
+  const splitView = useSplitView();
   const { name, imageSrc } = props;
   const navigation = useNavigation();
   const dispatch = useAppDispatch();
@@ -35,9 +43,20 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
   const currentUser = useAppSelector(selectUser);
   const dashboardApps = useAppSelector(selectAllDashboardApps);
-  const inbox = useAppSelector(state =>
-    conversation ? selectInboxById(state, conversation.inboxId) : undefined,
-  );
+  const inboxId = conversation?.inboxId;
+  const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
+  const channelIcon = inbox
+    ? getChannelIcon(
+        inbox.channelType as Channel,
+        inbox.medium || '',
+        conversation?.additionalAttributes?.type || '',
+      )
+    : null;
+  const hasActiveCall = useAppSelector(selectHasActiveCall);
+  const hasIncomingCall = useAppSelector(selectHasIncomingCall);
+  const [isStartingCall, setIsStartingCall] = useState(false);
+  const { hasMissingAttributes, openResolveForm } = useRequiredAttributes();
+  const voiceCallProvider = getVoiceCallProvider(inbox);
   const attendanceFlow = useAttendanceFlow();
 
   const appliedSla = conversation?.appliedSla;
@@ -47,6 +66,7 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   const conversationStatus = conversation?.status;
+  const isOpen = conversationStatus === CONVERSATION_STATUS.OPEN;
   const isResolved = conversationStatus === CONVERSATION_STATUS.RESOLVED;
   // Commercial inbox: the resolve button becomes Descartar (reopen stays as is); hidden
   // while the inbox is still loading so the stock resolve never shows for it.
@@ -57,30 +77,25 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   });
   const isDiscardAction = statusAction === 'discard';
 
+  const slaEvents = conversation?.slaEvents;
+
   const updateSlaStatus = useCallback(() => {
-    if (appliedSla) {
-      const status = evaluateSLAStatus({
-        appliedSla: {
-          id: appliedSla.id,
-          name: appliedSla.slaName,
-          description: appliedSla.slaDescription,
-          sla_first_response_time_threshold: appliedSla.slaFirstResponseTimeThreshold,
-          sla_next_response_time_threshold: appliedSla.slaNextResponseTimeThreshold,
-          sla_resolution_time_threshold: appliedSla.slaResolutionTimeThreshold,
-          only_during_business_hours: appliedSla.slaOnlyDuringBusinessHours,
-          created_at: appliedSla.createdAt,
-        },
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        chat: {
-          first_reply_created_at: conversation?.firstReplyCreatedAt,
-          waiting_since: conversation?.waitingSince,
-          status: conversation?.status,
-        },
-      });
-      setSlaStatus(status);
+    if (!appliedSla) {
+      setSlaStatus(null);
+      return;
     }
-  }, [appliedSla, conversation]);
+    setSlaStatus(
+      evaluateSLAStatus({
+        appliedSla,
+        chat: {
+          status: conversation?.status,
+          firstReplyCreatedAt: conversation?.firstReplyCreatedAt,
+          waitingSince: conversation?.waitingSince,
+        },
+        slaEvents,
+      }),
+    );
+  }, [appliedSla, conversation, slaEvents]);
 
   const { chatPagerView } = useRefsContext();
   const { pagerViewIndex } = useChatWindowContext();
@@ -103,7 +118,6 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   }, [createTimer, updateSlaStatus]);
 
   const handleBackPress = () => {
-    dispatch(resetSentMessage());
     if (navigation.canGoBack()) {
       navigation.dispatch(StackActions.pop());
     } else {
@@ -112,11 +126,23 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   };
 
   const handleNavigationToContactDetails = () => {
+    if (isInDetailPane && splitView) {
+      splitView.openContact();
+      return;
+    }
     const navigateToScreen = StackActions.push('ContactDetails', { conversationId });
     navigation.dispatch(navigateToScreen);
   };
 
   const handleNavigation = (url?: string, title?: string) => {
+    if (isInDetailPane && splitView) {
+      if (url) {
+        splitView.openDashboard({ url, title, conversation, currentUser });
+      } else {
+        splitView.openActions();
+      }
+      return;
+    }
     if (url) {
       const navigateToScreen = StackActions.push('Dashboard', {
         url,
@@ -125,6 +151,8 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
         currentUser,
       });
       navigation.dispatch(navigateToScreen);
+    } else if (IOS_DESIGN) {
+      navigation.dispatch(StackActions.push('ConversationActionsScreen', { conversationId }));
     } else {
       chatPagerView.current?.setPage(1);
     }
@@ -138,6 +166,10 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
     }
     const updatedStatus =
       statusAction === 'reopen' ? CONVERSATION_STATUS.OPEN : CONVERSATION_STATUS.RESOLVED;
+    if (updatedStatus === CONVERSATION_STATUS.RESOLVED && hasMissingAttributes(conversation)) {
+      openResolveForm({ conversationId });
+      return;
+    }
     await dispatch(
       conversationActions.toggleConversationStatus({
         conversationId,
@@ -150,6 +182,20 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
     });
   };
 
+  const canCallContact = voiceCallProvider !== null && !conversation?.anonymousCaller;
+
+  const startCall = async () => {
+    if (!voiceCallProvider || !inbox || isStartingCall) return;
+    setIsStartingCall(true);
+    await placeOutboundCall(dispatch, {
+      provider: voiceCallProvider,
+      conversationId,
+      inboxId: inbox.id,
+      contactId: conversation?.meta?.sender?.id,
+    });
+    setIsStartingCall(false);
+  };
+
   const dashboardRoutes = dashboardApps.map(dashboardApp => ({
     title: dashboardApp.title,
     url: dashboardApp.content[0].url,
@@ -160,7 +206,7 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
     return [
       pagerViewIndex === 0
         ? {
-            title: 'Conversation Actions',
+            title: i18n.t('CONVERSATION_ACTION.TITLE'),
             onSelect: handleNavigation,
           }
         : undefined,
@@ -169,28 +215,47 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pagerViewIndex]);
 
-  const sLAStatusText = () => {
-    const upperCaseType = slaStatus?.type?.toUpperCase(); // FRT, NRT, or RT
-    const statusKey = slaStatus?.isSlaMissed ? 'MISSED' : 'DUE';
-    return i18n.t(`SLA.STATUS.${upperCaseType}`, {
-      status: i18n.t(`SLA.STATUS.${statusKey}`),
+  const slaType = slaStatus?.type?.toUpperCase();
+  const isSlaMissed = !!slaStatus?.isSlaMissed;
+
+  const slaStatusText = () => {
+    if (!slaType) return '';
+    const label = i18n.t(`SLA.STATUS.${slaType}`, {
+      status: i18n.t(`SLA.STATUS.${isSlaMissed ? 'MISSED' : 'DUE'}`),
     });
+    return slaStatus?.threshold ? `${label}: ${slaStatus.threshold}` : label;
   };
   return (
     <ChatHeader
       name={name}
       imageSrc={imageSrc}
+      isOpen={isOpen}
       isResolved={isResolved}
+      showDetailsRow={pagerViewIndex === 0}
+      inboxName={inbox?.name}
+      channelIcon={channelIcon}
       isDiscardAction={isDiscardAction}
       isStatusActionHidden={statusAction === 'hidden'}
       dashboardsList={dashboardsList}
-      isSlaMissed={slaStatus?.isSlaMissed}
-      hasSla={!!appliedSla}
-      slaEvents={conversation?.slaEvents}
-      statusText={`${sLAStatusText()}: ${slaStatus?.threshold}`}
-      onBackPress={handleBackPress}
+      isSlaMissed={isSlaMissed}
+      hasSla={!!appliedSla && !!slaType}
+      slaType={slaType}
+      slaEvents={slaEvents}
+      statusText={slaStatusText()}
+      slaTime={slaStatus?.threshold}
+      showCallButton={canCallContact}
+      isCallDisabled={hasActiveCall || hasIncomingCall || isStartingCall}
+      onCallPress={startCall}
+      onBackPress={isInDetailPane && splitView ? splitView.closeConversation : handleBackPress}
       onContactDetailsPress={handleNavigationToContactDetails}
       onToggleChatStatus={toggleChatStatus}
+      onOpenActions={
+        isInDetailPane && splitView
+          ? splitView.openActions
+          : IOS_DESIGN
+            ? () => handleNavigation()
+            : undefined
+      }
     />
   );
 };

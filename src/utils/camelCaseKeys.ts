@@ -21,8 +21,22 @@ import { NotificationCreatedResponse } from '@/store/notification/notificationTy
 import { NotificationRemovedResponse } from '@/store/notification/notificationTypes';
 
 export const transformConversation = (conversation: any): Conversation => {
-  return camelcaseKeys(conversation, { deep: true }) as unknown as Conversation;
+  const transformed = camelcaseKeys(conversation, { deep: true }) as unknown as Conversation;
+
+  // The list endpoint omits messages for some conversations, while selectors
+  // and reducers index into the array unconditionally.
+  return { ...transformed, messages: transformed.messages ?? [] };
 };
+
+export const transformConversationCustomAttributes = (
+  customAttributes: any,
+): Conversation['customAttributes'] => {
+  return camelcaseKeys(customAttributes || {}, { deep: true });
+};
+
+// The key a conversation custom attribute is stored under once its API response is transformed.
+export const toCustomAttributeKey = (attributeKey: string) =>
+  Object.keys(camelcaseKeys({ [attributeKey]: null }))[0];
 
 export const transformContact = (contact: any): Contact => {
   return camelcaseKeys(contact, { deep: true }) as unknown as Contact;

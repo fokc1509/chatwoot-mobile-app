@@ -1,14 +1,15 @@
+import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
 import { Pressable, Text } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { tailwind } from '@/theme';
 import { INBOX_TYPES } from '@/constants';
 import { Inbox } from '@/types/Inbox';
 import { Conversation } from '@/types';
 import i18n from '@/i18n';
 import { REPLY_POLICY } from '@/constants/url';
 import { openURL } from '@/utils/urlUtils';
+import { expandTabs } from '@/utils/expandTabs';
 
 type ReplyWarningProps = {
   inbox: Inbox;
@@ -18,12 +19,17 @@ type ReplyWarningProps = {
 };
 
 export const ReplyWarning = (props: ReplyWarningProps) => {
+  const tailwind = useTailwind();
   const { inbox, conversation, onPressTemplate } = props;
   const channel = conversation?.meta?.channel;
   const isAPIChannel = channel === INBOX_TYPES.API;
   const isAWhatsappChannel = channel === INBOX_TYPES.WHATSAPP;
+  const isAnonymousCaller = !!conversation?.anonymousCaller;
 
   const replyBannerMessage = () => {
+    if (isAnonymousCaller) {
+      return i18n.t('BANNER.ANONYMOUS_CALLER_CANNOT_REPLY');
+    }
     if (isAWhatsappChannel) {
       return i18n.t('BANNER.TWILIO_WHATSAPP_CAN_REPLY');
     }
@@ -49,6 +55,9 @@ export const ReplyWarning = (props: ReplyWarningProps) => {
   };
 
   const replyWindowLinkText = () => {
+    if (isAnonymousCaller) {
+      return '';
+    }
     if (isAWhatsappChannel) {
       return i18n.t('BANNER.24_HOURS_WINDOW');
     }
@@ -57,6 +66,8 @@ export const ReplyWarning = (props: ReplyWarningProps) => {
     }
     return '';
   };
+
+  const linkText = replyWindowLinkText();
 
   return (
     <Pressable
@@ -70,14 +81,16 @@ export const ReplyWarning = (props: ReplyWarningProps) => {
           style={tailwind.style(
             'text-sm tracking-[0.32px] leading-[15px] font-inter-420-20 text-white',
           )}>
-          {`${replyBannerMessage()} `}
-          <Animated.Text
-            onPress={() => openURL({ URL: replyWindowLink() })}
-            style={tailwind.style(
-              'text-sm tracking-[0.32px] leading-[15px] font-inter-420-20 text-white underline',
-            )}>
-            {replyWindowLinkText()}
-          </Animated.Text>
+          {`${expandTabs(replyBannerMessage())} `}
+          {linkText ? (
+            <Animated.Text
+              onPress={() => openURL({ URL: replyWindowLink() })}
+              style={tailwind.style(
+                'text-sm tracking-[0.32px] leading-[15px] font-inter-420-20 text-white underline',
+              )}>
+              {linkText}
+            </Animated.Text>
+          ) : null}
         </Animated.Text>
       </Animated.View>
       {onPressTemplate ? (

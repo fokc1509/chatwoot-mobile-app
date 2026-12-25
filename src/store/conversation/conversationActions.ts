@@ -25,12 +25,27 @@ import type {
   SendMessageAPIResponse,
   SendMessagePayload,
   TogglePriorityPayload,
+  TranslateMessagePayload,
+  TranslateMessageAPIResponse,
+  PendingMessage,
+  UpdateCustomAttributesPayload,
+  UpdateCustomAttributesResponse,
 } from './conversationTypes';
 import { AxiosError } from 'axios';
 import { MESSAGE_STATUS } from '@/constants';
-import { buildCreatePayload, createPendingMessage } from '@/utils/messageUtils';
+import type { Message } from '@/types';
+import {
+  buildCreatePayload,
+  createPendingMessage,
+  hasMessageFailedWithExternalError,
+} from '@/utils/messageUtils';
 import { transformMessage } from '@/utils/camelCaseKeys';
 import { Platform } from 'react-native';
+
+const getSendMessageContentType = (file?: SendMessagePayload['file']) => {
+  if (!file) return 'application/json';
+  return Platform.OS === 'ios' ? file.type : 'multipart/form-data';
+};
 
 export const conversationActions = {
   fetchConversations: createAsyncThunk<ConversationListResponse, ConversationPayload>(
@@ -91,12 +106,7 @@ export const conversationActions = {
         });
         const payload = buildCreatePayload(pendingMessage);
         const { file } = sendMessagePayload;
-        const contentType =
-          Platform.OS === 'ios' && file
-            ? file.type
-            : Platform.OS === 'android' && file
-              ? 'multipart/form-data'
-              : 'application/json';
+        const contentType = getSendMessageContentType(file);
 
         const response = await ConversationService.sendMessage(conversationId, payload, {
           headers: {
@@ -134,12 +144,85 @@ export const conversationActions = {
       }
     },
   ),
+  retryMessage: createAsyncThunk<SendMessageAPIResponse, Message>(
+    'conversations/retryMessage',
+    async (failedMessage, { dispatch, rejectWithValue }) => {
+      const { conversationId, id } = failedMessage;
+
+      try {
+        dispatch({
+          type: 'conversation/addOrUpdateMessage',
+          payload: {
+            ...failedMessage,
+            status: MESSAGE_STATUS.PROGRESS,
+          },
+        });
+
+        // A message that reached the server and failed to deliver is retried through the retry
+        // endpoint. One that never left the app is created again from the stored pending message.
+        let response: SendMessageAPIResponse;
+        if (hasMessageFailedWithExternalError(failedMessage)) {
+          response = await ConversationService.retryMessage({ conversationId, messageId: id });
+        } else {
+          const pendingMessage = failedMessage as unknown as PendingMessage;
+          const payload = buildCreatePayload(pendingMessage);
+          response = await ConversationService.sendMessage(conversationId, payload, {
+            headers: {
+              'Content-Type': getSendMessageContentType(pendingMessage.file),
+            },
+          });
+        }
+
+        const camelCaseMessage = transformMessage(response);
+
+        dispatch({
+          type: 'conversation/addOrUpdateMessage',
+          payload: {
+            ...camelCaseMessage,
+            status: MESSAGE_STATUS.SENT,
+          },
+        });
+        return response;
+      } catch (error) {
+        const { response } = error as AxiosError<ApiErrorResponse>;
+        const errorMessage = response?.data?.errors?.[0];
+        dispatch({
+          type: 'conversation/addOrUpdateMessage',
+          payload: {
+            ...failedMessage,
+            meta: {
+              error: errorMessage,
+            },
+            status: MESSAGE_STATUS.FAILED,
+          },
+        });
+        if (!response) {
+          throw error;
+        }
+        return rejectWithValue(response.data);
+      }
+    },
+  ),
   toggleConversationStatus: createAsyncThunk<
     ToggleConversationStatusResponse,
     ToggleConversationStatusPayload
   >('conversations/toggleConversationStatus', async (payload, { rejectWithValue }) => {
     try {
       return await ConversationService.toggleConversationStatus(payload);
+    } catch (error) {
+      const { response } = error as AxiosError<ApiErrorResponse>;
+      if (!response) {
+        throw error;
+      }
+      return rejectWithValue(response.data);
+    }
+  }),
+  updateCustomAttributes: createAsyncThunk<
+    UpdateCustomAttributesResponse,
+    UpdateCustomAttributesPayload
+  >('conversations/updateCustomAttributes', async (payload, { rejectWithValue }) => {
+    try {
+      return await ConversationService.updateCustomAttributes(payload);
     } catch (error) {
       const { response } = error as AxiosError<ApiErrorResponse>;
       if (!response) {
@@ -254,4 +337,28 @@ export const conversationActions = {
       return await ConversationService.togglePriority(payload);
     },
   ),
+  translateMessage: createAsyncThunk<
+    TranslateMessageAPIResponse & {
+      conversationId: number;
+      messageId: number;
+      targetLanguage: string;
+    },
+    TranslateMessagePayload
+  >('conversations/translateMessage', async (payload, { rejectWithValue }) => {
+    try {
+      const response = await ConversationService.translateMessage(payload);
+      return {
+        ...response,
+        conversationId: payload.conversationId,
+        messageId: payload.messageId,
+        targetLanguage: payload.targetLanguage,
+      };
+    } catch (error) {
+      const { response } = error as AxiosError<ApiErrorResponse>;
+      if (!response) {
+        throw error;
+      }
+      return rejectWithValue(response.data);
+    }
+  }),
 };

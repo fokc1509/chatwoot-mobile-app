@@ -1,9 +1,7 @@
+import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
 import { Pressable } from 'react-native';
-import { BottomSheetModal, useBottomSheetSpringConfigs } from '@gorhom/bottom-sheet';
-
-import { BottomSheetBackdrop, BottomSheetWrapper } from '@/components-next';
-import { tailwind } from '@/theme';
+import { Sheet } from '@/components-next/common/sheet/Sheet';
 import { DoubleCheckIcon, WarningIcon, MessagePendingIcon } from '@/svg-icons';
 import { Icon } from '@/components-next/common';
 import { MessageStatus, MessageType } from '@/types';
@@ -25,6 +23,7 @@ type DeliveryStatusProps = {
 };
 
 export const DeliveryStatus = (props: DeliveryStatusProps) => {
+  const tailwind = useTailwind();
   const {
     channel,
     isPrivate,
@@ -56,12 +55,8 @@ export const DeliveryStatus = (props: DeliveryStatusProps) => {
   const shouldShowStatusIndicator =
     (messageType === MESSAGE_TYPES.OUTGOING || isTemplate) && !isPrivate;
   const isALineChannel = channel === INBOX_TYPES.LINE;
-
-  const animationConfigs = useBottomSheetSpringConfigs({
-    mass: 1,
-    stiffness: 420,
-    damping: 30,
-  });
+  const isAnInstagramChannel = channel === INBOX_TYPES.INSTAGRAM;
+  const isATiktokChannel = channel === INBOX_TYPES.TIKTOK;
 
   const showSentIndicator = () => {
     if (!shouldShowStatusIndicator) {
@@ -77,9 +72,15 @@ export const DeliveryStatus = (props: DeliveryStatusProps) => {
       isATwilioChannel ||
       isAFacebookChannel ||
       isATelegramChannel ||
-      isASmsInbox
+      isASmsInbox ||
+      isAnInstagramChannel ||
+      isATiktokChannel
     ) {
       return sourceId && isSent;
+    }
+    // API inbox messages use real sent/delivered/read status values from the external system.
+    if (isAPIChannel) {
+      return isSent;
     }
     // There is no source id for the line channel
     if (isALineChannel) {
@@ -93,12 +94,23 @@ export const DeliveryStatus = (props: DeliveryStatusProps) => {
     if (!shouldShowStatusIndicator) {
       return false;
     }
-    if (isAWhatsappChannel || isATwilioChannel || isAFacebookChannel || isASmsInbox) {
+    if (
+      isAWhatsappChannel ||
+      isATwilioChannel ||
+      isAFacebookChannel ||
+      isASmsInbox ||
+      isAnInstagramChannel ||
+      isATiktokChannel
+    ) {
       return sourceId && isDelivered;
     }
 
-    // We will consider messages as delivered for web widget inbox and API inbox if they are sent
-    if (isAWebWidgetChannel || isAPIChannel) {
+    // API inbox messages use real delivered status from the external system.
+    if (isAPIChannel) {
+      return isDelivered;
+    }
+    // All messages marked as delivered for the web widget inbox once they are sent.
+    if (isAWebWidgetChannel) {
       return isSent;
     }
 
@@ -117,7 +129,13 @@ export const DeliveryStatus = (props: DeliveryStatusProps) => {
       return isRead;
     }
 
-    if (isAWhatsappChannel || isATwilioChannel || isAFacebookChannel) {
+    if (
+      isAWhatsappChannel ||
+      isATwilioChannel ||
+      isAFacebookChannel ||
+      isAnInstagramChannel ||
+      isATiktokChannel
+    ) {
       return sourceId && isRead;
     }
 
@@ -143,21 +161,9 @@ export const DeliveryStatus = (props: DeliveryStatusProps) => {
     return (
       <Pressable onPress={() => deliveryStatusSheetRef.current?.present()}>
         <Icon icon={<WarningIcon stroke={tailwind.color('text-whiteA-A11')} />} size={14} />
-        <BottomSheetModal
-          ref={deliveryStatusSheetRef}
-          backdropComponent={BottomSheetBackdrop}
-          handleIndicatorStyle={tailwind.style(
-            'overflow-hidden bg-blackA-A6 w-8 h-1 rounded-[11px]',
-          )}
-          enablePanDownToClose
-          animationConfigs={animationConfigs}
-          handleStyle={tailwind.style('p-0 h-4 pt-[5px]')}
-          style={tailwind.style('rounded-[26px] overflow-hidden')}
-          snapPoints={['15']}>
-          <BottomSheetWrapper>
-            <ErrorInformation errorMessage={errorMessage} />
-          </BottomSheetWrapper>
-        </BottomSheetModal>
+        <Sheet ref={deliveryStatusSheetRef} autoSize>
+          <ErrorInformation errorMessage={errorMessage} />
+        </Sheet>
       </Pressable>
     );
   }

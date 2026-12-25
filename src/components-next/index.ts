@@ -1,5 +1,6 @@
 export * from './button';
 export * from './common';
+export * from './error-boundary';
 export * from './label-section';
 export * from './list-components';
 export * from './sheet-components';
@@ -7,3 +8,4 @@ export * from './spinner';
 export * from './action-tabs';
 export * from './no-network';
 export * from './verification-code';
+export * from './side-toolbar';

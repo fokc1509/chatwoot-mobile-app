@@ -1,84 +1,50 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import {
   useSharedValue,
   useAnimatedStyle,
   withSequence,
   withTiming,
   withDelay,
-  withSpring,
+  Easing,
 } from 'react-native-reanimated';
-import { useChatWindowContext } from '@/context';
 
 interface UseTargetMessageAnimationParams {
   isTargetMessage: boolean;
-  messageId: number;
-  isListPositioned: boolean;
 }
 
 /**
- * Hook to handle zoom and highlight animation for target messages when navigating from search.
- * Animation triggers only after the list is positioned and visible, avoiding the race
- * condition where a fixed delay could fire while the list is still hidden.
+ * Zoom + highlight animation for a target message. The caller sets the target
+ * only after the scroll settles, so the animation plays in place: a single
+ * gentle scale pulse and a highlight overlay that fades out.
  */
-export function useTargetMessageAnimation({
-  isTargetMessage,
-  messageId,
-  isListPositioned,
-}: UseTargetMessageAnimationParams) {
-  const messageScale = useSharedValue(1);
+export function useTargetMessageAnimation({ isTargetMessage }: UseTargetMessageAnimationParams) {
+  const scale = useSharedValue(1);
   const highlightOpacity = useSharedValue(0);
-  const { messageId: contextMessageId } = useChatWindowContext();
-  const lastAnimatedContextMessageIdRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    if (!isTargetMessage || contextMessageId === undefined || !isListPositioned) {
-      messageScale.value = 1;
+    if (!isTargetMessage) {
+      scale.value = 1;
       highlightOpacity.value = 0;
       return;
     }
 
-    // Only animate once per contextMessageId to avoid re-triggering on re-renders
-    if (lastAnimatedContextMessageIdRef.current === contextMessageId) return;
-    lastAnimatedContextMessageIdRef.current = contextMessageId;
-
-    messageScale.value = 1;
-    highlightOpacity.value = 0;
-
-    // Short delay after list is visible to let the user register the message position
-    // before the highlight draws their attention
-    messageScale.value = withDelay(
-      150,
-      withSequence(
-        withSpring(1.08, { damping: 12, stiffness: 200 }),
-        withSpring(1, { damping: 15, stiffness: 300 }),
-        withSpring(1.02, { damping: 20, stiffness: 400 }),
-        withSpring(1, { damping: 18, stiffness: 350 }),
-      ),
+    scale.value = withSequence(
+      withTiming(1.03, { duration: 200, easing: Easing.out(Easing.quad) }),
+      withTiming(1, { duration: 260, easing: Easing.inOut(Easing.quad) }),
     );
-    highlightOpacity.value = withDelay(
-      150,
-      withSequence(
-        withTiming(0.5, { duration: 150 }),
-        withTiming(0.25, { duration: 200 }),
-        withTiming(0, { duration: 300 }),
-      ),
+    highlightOpacity.value = withSequence(
+      withTiming(0.35, { duration: 200, easing: Easing.out(Easing.quad) }),
+      withDelay(250, withTiming(0, { duration: 450, easing: Easing.in(Easing.quad) })),
     );
-  }, [isTargetMessage, messageId, contextMessageId, isListPositioned, messageScale, highlightOpacity]);
+  }, [isTargetMessage, scale, highlightOpacity]);
 
-  const zoomStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: messageScale.value }],
-    };
-  });
+  const zoomStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
-  const highlightStyle = useAnimatedStyle(() => {
-    return {
-      opacity: highlightOpacity.value,
-    };
-  });
+  const highlightStyle = useAnimatedStyle(() => ({
+    opacity: highlightOpacity.value,
+  }));
 
-  return {
-    zoomStyle,
-    highlightStyle,
-  };
+  return { zoomStyle, highlightStyle };
 }
