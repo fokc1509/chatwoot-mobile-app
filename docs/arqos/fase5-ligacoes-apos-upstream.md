@@ -1,0 +1,222 @@
+# Fase 5 (ligações no app): o que falta depois da atualização
+
+Data: 25/12/2026. A fase 5 é o corretor receber e fazer ligações dentro do app Arqos Atendimento.
+
+**Resumo:** o app oficial 4.11.7, já juntado ao nosso, traz as telas de ligação, o toque com celular bloqueado e o
+áudio. Mas ele fala com o sistema de ligações do Chatwoot, e a Arqos usa outro, feito em casa. Por isso **nenhuma
+inbox com ligação da Arqos toca no app hoje**, e o botão de ligar do app oficial também não aparece nelas. Falta ligar
+as telas prontas ao nosso servidor, criar o aviso que acorda o celular e, para a wzz, construir o áudio.
+
+**Como ler este documento**
+
+- Foi feito lendo código. Nada foi testado em aparelho, e a configuração de produção não foi consultada.
+- "App" é este repositório, no ramo `feat/arqos-upstream-sync`. "Servidor" é o `cw-arqos` na versão
+  `v4.20.2-arqos7.27.4`; todos os caminhos marcados "servidor" são dessa versão.
+- "Hipótese" marca o que não dá para confirmar no código. "Não encontrei" diz o que foi procurado.
+
+Termos usados:
+
+| Termo     | O que é                                                                                                  |
+| --------- | -------------------------------------------------------------------------------------------------------- |
+| Meta      | Ligação pelo WhatsApp oficial da empresa (API da Meta)                                                   |
+| wzz       | Ligação pelo ZuckZap, o outro caminho de WhatsApp que a Arqos usa                                        |
+| Roleta    | A fila que toca um corretor de cada vez                                                                  |
+| Push      | O aviso que o servidor manda ao celular, mesmo com o app fechado                                         |
+| Push VoIP | O tipo especial de push do iPhone para ligações                                                          |
+| CallKit   | A tela de ligação do próprio iPhone                                                                      |
+| WebRTC    | A tecnologia de áudio ao vivo usada pela Meta                                                            |
+| Build     | Gerar o app instalável. Mudança nas partes nativas (as que falam com o sistema do celular) exige um novo |
+
+## O que o app oficial já entrega
+
+- **Receber e fazer ligações** por dois provedores: Twilio e WhatsApp da Meta.
+  Fontes: `src/services/voice/callEngine.ts`, `src/store/call/callService.ts`.
+- **Telas prontas:** ligação tocando, ligação em curso, barra para voltar à ligação, mudo, espera, viva-voz e troca de
+  saída de áudio. Fonte: `src/screens/call/`.
+- **Toque com o celular bloqueado no Android:** o push de ligação abre uma tela de chamada antes mesmo de o app
+  carregar. Fonte: `modules/chatwoot-calls/android/src/main/java/com/chatwoot/calls/CallMessagingService.kt`.
+- **Toque com o celular bloqueado no iPhone:** o push VoIP abre a tela de ligação do próprio iPhone.
+  Fonte: `modules/chatwoot-calls/ios/CallKitManager.swift`.
+- **Cancelar o toque:** o app já entende o aviso "pare de tocar", usado quando outra pessoa atende.
+  Fontes: os mesmos dois arquivos.
+- **Botão de ligar** no cabeçalho da conversa e nos detalhes do contato, com o discador como opção no contato.
+  Fontes: `src/screens/chat-screen/components/chat-header/ChatHeaderContainer.tsx`,
+  `src/screens/contact-details/utils/contactCallOptions.ts`.
+
+**A condição para tudo isso aparecer:** a inbox precisa ser do tipo Twilio ou WhatsApp e o servidor precisa dizer que a
+voz está ligada nela (`voiceEnabled`). Fonte: `src/utils/inboxUtils.ts`.
+
+As permissões e exigências nativas já entram nos projetos Android e iOS gerados: microfone, tela cheia de chamada,
+áudio e VoIP em segundo plano, iOS 16.4 ou mais novo. O código nativo ainda **não foi compilado**. Isso só acontece no
+primeiro build.
+
+## O que o servidor da Arqos oferece hoje
+
+O servidor tem **dois sistemas de ligação separados**.
+
+**1. O do Chatwoot, com o qual o app já sabe falar.** Atende inboxes do tipo Twilio e WhatsApp e depende do recurso
+`channel_voice`, que vem desligado de fábrica. Se alguma conta de produção o ligou, não foi verificado.
+Fontes (servidor): `enterprise/app/controllers/api/v1/accounts/whatsapp_calls_controller.rb`,
+`app/models/channel/whatsapp.rb`, `config/features.yml`.
+
+**2. O da Arqos, com o qual o app não sabe falar.** Atende inboxes do tipo API, por Meta ou por wzz.
+Fontes (servidor): `app/controllers/api/v1/accounts/arqos_whatsapp_calls_controller.rb`,
+`app/models/whatsapp_calling_config.rb`, `app/views/api/v1/models/_inbox.json.jbuilder`.
+
+O sistema da Arqos já tem quase todas as operações de que o app precisa:
+
+- atender, passar adiante, desligar, iniciar ligação e consultar a situação (esta, só na wzz);
+- listar as ligações que estão tocando para o corretor, com os dados do áudio;
+- dar acesso ao áudio da wzz sem expor a senha dela (servidor: `app/services/wzz_calling/stream_proxy.rb`).
+
+### O aviso no celular ainda não existe
+
+- **Ligação da Arqos só avisa navegador.** Quando toca, o servidor manda push apenas para quem ativou avisos no
+  navegador. Celular fica de fora. Fonte (servidor):
+  `app/services/whatsapp_calling/call_push_notification_service.rb`.
+- **O registro de iPhone para push VoIP é guardado, mas nunca usado.** O servidor aceita e grava a assinatura
+  `apns_voip`. Fontes (servidor): `app/models/notification_subscription.rb`,
+  `enterprise/app/builders/enterprise/notification_subscription_builder.rb`.
+- **Não encontrei nada que envie push VoIP.** Procurei por `apns` e `voip` em `app`, `lib`, `config` e `enterprise`, e
+  por bibliotecas de push da Apple no `Gemfile`. O envio de notificações comuns ignora esse tipo de assinatura, tanto
+  pelo Firebase quanto pelo repasse do Chatwoot. Fontes (servidor):
+  `app/services/notification/push_notification_service.rb`, `lib/chatwoot_hub.rb`.
+- **Também não encontrei quem envie o push de ligação do Android** (`voice_call.incoming` com o app fechado). O
+  servidor só emite esse aviso pela conexão ao vivo, que exige app ou navegador aberto. Fonte (servidor):
+  `enterprise/app/services/whatsapp/incoming_call_service.rb`.
+
+**Um push VoIP chegaria hoje ao app `br.com.arqos.atendimento`? Não.** Faltam quatro coisas:
+
+1. O servidor não tem quem envie, nem credencial da Apple para isso.
+2. O app só registra o iPhone se houver inbox com voz do tipo Twilio ou WhatsApp. Inbox da Arqos não conta.
+   Fonte: `src/screens/call/hooks/useVoipTokenRegistration.ts`.
+3. O registro não leva o `app_id`, a etiqueta que separa o app Arqos do oficial no push comum. Sem ela o servidor não
+   sabe para qual app enviar. Fonte: `src/store/settings/settingsActions.ts` (`saveVoipToken`).
+4. Sem a etiqueta, as versões dev e produção no mesmo iPhone usariam o mesmo registro, e uma apagaria a outra.
+
+O Firebase não resolve isso: push VoIP precisa ir direto à Apple, com a chave da conta Apple e endereçado ao
+identificador do app. (Regra da Apple; não vem do nosso código.)
+
+## Onde a Arqos é diferente
+
+### wzz e Meta, conforme a inbox
+
+Cada inbox escolhe um provedor. Fonte (servidor): `app/models/whatsapp_calling_config.rb`.
+
+- **Meta:** usa WebRTC, o mesmo tipo de áudio que o app oficial já faz. O motor de áudio deve servir. Mudam os
+  endereços no servidor, os avisos e a ordem dos passos para atender. Fontes: `src/services/voice/webrtcEngine.ts`;
+  servidor: `app/javascript/dashboard/composables/useWhatsappCall.js`.
+- **wzz:** o áudio não é WebRTC. São pedaços de som sem compressão passando por uma conexão com o nosso servidor. O app
+  não tem nada que toque e grave som assim; é a maior peça nova. Fontes (servidor):
+  `app/javascript/dashboard/api/channel/wzzPcmClient.js`, `app/services/wzz_calling/stream_bridge.rb`.
+
+O app também não reconhece os avisos de ligação da Arqos (`whatsapp_call.incoming` e parecidos). Ele só conhece os do
+Chatwoot (`voice_call.*`). Fonte: `src/utils/actionCable.ts`.
+
+### Roleta de 15 segundos
+
+A ligação toca primeiro para o responsável pela conversa, depois para um corretor do time por vez. São 15 segundos cada
+(10 se o responsável já está em outra ligação). Sem time configurado, toca o agente padrão. Fontes (servidor):
+`app/services/whatsapp_calling/call_ringer.rb`, `app/services/whatsapp_calling/ring_candidates.rb`.
+
+Isso cria três diferenças em relação ao app oficial:
+
+- **Quem está com o app fechado sai da roleta.** O time só inclui quem está "online", e o servidor considera online
+  quem deu sinal nos últimos 20 segundos (valor padrão). A exceção é quem desligou a opção de ficar offline
+  automaticamente. Sem mudar isso, o push não ajuda: o corretor com o celular no bolso nem é escolhido. O responsável
+  pela conversa toca sempre. Fonte (servidor): `lib/online_status_tracker.rb`.
+- **O tempo é curto para celular bloqueado.** O app oficial conta com 60 segundos de toque; aqui são 15, e o push gasta
+  parte disso (hipótese: quanto gasta, só medindo no aparelho). Fonte: `src/screens/call/constants/ringTimeouts.ts`.
+- **"Recusar" precisa virar "Passar".** Na Arqos o corretor nunca desliga na cara do cliente; ele passa a vez. O app
+  oficial tem Recusar. O servidor também precisa mandar "pare de tocar" ao celular a cada troca.
+
+### Toque simultâneo na web e no celular
+
+Você já decidiu (outubro/2026): toca nos dois e fica com quem atender primeiro. Com a roleta, isso quer dizer a web e o
+celular **do corretor da vez**, não o time inteiro.
+
+- **Metade já funciona:** o aviso ao vivo vai para a conta do corretor, então chega a tudo o que ele tiver aberto. O
+  servidor também não deixa atender duas vezes. Fonte (servidor): `app/services/whatsapp_calling/call_ringer.rb`.
+- **Falta:** quando o corretor atende num aparelho, o outro **não é avisado** e segue tocando até o tempo acabar. O
+  servidor só retira o toque quando quem atendeu foi outra pessoa. Fonte: o mesmo arquivo, em `answered!`.
+
+### Discador como reserva e a aba "Ligações"
+
+A aba "Ligações" (fase 2) e as ligações do app oficial fazem coisas diferentes:
+
+|                    | Aba "Ligações" da Arqos                                                | Ligações do app oficial                |
+| ------------------ | ---------------------------------------------------------------------- | -------------------------------------- |
+| Para que serve     | Escolher **para quem** ligar: fila de leads, reserva, puxar e resumo   | **Fazer** e receber a ligação          |
+| Por onde a voz vai | Telefone comum, pelo discador do celular                               | Internet, dentro do app                |
+| Fonte              | `src/screens/ligacoes/`, `src/store/ligacao/`, `src/utils/leadCall.ts` | `src/screens/call/`, `src/store/call/` |
+
+- **Elas se completam.** O botão Ligar da fila passa por um único ponto do código (`src/utils/leadCall.ts`), já
+  preparado para trocar o discador pela ligação da inbox.
+- **Sobreposição:** só o nome. Há "Ligações" na aba e botões de ligar na conversa. Nada precisa ser retirado.
+- **Reserva:** você já decidiu a ordem: primeiro a ligação WhatsApp da inbox; se falhar, o discador. Ligação pelo
+  discador não passa pelo servidor, então a roleta não sabe que o corretor está ocupado.
+- **Autorização da Meta:** se o cliente ainda não autorizou ligações, o servidor não liga. Ele manda ao cliente um
+  pedido de permissão. O app precisa tratar isso como caso próprio. Fonte (servidor):
+  `app/services/whatsapp_calling/outbound_call_service.rb`.
+
+## O que falta
+
+Os tamanhos são aproximados e supõem reaproveitar as telas do app oficial e o servidor atual:
+
+- **Pequeno:** ajuste localizado, sem peça nova.
+- **Médio:** várias partes que precisam combinar, com testes.
+- **Grande:** peça nova, com rodadas de teste em aparelho.
+
+| #   | Item                                                                                                                                    | Onde                | Tamanho                                | Depende de                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------- | ------------------------------------ |
+| 1   | Gerar builds de desenvolvimento novos (Android primeiro); os antigos não servem para este ramo                                          | build               | Pequeno, se compilar de primeira       | Seu OK                               |
+| 2   | Reconhecer as inboxes da Arqos e os avisos `whatsapp_call.*`; mostrar a ligação nas telas prontas                                       | app                 | Médio                                  | 1, para testar                       |
+| 3   | Atender, passar, desligar e ligar pela **Meta**, incluindo o pedido de permissão                                                        | app                 | Médio                                  | 2                                    |
+| 4   | Áudio da **wzz**: tocar e gravar o som no formato dela, sem eco, com o app em segundo plano                                             | app (nativo), build | Grande                                 | 2 e um build novo                    |
+| 5   | Push de ligação no **Android**, com "pare de tocar", só para quem usa o app Arqos                                                       | servidor            | Médio                                  | 2                                    |
+| 6   | Push VoIP no **iPhone**: envio direto à Apple, com credencial guardada no servidor                                                      | servidor            | Médio                                  | 7, 8 e seu OK para a credencial      |
+| 7   | Registro do iPhone: enviar o `app_id`, separar dev de produção e valer para as inboxes da Arqos                                         | app, servidor       | Pequeno                                | 2                                    |
+| 8   | Chave de push da Apple (`.p8`), registro dos iPhones e primeiro build para iPhone físico                                                | conta Apple, build  | Médio                                  | Conta Apple ativa e seu OK           |
+| 9   | Roleta incluir quem está com o app fechado e dar tempo de atender                                                                       | servidor            | Médio                                  | 5 ou 6; perguntas 2 e 3              |
+| 10  | Parar de tocar no outro aparelho do mesmo corretor quando ele atende                                                                    | servidor, app       | Pequeno                                | 2; com o app fechado, 5 e 6          |
+| 11  | Botão Ligar da Fila de Ligações usar a inbox e cair no discador se falhar                                                               | app                 | Pequeno                                | 3 ou 4; perguntas 1 e 4              |
+| 12  | Marca e idioma: trocar logo e nome do Chatwoot e traduzir as telas nativas de chamada, hoje em inglês                                   | app (nativo), build | Pequeno                                | Build novo                           |
+| 13  | Testar em rede de operadora e, se o áudio da Meta falhar, contratar ou montar um servidor TURN (repassa o áudio quando a rede bloqueia) | servidor            | Pequeno para testar; médio se precisar | 3                                    |
+| 14  | Atualizar Expo e React Native para corrigir o consumo de memória, antes de publicar                                                     | app, build          | Médio                                  | Nada; melhor antes dos testes finais |
+
+Detalhes que sustentam a tabela:
+
+- **Itens 5 e 6, sem afetar a equipe:** o envio deve ir só a registros com o `app_id` da Arqos. O app oficial não envia
+  essa etiqueta, então nada muda para quem o usa. As chaves gerais do Firebase não podem ser tocadas.
+- **Item 8:** a conta Apple existe desde 25/12/2026. Ainda não há chave de push, certificado nem build para iPhone físico (só para o simulador do Mac). A
+  mesma chave `.p8` pode servir ao Firebase (avisos comuns) e ao envio VoIP (hipótese a confirmar na criação).
+- **Item 8, risco:** nosso app usa o `expo-dev-client` (o modo de desenvolvimento), que o oficial não usa, junto com o
+  novo jeito de o app abrir no iPhone. Essa combinação nunca foi testada. O primeiro build precisa conferir se o app abre.
+- **Item 12:** o logo aparece no alto da tela de ligação (`src/screens/call/components/ChatwootMark.tsx`). O nome vai na
+  identificação enviada ao servidor (`src/services/APIService.ts`) e o ícone na notificação e na tela do iPhone
+  (`modules/chatwoot-calls/`). Textos como "Incoming call" e "Answer" estão fixos em inglês nesse módulo. Restam
+  referências a `app.chatwoot.com` em `src/screens/auth/ConfigURLScreen.tsx` e
+  `src/store/settings/settingsSelectors.ts`, que não atrapalham as ligações.
+- **Item 13:** web e app usam só STUN, que descobre o endereço do aparelho mas não repassa áudio. Não encontrei TURN no
+  código do servidor. Que a rede das operadoras vá exigi-lo é hipótese. A wzz não precisa: o áudio já passa pelo
+  servidor. Fontes: `src/services/voice/webrtcEngine.ts`; servidor:
+  `app/javascript/dashboard/api/channel/whatsappWebRTCClient.js`.
+- **Item 14:** o defeito existe no Expo 57.0.7 com React Native 0.86.0. A correção veio no Expo 57.0.9 com React
+  Native 0.86.2.
+
+**Ordem recomendada:** Android antes do iPhone, porque não depende da Apple. Primeiro os itens 1 e 2, depois o provedor
+que você escolher (3 ou 4), depois 5, 9 e 10. O iPhone (6, 7 e 8) vem em seguida, reaproveitando tudo.
+
+## Perguntas para o Felipe
+
+1. **Quais inboxes devem tocar no app primeiro?** Você já decidiu que Meta e wzz entram, conforme a inbox. A pergunta é
+   a ordem. Se as primeiras forem só da Meta, o áudio da wzz (o item grande) pode ficar para depois. Se houver uma da
+   wzz, ele vem antes. A Fila de Ligações usa a inbox comercial: ela terá ligação?
+2. **A roleta deve chamar corretor com o app fechado?** Se sim, em que situação: sempre, só no horário de trabalho ou
+   só quando ele se marcar como disponível? Isso muda a regra de quem entra na fila.
+3. **Quanto tempo deve tocar para cada corretor?** Hoje são 15 segundos. Podemos aumentar para todos ou só para quem
+   será chamado no celular. Mais tempo por pessoa significa cliente esperando mais.
+4. **Se o cliente ainda não autorizou ligação pela Meta, o que o app faz?** Abre o discador na hora ou pergunta antes
+   ao corretor? Nos dois casos o cliente recebe a mensagem pedindo permissão.
+5. **A conta Apple foi criada como pessoa física ou como empresa?** Isso define em nome de quem o app aparece e como
+   ele poderá ser distribuído aos corretores.

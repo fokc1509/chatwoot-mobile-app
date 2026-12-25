@@ -15,7 +15,7 @@ variável `APP_VARIANT` (`development` → dev; qualquer outro valor → produç
 
 Os builds são feitos na nuvem pelo **EAS** (serviço da Expo). Nada de Android Studio ou Xcode
 na máquina Linux, e não há emulador Android aqui (a máquina não tem KVM): os testes são no
-celular Android, no simulador iOS do Mac e, depois da conta Apple, no iPhone.
+celular Android, no simulador iOS do Mac e, depois do registro do aparelho na conta Apple, no iPhone.
 
 Perfis de build (`eas.json`):
 
@@ -27,6 +27,53 @@ Perfis de build (`eas.json`):
 | `production`            | Versão das lojas (fase de publicação)                                                        | produção | Sim                       |
 
 Todos os perfis desligam o envio de mapas ao Sentry (`SENTRY_DISABLE_AUTO_UPLOAD=true`).
+
+## Atualização para o app oficial 4.11.7 (25/12/2026)
+
+O ramo `feat/arqos-upstream-sync` juntou a versão 4.11.7 do app oficial do Chatwoot ao app Arqos.
+
+| O quê                       | Antes  | Agora                                                      |
+| --------------------------- | ------ | ---------------------------------------------------------- |
+| Versão do app               | 4.4.0  | 4.11.7                                                     |
+| Expo                        | 52     | 57 (57.0.7)                                                |
+| React Native                | 0.76.9 | 0.86.0                                                     |
+| React                       | 18.3.1 | 19.2.3                                                     |
+| Node na máquina de trabalho | —      | 20.19.4+, 22.13+, 24.3+ ou 25+ (exigência do React Native) |
+| iPhone                      | —      | iOS 16.4 ou mais novo                                      |
+| Android (versão de destino) | 35     | 36; o mínimo segue 24 (Android 7)                          |
+
+**Os builds de desenvolvimento antigos não servem para este ramo.** Eles têm as partes nativas do Expo 52. É preciso
+gerar builds novos (seção 3), e só com o OK do Felipe.
+
+O que os builds novos trazem de nativo:
+
+- **Ligações:** o módulo `modules/chatwoot-calls`, WebRTC e Twilio.
+- **Permissões no Android:** microfone, tela cheia de chamada, serviço em primeiro plano, Bluetooth e gerenciar
+  ligações. A loja do Google pode pedir declarações sobre elas (a conferir na publicação).
+- **iPhone em segundo plano:** áudio e VoIP, além dos avisos comuns.
+
+As ligações do app oficial ainda não funcionam com as inboxes da Arqos. O que falta está em
+[fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
+
+**O que mudou no comportamento**
+
+- **Inboxes não comerciais:** em conversa pendente ou adiada, a ação do cabeçalho agora é "reabrir", como no oficial.
+- **Templates:** as telas de template do app oficial ficam escondidas pela constante `ARQOS_HIDE_UPSTREAM_TEMPLATES`
+  (`src/constants/arqos.ts`). O único caminho continua sendo o da Arqos, pelo n8n.
+- **Modo escuro:** o app agora acompanha o tema do celular. As telas da Arqos ainda não foram revisadas para ele. No
+  modo escuro, o texto digitado na busca de templates fica quase invisível.
+- **Idioma:** o app sempre começa em português do Brasil, sem olhar o idioma do celular; só a escolha de idioma dentro
+  do app muda isso. 235 textos novos do oficial foram traduzidos neste ramo.
+- **`@expo/cli>tar`:** essa fixação de versão saiu do `package.json`. O Expo 57 não precisa mais dela.
+
+**A conferir no primeiro build e antes de publicar**
+
+- Nada foi compilado nem aberto em aparelho depois da atualização. Só a geração dos projetos e o empacotamento do
+  código foram conferidos.
+- No iPhone, verificar se o app dev abre e se conecta ao Metro. O `expo-dev-client` com o novo modo de abertura do
+  oficial (`SceneDelegate`) é uma combinação nunca testada.
+- O Expo 57.0.7 com React Native 0.86.0 tem um defeito de consumo de memória. Está corrigido a partir do Expo 57.0.9
+  com React Native 0.86.2. A correção ficou fora deste ramo por decisão e deve entrar antes da publicação.
 
 ## 1. Conta Expo e ligação do projeto
 
@@ -130,7 +177,8 @@ O push do app Arqos sai do projeto Firebase da Arqos. Faça uma vez:
      seu OK explícito.
    - **Nunca** coloque esse JSON no repositório do app, no EAS ou em mensagens. Guarde fora do
      repositório e apague cópias soltas depois de configurado.
-6. **Quando a conta Apple existir** (necessário para push no iPhone):
+6. **Chave de push da Apple** (necessária para push no iPhone; a conta Apple existe desde 25/12/2026, a chave ainda
+   não foi criada):
    - Em <https://developer.apple.com/account/resources/authkeys/list> crie uma chave com
      _Apple Push Notifications service (APNs)_ marcado e baixe o arquivo `.p8` (só é possível
      baixar uma vez). Anote o _Key ID_ e o _Team ID_ (canto superior direito da página).
@@ -176,7 +224,7 @@ Instalação:
     de download na página do build);
   - `npx eas-cli@latest build:run --platform ios --latest` também funciona, mas só dentro de uma
     cópia do repositório no Mac, depois de `pnpm install` e logado na mesma conta Expo.
-- **iPhone**: depois que a conta Apple (Developer Program) estiver ativa:
+- **iPhone** (exige a conta Apple, no Developer Program, ativa; nenhum build para iPhone físico foi feito ainda):
   1. `npx eas-cli@latest device:create` → escolha o link/QR, abra no iPhone e instale o perfil
      (Ajustes → _Perfil baixado_). Faça o mesmo para cada iPhone de testador.
   2. Gere o build `development` (ou `preview`) para iOS. Na primeira vez a CLI pede login na
