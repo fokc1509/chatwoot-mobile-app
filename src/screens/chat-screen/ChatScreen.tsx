@@ -29,6 +29,7 @@ import { assignableAgentActions } from '@/store/assignable-agent/assignableAgent
 import ActionBottomSheet from '@/navigation/tabs/ActionBottomSheet';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { TAB_BAR_HEIGHT } from '@/constants';
+import { ARQOS_HIDE_UPSTREAM_TEMPLATES } from '@/constants/arqos';
 import { ErrorIcon } from '@/svg-icons';
 import { Button } from '@/components-next';
 import { ActivityIndicator, Pressable } from 'react-native';
@@ -57,7 +58,9 @@ export const ChatWindow = (props: ChatScreenProps) => {
       <MessagesListContainer />
       <ReplyBoxContainer />
       <MacrosList conversationId={props.route.params.conversationId} />
-      <WhatsAppTemplatesList conversationId={props.route.params.conversationId} />
+      {ARQOS_HIDE_UPSTREAM_TEMPLATES ? null : (
+        <WhatsAppTemplatesList conversationId={props.route.params.conversationId} />
+      )}
     </Animated.View>
   );
 };

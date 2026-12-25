@@ -49,6 +49,11 @@ const ActionBottomSheet = () => {
     afterDismissRef.current = callback;
   }, []);
 
+  // A dismissal that was never reported leaves its flow behind: drop it on the next opening.
+  const dropAfterDismiss = useCallback(() => {
+    afterDismissRef.current = null;
+  }, []);
+
   const handleOnDismiss = () => {
     dispatch(resetActionState());
     const afterDismiss = afterDismissRef.current;
@@ -61,6 +66,7 @@ const ActionBottomSheet = () => {
       ref={actionsModalSheetRef}
       height={actionHeight}
       scrollable={isScrollable}
+      onWillPresent={dropAfterDismiss}
       onDismiss={handleOnDismiss}>
       {currentActionState === 'Assign' ? <UpdateAssignee /> : null}
       {currentActionState === 'TeamAssign' ? <UpdateTeam /> : null}

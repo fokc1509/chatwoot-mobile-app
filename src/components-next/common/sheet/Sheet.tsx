@@ -43,6 +43,8 @@ type SheetProps = {
   contentStyle?: StyleProp<ViewStyle>;
   onDismiss?: () => void;
   onPresent?: () => void;
+  /** Before the opening animation, so before anything in the sheet can be tapped. */
+  onWillPresent?: () => void;
 };
 
 const GRABBER_OPTIONS = {
@@ -73,6 +75,7 @@ export const Sheet = forwardRef<SheetRef, SheetProps>((props, ref) => {
     contentStyle,
     onDismiss,
     onPresent,
+    onWillPresent,
   } = props;
 
   const { height: windowHeight } = useWindowDimensions();
@@ -121,6 +124,7 @@ export const Sheet = forwardRef<SheetRef, SheetProps>((props, ref) => {
       grabberOptions={{ ...GRABBER_OPTIONS, color: tailwind.color('text-gray-700') as string }}
       style={[styles.content, contentStyle]}
       onDidDismiss={onDismiss}
+      onWillPresent={onWillPresent}
       onDidPresent={onPresent}>
       {children}
     </TrueSheet>

@@ -14,6 +14,7 @@ import { clearAssignableAgents } from '@/store/assignable-agent/assignableAgentS
 import { clearAllParticipants } from '@/store/conversation-participant/conversationParticipantSlice';
 import { resetCopilot } from '@/store/copilot/copilotSlice';
 import { resetSendMessageState } from '@/store/conversation/sendMessageSlice';
+import { clearMetaTemplates } from '@/store/meta-template/metaTemplateSlice';
 import { keepOnlyLocalCall } from '@/store/call/callSlice';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import {
@@ -53,6 +54,7 @@ export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
   dispatch(clearAllParticipants());
   dispatch(resetCopilot());
   dispatch(resetSendMessageState());
+  dispatch(clearMetaTemplates());
   dispatch((keep, getState) =>
     keep(
       keepOnlyLocalCall({ leaving: selectCurrentUserAccountId(getState()), entering: accountId }),

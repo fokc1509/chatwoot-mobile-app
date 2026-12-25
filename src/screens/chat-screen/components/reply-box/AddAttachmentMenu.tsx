@@ -2,6 +2,7 @@ import { PropsWithChildren } from 'react';
 import { View } from 'react-native';
 import * as DropdownMenu from 'zeego/dropdown-menu';
 
+import { ARQOS_HIDE_UPSTREAM_TEMPLATES } from '@/constants/arqos';
 import { useChatWindowContext, useRefsContext } from '@/context';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import i18n from '@/i18n';
@@ -62,7 +63,7 @@ export const AddAttachmentMenu = ({ children }: PropsWithChildren) => {
           : navigation.navigate('MacrosScreen', { conversationId }),
     },
   ];
-  if (inbox && isAWhatsAppChannel(inbox)) {
+  if (!ARQOS_HIDE_UPSTREAM_TEMPLATES && inbox && isAWhatsAppChannel(inbox)) {
     tools.push({
       key: 'whatsapp_templates',
       title: i18n.t('CONVERSATION_ATTACHMENT.OPTIONS.WHATSAPP_TEMPLATES'),

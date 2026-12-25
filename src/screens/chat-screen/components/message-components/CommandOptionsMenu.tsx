@@ -27,6 +27,7 @@ import {
 import { isAWhatsAppChannel, useHaptic, useScaleAnimation } from '@/utils';
 import { Icon } from '@/components-next/common';
 import { MAXIMUM_FILE_UPLOAD_SIZE } from '@/constants';
+import { ARQOS_HIDE_UPSTREAM_TEMPLATES } from '@/constants/arqos';
 import i18n from '@/i18n';
 import { showToast } from '@/utils/toastUtils';
 import { findFileSize } from '@/utils/fileUtils';
@@ -258,7 +259,7 @@ export const CommandOptionsMenu = () => {
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
 
   const menuOptions = useMemo(() => {
-    if (inbox && isAWhatsAppChannel(inbox)) {
+    if (!ARQOS_HIDE_UPSTREAM_TEMPLATES && inbox && isAWhatsAppChannel(inbox)) {
       return [...ADD_MENU_OPTIONS, TEMPLATES_MENU_OPTION];
     }
     return ADD_MENU_OPTIONS;

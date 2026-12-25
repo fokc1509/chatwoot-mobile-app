@@ -25,7 +25,10 @@ const entryFor = (state: MetaTemplateState, inboxId: number): MetaTemplateInboxS
 const metaTemplateSlice = createSlice({
   name: 'metaTemplates',
   initialState,
-  reducers: {},
+  reducers: {
+    /** Account switch: nothing of the previous account may be offered on the next one. */
+    clearMetaTemplates: () => initialState,
+  },
   extraReducers: builder => {
     builder
       // The whole store is persisted: drop in-flight flags that may have been
@@ -82,4 +85,5 @@ const metaTemplateSlice = createSlice({
   },
 });
 
+export const { clearMetaTemplates } = metaTemplateSlice.actions;
 export default metaTemplateSlice.reducer;
