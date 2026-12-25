@@ -2,6 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useReducer,
   useRef,
@@ -15,7 +16,6 @@ import { attendanceActions } from '@/store/attendance/attendanceActions';
 import { canDirectDiscard } from '@/store/attendance/attendanceRules';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUser } from '@/store/auth/authSelectors';
-import { conversationActions } from '@/store/conversation/conversationActions';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { showToast } from '@/utils/toastUtils';
 import {
@@ -47,6 +47,9 @@ export interface AttendanceFlowApi {
   /** Opens the flow's modal; nothing is sent until the agent confirms. */
   open: (flow: AttendanceFlow, ctx: AttendanceFlowContext) => void;
 }
+
+/** Longest wait for the adiar modal's onDismiss (its fade takes well under this). */
+const ADIAR_DISMISS_TIMEOUT_MS = 1000;
 
 const AttendanceFlowContextRef = createContext<AttendanceFlowApi | null>(null);
 
@@ -100,11 +103,8 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
           ),
         );
       seed();
-      try {
-        await dispatch(conversationActions.fetchConversation(conversationId)).unwrap();
-      } catch {
-        return; // Offline or transient: the store copy stays.
-      }
+      // Never throws: when it fails the store copy stays.
+      await dispatch(attendanceActions.refreshConversation(conversationId));
       if (visitaGuardRef.current.isCurrent(token, conversationId)) seed();
     },
     [dispatch, store],
@@ -133,6 +133,12 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     prefillAgendar(active.ctx.conversationId);
   }, [update, prefillAgendar]);
   const adiarDismissed = useCallback(() => setAdiarClosing(false), []);
+  // Without onDismiss the session would stay open with no modal, blocking every flow.
+  useEffect(() => {
+    if (!adiarClosing) return undefined;
+    const timer = setTimeout(adiarDismissed, ADIAR_DISMISS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [adiarClosing, adiarDismissed]);
 
   const cancel = useCallback(() => update({ type: 'cancel' }), [update]);
   const clearError = useCallback(() => update({ type: 'clearError' }), [update]);

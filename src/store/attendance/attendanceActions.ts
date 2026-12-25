@@ -2,7 +2,8 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 
 import I18n from '@/i18n';
 
-import { conversationActions } from '@/store/conversation/conversationActions';
+import { ConversationService } from '@/store/conversation/conversationService';
+import { updateConversation } from '@/store/conversation/conversationSlice';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { buildClickBody } from './attendanceRules';
 import { AttendanceService, getAttendanceErrorMessage } from './attendanceService';
@@ -70,7 +71,22 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
 
 type ThunkConfig = { rejectValue: AttendanceError };
 
+/**
+ * Re-reads the conversation (status, labels, custom attributes) keeping its loaded
+ * messages: the server sends only the last one, and `fetchConversation` would replace the
+ * list with it. Best-effort: dispatch it without `unwrap`, so a failure never throws.
+ */
+const refreshConversation = createAsyncThunk<void, number>(
+  'attendance/refreshConversation',
+  async (conversationId, { dispatch }) => {
+    const { conversation } = await ConversationService.fetchConversation(conversationId);
+    dispatch(updateConversation(conversation));
+  },
+);
+
 export const attendanceActions = {
+  refreshConversation,
+
   clickOption: createAsyncThunk<void, ClickOptionPayload, ThunkConfig>(
     'attendance/clickOption',
     async ({ conversationId, item, messageId, frameConfirmed }, { dispatch, rejectWithValue }) => {
@@ -83,7 +99,7 @@ export const attendanceActions = {
         return rejectWithValue(toAttendanceError(error));
       }
       // Best-effort refresh: the click already succeeded.
-      dispatch(conversationActions.fetchConversation(conversationId));
+      dispatch(refreshConversation(conversationId));
     },
   ),
 
@@ -95,7 +111,7 @@ export const attendanceActions = {
       } catch (error) {
         return rejectWithValue(toAttendanceError(error));
       }
-      dispatch(conversationActions.fetchConversation(conversationId));
+      dispatch(refreshConversation(conversationId));
     },
   ),
 

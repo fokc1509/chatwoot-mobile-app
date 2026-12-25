@@ -1,6 +1,8 @@
 import { configureStore, type AnyAction, type Middleware } from '@reduxjs/toolkit';
 
 import { ConversationService } from '@/store/conversation/conversationService';
+import conversationReducer, { addConversation } from '@/store/conversation/conversationSlice';
+import type { Conversation } from '@/types/Conversation';
 import { attendanceActions, narrowAttendanceError } from '../attendanceActions';
 import { AttendanceService } from '../attendanceService';
 import type { AttendanceStatus } from '../attendanceTypes';
@@ -45,14 +47,14 @@ const setupStore = () => {
 };
 
 const types = (actions: AnyAction[]) => actions.map(action => action.type);
-const REFRESH = 'conversations/fetchConversation/pending';
+const REFRESH = 'attendance/refreshConversation/pending';
 
 const item = { title: 'Descartar', value: 'descartar', frame: 'discard' };
 
 describe('attendanceActions', () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    mockedFetchConversation.mockResolvedValue({ data: {} });
+    mockedFetchConversation.mockResolvedValue({ conversation: { id: 42 } });
   });
 
   describe('clickOption', () => {
@@ -195,6 +197,79 @@ describe('attendanceActions', () => {
       );
 
       expect(result.payload).toEqual({ message: 'ATTENDANCE.ERROR' });
+    });
+  });
+
+  describe('conversation refresh', () => {
+    const body = { action_type: 'retomar_atendimento' as const, bucket: null, motivo: null };
+    const messages = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    const loaded = {
+      id: 42,
+      status: 'open',
+      labels: ['aguardando'],
+      customAttributes: {},
+      messages,
+    } as unknown as Conversation;
+    // The server's show payload carries only the last message.
+    const fresh = {
+      ...loaded,
+      status: 'pending',
+      labels: ['retomado'],
+      customAttributes: { visitaPreReserva: { hora: '10:30' } },
+      messages: [{ id: 3 }],
+    };
+
+    const setupLoadedStore = () => {
+      const store = configureStore({ reducer: { conversations: conversationReducer } });
+      store.dispatch(addConversation(loaded));
+      return store;
+    };
+    const stored = (store: ReturnType<typeof setupLoadedStore>) =>
+      store.getState().conversations.entities[42];
+    // The actions do not wait for the refresh.
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+
+    beforeEach(() => {
+      mockedService.action.mockResolvedValue(undefined);
+      mockedService.click.mockResolvedValue(undefined);
+      mockedFetchConversation.mockResolvedValue({ conversation: fresh });
+    });
+
+    it('refreshConversation merges the conversation and keeps the loaded messages', async () => {
+      const store = setupLoadedStore();
+      await store.dispatch(attendanceActions.refreshConversation(42));
+      expect(mockedFetchConversation).toHaveBeenCalledWith(42);
+      expect(stored(store)).toEqual({ ...fresh, messages });
+    });
+
+    it('runAttendanceAction refreshes without dropping the loaded messages', async () => {
+      const store = setupLoadedStore();
+      await store.dispatch(attendanceActions.runAttendanceAction({ conversationId: 42, body }));
+      await settle();
+      expect(stored(store)).toEqual({ ...fresh, messages });
+    });
+
+    it('clickOption refreshes without dropping the loaded messages', async () => {
+      const store = setupLoadedStore();
+      await store.dispatch(
+        attendanceActions.clickOption({ conversationId: 42, item, messageId: 7 }),
+      );
+      await settle();
+      expect(stored(store)).toEqual({ ...fresh, messages });
+    });
+
+    it('a failing refresh neither throws nor rejects the action', async () => {
+      mockedFetchConversation.mockRejectedValue(new Error('Network Error'));
+      const store = setupLoadedStore();
+      await expect(
+        store.dispatch(attendanceActions.refreshConversation(42)),
+      ).resolves.toBeDefined();
+      const result = await store.dispatch(
+        attendanceActions.runAttendanceAction({ conversationId: 42, body }),
+      );
+      await settle();
+      expect(result.type).toBe('attendance/runAttendanceAction/fulfilled');
+      expect(stored(store)).toEqual(loaded);
     });
   });
 
