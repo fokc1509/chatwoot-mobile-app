@@ -408,6 +408,7 @@
         "GONE": "This call was already answered or passed to another agent.",
         "CONNECT_FAILED": "Could not connect the call.",
         "ANSWER_LOCKED": "Please wait, another call is being answered.",
+        "OTHER_ACCOUNT": "This call belongs to another account. Switch accounts to answer it.",
         "PASS": "Pass",
         "DECLINE": "Decline"
       }

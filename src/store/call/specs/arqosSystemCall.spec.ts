@@ -103,6 +103,7 @@ jest.mock('../callService', () => ({
 
 const SID = 'wacid.1';
 const GONE = { message: 'CONVERSATION.CALLS.ARQOS.GONE' };
+const OTHER_ACCOUNT = { message: 'CONVERSATION.CALLS.ARQOS.OTHER_ACCOUNT' };
 const service = ArqosCallService as jest.Mocked<typeof ArqosCallService>;
 const showToast = toast as jest.MockedFunction<typeof toast>;
 const native = nativeModule as unknown as Record<string, jest.Mock>;
@@ -569,8 +570,11 @@ describe('answering on iOS', () => {
     await flush();
     expect(service.pending).not.toHaveBeenCalled();
     expect(calls().calls).toEqual([]);
-    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
-    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expect(firstEndReason()).toBe('failed');
+    expect(showToast.mock.calls).toEqual([[OTHER_ACCOUNT]]);
+    expect(calls()).toMatchObject({ isJoining: false, localCallSid: null });
+    // It may still ring once the user switches accounts, as the notice suggests.
+    expect(calls().dismissedCallSids).toEqual([]);
     expectNothingSent();
   });
 });
@@ -732,6 +736,14 @@ describe('notification actions on Android', () => {
     expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
     expect(native.reportCallState).toHaveBeenCalledWith('failed', SID);
     expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+
+  it('does not answer a call of another account', async () => {
+    await applyAndroid(action('answer', { accountId: 2 }));
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(native.reportCallState).toHaveBeenCalledWith('failed', SID);
+    expect(showToast.mock.calls).toEqual([[OTHER_ACCOUNT]]);
     expectNothingSent();
   });
 

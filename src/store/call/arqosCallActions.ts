@@ -16,6 +16,7 @@ import { showToast } from '@/utils/toastUtils';
 
 import { isBeingAnswered } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
+import { isInSelectedAccount } from './arqosCallSelectors';
 import { callActions, keepAudioChoices, type JoinCallResult } from './callActions';
 import {
   selectActiveCall,
@@ -169,6 +170,17 @@ export const arqosCallActions = {
         if (noticeKey) notify(noticeKey);
         await releaseMedia();
       };
+
+      // Reported by the phone for an account that is not the selected one: its offer cannot be asked
+      // for. Not dismissed, so that it rings again if the user switches in time.
+      if (!found.sdpOffer && !isInSelectedAccount(getState(), found)) {
+        log('call of another account');
+        endOnSystem('failed');
+        dispatch(removeCall(callSid));
+        dispatch(clearLocalCall(callSid));
+        notify('CONVERSATION.CALLS.ARQOS.OTHER_ACCOUNT');
+        return { status: 'already_ended' };
+      }
 
       log('started');
       // From here the ring deadline no longer removes the call.
