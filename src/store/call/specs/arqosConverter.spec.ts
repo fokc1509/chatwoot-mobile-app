@@ -1,4 +1,4 @@
-import { combineReducers, configureStore } from '@reduxjs/toolkit';
+import { combineReducers, configureStore, type UnknownAction } from '@reduxjs/toolkit';
 
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
@@ -11,6 +11,7 @@ import converterReducer, { converterKnown, selectHasConverter } from '../arqosCo
 import callReducer, {
   addCall,
   dismissCall,
+  keepOnlyLocalCall,
   markLocalCall,
   removeCall,
   setIsJoining,
@@ -41,7 +42,9 @@ type User = { id: number; account_id: number } | null;
 const build = (inboxes: { id: number }[] = [META_INBOX, WZZ_INBOX]) =>
   configureStore({
     reducer: combineReducers({
-      calls: callReducer,
+      // As the root reducer does.
+      calls: (state: ReturnType<typeof callReducer> | undefined, action: UnknownAction) =>
+        callReducer(action.type === 'auth/logout' ? undefined : state, action),
       arqosConverters: converterReducer,
       auth: (
         state: { user: User } = { user: { id: 1, account_id: 1 } },
@@ -87,7 +90,7 @@ const calls = (store: TestStore) => store.getState().calls.calls;
 const known = (store: TestStore, inboxId = 8) => selectHasConverter(as(store).getState(), inboxId);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const holdConfig = () => {
-  let settle!: { resolve: (config: unknown) => void; reject: (error: Error) => void };
+  let settle!: { resolve: (config: unknown) => void; reject: (error: unknown) => void };
   rtcConfig.mockImplementationOnce(
     () => new Promise((resolve, reject) => (settle = { resolve, reject })),
   );
@@ -124,6 +127,27 @@ describe('ensureConverter', () => {
   it('is false on a failure, and leaves the inbox unknown', async () => {
     rtcConfig.mockRejectedValueOnce(new Error('Network Error'));
     await expect(ensureConverter(as(store), { inboxId: 8 })).resolves.toBe(false);
+    expect(known(store)).toBeUndefined();
+  });
+
+  it('takes a server without the route as one without the converter', async () => {
+    rtcConfig.mockRejectedValueOnce({ response: { status: 404 } });
+    await expect(ensureConverter(as(store), { inboxId: 8 })).resolves.toBe(false);
+    expect(known(store)).toBe(false);
+  });
+
+  it.each([401, 403, 500, 502])('leaves the inbox unknown on a %d', async status => {
+    rtcConfig.mockRejectedValueOnce({ response: { status } });
+    await expect(ensureConverter(as(store), { inboxId: 8 })).resolves.toBe(false);
+    expect(known(store)).toBeUndefined();
+  });
+
+  it('records no 404 after a logout', async () => {
+    const config = holdConfig();
+    const asking = ensureConverter(as(store), { inboxId: 8 });
+    store.dispatch({ type: 'auth/logout' });
+    config().reject({ response: { status: 404 } });
+    await expect(asking).resolves.toBe(false);
     expect(known(store)).toBeUndefined();
   });
 
@@ -215,6 +239,30 @@ describe('an incoming call of an inbox not asked about yet', () => {
     await flush();
     expect(rtcConfig).toHaveBeenCalledTimes(1);
     expect(calls(store)).toEqual([expect.objectContaining({ ringExpiresAt: NOW + 16_000 })]);
+  });
+
+  it('is not moved back by a pending list older than the last event', async () => {
+    const config = holdConfig();
+    ring();
+    arqosCallHandlers.incoming(as(store), event({ ring_seconds: 9 }), NOW - 2_000);
+    config().resolve(ON);
+    await flush();
+    expect(calls(store)).toEqual([expect.objectContaining({ ringExpiresAt: NOW + 15_000 })]);
+  });
+
+  it.each([
+    ['before the event', true],
+    ['during the request', false],
+  ])('does not ring again once the sync drops a call reported %s', async (_, isBefore) => {
+    if (isBefore) store.dispatch(addCall(placeholder));
+    const config = holdConfig();
+    ring();
+    if (!isBefore) store.dispatch(addCall(placeholder));
+    store.dispatch(removeCall(SID));
+    ring();
+    config().resolve(ON);
+    await flush();
+    expect(calls(store)).toEqual([]);
   });
 
   it.each<[string, () => void]>([
@@ -318,6 +366,39 @@ describe('the pending list', () => {
     await expect(arqosCallLookup.complete(as(store), SID)).rejects.toThrow();
     expect(calls(store)).toHaveLength(1);
     await expect(arqosCallLookup.complete(as(store), SID)).resolves.toBe('ready');
+  });
+
+  it('drops a call whose turn ended during the converter request', async () => {
+    store.dispatch(addCall(placeholder));
+    const config = holdConfig();
+    fetchPending.mockResolvedValueOnce([event({ ring_seconds: 8 })]);
+    const completing = arqosCallLookup.complete(as(store), SID);
+    await flush();
+    now.mockReturnValue(NOW + 8_000);
+    config().resolve(ON);
+    await expect(completing).resolves.toBe('gone');
+    expect(calls(store)).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['a logout', () => store.dispatch({ type: 'auth/logout' })],
+    [
+      'an account switch',
+      () => {
+        store.dispatch({ type: 'test/user', user: { id: 1, account_id: 2 } });
+        store.dispatch(keepOnlyLocalCall({ leaving: 1, entering: 2 }));
+      },
+    ],
+  ])('leaves nothing after %s during the converter request', async (_, happen) => {
+    store.dispatch(addCall(placeholder));
+    const config = holdConfig();
+    fetchPending.mockResolvedValueOnce([event()]);
+    const completing = arqosCallLookup.complete(as(store), SID);
+    await flush();
+    happen();
+    config().resolve(ON);
+    await expect(completing).resolves.toBe('gone');
+    expect(calls(store)).toEqual([]);
   });
 
   it('does not bring back a call that ended during the converter request', async () => {

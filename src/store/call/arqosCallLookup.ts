@@ -82,8 +82,9 @@ const lookUp = async (api: Api, callSid: string): Promise<ArqosLookupResult> => 
     if (listed?.media === 'wzz' && listed.inboxId) {
       await ensureConverter(api, { inboxId: listed.inboxId, accountId });
     }
+    const isTurnOver = listed?.media === 'wzz' && (listed.ringExpiresAt ?? 0) <= Date.now();
     // Ended here or completed by the socket meanwhile: the list is older than that.
-    if (isWaiting() && item) {
+    if (isWaiting() && item && !isTurnOver) {
       const decision = arqosCallEvents.onIncoming(getState(), item, requestedAt);
       // Still unknown, because the request failed: the call rings on, as when the list fails.
       if (decision.action === 'check-converter') throw new Error('The converter is unknown');

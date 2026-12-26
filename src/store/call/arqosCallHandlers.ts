@@ -49,7 +49,7 @@ const applyIncoming = (store: Store, decision: ArqosIncomingDecision) => {
 
 type Arrival = { event: ArqosIncomingEvent; now: number; wasInStore: boolean };
 // Calls held back until the server tells whether their inbox has the converter; the latest event
-// of each one counts.
+// of each one counts. `wasInStore`: the phone reported it, before or during the request.
 const heldBack = new Map<string, Arrival>();
 const heldBackKey = (state: RootState, callSid: string) =>
   `${selectArqosSession(state)}:${callSid}`;
@@ -57,18 +57,26 @@ const heldBackKey = (state: RootState, callSid: string) =>
 const ringIfConverter = async (store: Store, event: ArqosIncomingEvent, now: number) => {
   const { call_id: callSid, inbox_id: inboxId, account_id: accountId } = event;
   const key = heldBackKey(store.getState(), callSid);
-  const isAsking = heldBack.has(key);
-  heldBack.set(key, { event, now, wasInStore: isInStore(store, callSid) });
-  if (isAsking) return;
+  const held = heldBack.get(key);
+  if (held) {
+    // A pending list may be older than the event.
+    if (now >= held.now) Object.assign(held, { event, now });
+    return;
+  }
+  const entry: Arrival = { event, now, wasInStore: isInStore(store, callSid) };
+  heldBack.set(key, entry);
+  const unsubscribe = store.subscribe(() => {
+    entry.wasInStore ||= isInStore(store, callSid);
+  });
   await ensureConverter(store, { inboxId, accountId });
-  const arrival = heldBack.get(key);
+  unsubscribe();
   heldBack.delete(key);
   // Another user or account now.
-  if (!arrival || heldBackKey(store.getState(), callSid) !== key) return;
-  // Reported by the phone, and over since then.
-  if (arrival.wasInStore && !isInStore(store, callSid)) return;
-  if (arrival.now + (arrival.event.ring_seconds ?? 0) * 1000 <= Date.now()) return;
-  const decision = arqosCallEvents.onIncoming(store.getState(), arrival.event, arrival.now);
+  if (heldBackKey(store.getState(), callSid) !== key) return;
+  // Over since the phone reported it, such as when the sync dropped it.
+  if (entry.wasInStore && !isInStore(store, callSid)) return;
+  if (entry.now + (entry.event.ring_seconds ?? 0) * 1000 <= Date.now()) return;
+  const decision = arqosCallEvents.onIncoming(store.getState(), entry.event, entry.now);
   callLogger.debug(`arqos incoming, converter asked: ${decision.action}`, callSid);
   applyIncoming(store, decision);
 };
