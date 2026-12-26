@@ -97,7 +97,7 @@ Cada lead fica no primeiro grupo que atender. Na tela, os três últimos vêm no
 | 3 | Fora do Chatwoot | cinza | etiqueta `lead_offline` |
 | 4 | Precisam de você | laranja | `waitingSince > 0` ou lead novo |
 | 5 | Cuidar da visita | roxo | pré-reserva a confirmar, pedido de remarcar ou visita que passou sem registro |
-| 6 | Visita marcada | roxo claro | `stage:visitaagendada`, horário futuro e `visitaAgendada.status` igual a `agendada` |
+| 6 | Visita marcada | roxo claro | `stage:visitaagendada`, horário futuro e `visitaAgendada.status` `agendada` ou `confirmada_lead` |
 | 7 | Avançando | verde | `stage:visitarealizada`, `stage:simulacao`, `stage:reserva` ou `stage:precadastro` |
 | 8 | Esperando o lead | cinza | os demais |
 
@@ -125,7 +125,8 @@ Alocado ao usuário nos últimos 7 dias e sem contato dele depois disso.
 
 - **Confirmar**: `visita-pre-reserva` com horário ainda futuro. O servidor recusa confirmar horário passado.
 - **Remarcar**: `visitaAgendada.status` igual a `remarcar`, ou pré-reserva cujo horário passou há menos de 2 h.
-- **Visita passou**: `stage:visitaagendada`, horário passado e sem etapa posterior. O cartão oferece "Remarcar"; o
+- **Visita passou**: horário passado há no máximo 7 dias, sem etapa posterior, e `stage:visitaagendada` ou status
+  `nao_compareceu` (o servidor tira a etiqueta no dia seguinte às 10h). O cartão oferece "Remarcar"; o
   comparecimento continua vindo do CV.
 - O modal hoje prefere `visitaAgendada` a `visitaPreReserva`. Com pré-reserva ativa, deve preencher com a pré-reserva;
   a correção vale também para a versão atual, que usa o mesmo modal.
@@ -158,7 +159,7 @@ confirmar; não há segundo passo.
 **Aba Conversa**: lista de mensagens e caixa de resposta atuais, com templates, anexos, áudio e botões da cobrança.
 A faixa de aprovação (`ApprovalBanner`) continua para quem pode aprovar.
 
-**Aba Ficha**: visita (data, hora, empreendimento e quem confirmou; `por` é o id do usuário, resolvido pela lista de
+**Aba Ficha**: visita (se o lead confirmou o lembrete, diz isso; data, hora, empreendimento e quem confirmou; `por` é o id do usuário, resolvido pela lista de
 agentes, ou `lead`), telefone, e-mail, atributos preenchidos do contato
 com o nome cadastrado na conta, etiquetas de etapa e as ações.
 
