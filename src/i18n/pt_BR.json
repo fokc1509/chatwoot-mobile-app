@@ -407,6 +407,7 @@
       "ARQOS": {
         "GONE": "Esta ligação já foi atendida ou passou para outro corretor.",
         "CONNECT_FAILED": "Não foi possível conectar a ligação.",
+        "ANSWER_LOCKED": "Aguarde, outra ligação está sendo atendida.",
         "PASS": "Passar",
         "DECLINE": "Recusar"
       }

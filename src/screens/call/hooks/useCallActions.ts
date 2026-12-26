@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 
 import { store } from '@/store';
+import { toastArqosAnswerOutcome } from '@/store/call/arqosCallNotices';
 import { callActions } from '@/store/call/callActions';
 import type { LiveCall } from '@/store/call/callTypes';
 import { systemCall } from '@/services/voice/systemCall';
@@ -16,8 +17,8 @@ export const useCallActions = (call: LiveCall, isJoining: boolean) => {
     hapticSelection?.();
     try {
       const { status } = await systemCall.answer(store, call);
-      // Arqos calls show their own notices.
-      if (call.backend !== 'arqos') toastJoinOutcome(status);
+      if (call.backend === 'arqos') toastArqosAnswerOutcome(status);
+      else toastJoinOutcome(status);
     } catch (error) {
       reportAnswerFailure(error);
     }

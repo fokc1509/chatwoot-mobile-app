@@ -407,6 +407,7 @@
       "ARQOS": {
         "GONE": "This call was already answered or passed to another agent.",
         "CONNECT_FAILED": "Could not connect the call.",
+        "ANSWER_LOCKED": "Please wait, another call is being answered.",
         "PASS": "Pass",
         "DECLINE": "Decline"
       }
