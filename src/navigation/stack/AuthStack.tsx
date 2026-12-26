@@ -1,5 +1,6 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import i18n from '@/i18n';
 
 import ConfigInstallationURL from '@/screens/auth/ConfigURLScreen';
 import Login from '@/screens/auth/LoginScreen';
@@ -28,7 +29,7 @@ export const AuthStack = () => {
       <Stack.Screen
         options={{
           headerShown: true,
-          headerBackTitle: 'Back',
+          headerBackTitle: i18n.t('CONVERSATION.HEADER.BACK'),
           headerBackVisible: true,
           headerShadowVisible: false,
           title: '',
@@ -39,7 +40,7 @@ export const AuthStack = () => {
       <Stack.Screen
         options={{
           headerShown: true,
-          headerBackTitle: 'Back',
+          headerBackTitle: i18n.t('CONVERSATION.HEADER.BACK'),
           headerBackVisible: true,
           headerShadowVisible: false,
           title: '',
@@ -50,7 +51,7 @@ export const AuthStack = () => {
       <Stack.Screen
         options={{
           headerShown: true,
-          headerBackTitle: 'Back',
+          headerBackTitle: i18n.t('CONVERSATION.HEADER.BACK'),
           headerBackVisible: true,
           headerShadowVisible: false,
           title: '',

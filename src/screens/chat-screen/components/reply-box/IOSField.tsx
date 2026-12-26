@@ -1,6 +1,7 @@
 import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
 import { TextInput, Text, View } from 'react-native';
+import i18n from '@/i18n';
 
 import { LABEL, VALUE, ROW } from './emailHeadStyles';
 
@@ -23,7 +24,7 @@ export const IOSField = ({ label, value, onChange, accessory }: IOSFieldProps) =
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
-        placeholder="Emails separated by commas"
+        placeholder={i18n.t('CONVERSATION.EMAIL_HEAD.PLACEHOLDER')}
         placeholderTextColor={tailwind.color('text-gray-600')}
       />
       {accessory}

@@ -4,7 +4,11 @@
     "ERROR": "Error",
     "ERROR_TITLE": "Unexpected error occurred",
     "REPORT_MESSAGE": "We have reported this to our team ! Please close the app and start again!",
-    "CLOSE": "Close"
+    "CLOSE": "Close",
+    "COPIED": "%{label} copied to clipboard",
+    "YES": "Yes",
+    "NO": "No",
+    "NONE": "None"
   },
   "FOOTER": {
     "HOME": "Home",
@@ -49,7 +53,8 @@
       "MESSAGE": "Your account requires two-factor authentication. Sign in to Chatwoot on the web to set it up, then come back here.",
       "OPEN_WEB": "Open web app",
       "DISMISS": "OK"
-    }
+    },
+    "OR": "OR"
   },
   "FORGOT_PASSWORD": {
     "EMAIL": "Please enter your email",
@@ -219,7 +224,8 @@
       "BCC": "Bcc",
       "CC_BCC": "Cc/Bcc",
       "REMOVE_CC": "Remove Cc and Bcc",
-      "REMOVE_BCC": "Remove Bcc"
+      "REMOVE_BCC": "Remove Bcc",
+      "PLACEHOLDER": "Emails separated by commas"
     },
     "SELF_ASSIGN": "Assign to me",
     "UN_ASSIGN": "Unassign conversation",
@@ -439,6 +445,13 @@
       "JOIN_FAILED": "Couldn't connect the call.",
       "MINIMISE": "Minimise call",
       "RETURN_TO_CALL": "Return to call"
+    },
+    "REPLYING_TO": "Replying to %{name}",
+    "SEE_ON_MAP": "See on map",
+    "UNDEFINED_VARIABLES": "You have %{count} undefined variable(s) in your message: %{variables}. Please check and try again with valid variables.",
+    "AUDIO_RECORDER": {
+      "PREPARE_ERROR": "Error preparing audio file",
+      "RECORDING_ERROR": "Recording Error"
     }
   },
   "FILTER": {
@@ -605,6 +618,13 @@
       "ATTACH_FILE": "Attach File",
       "MACROS": "Macros",
       "WHATSAPP_TEMPLATES": "Whatsapp Templates"
+    },
+    "PERMISSION": {
+      "TITLE": "Permission Denied",
+      "PHOTOS": "The permission to access the photo library has been denied and cannot be requested again. Please enable it in your device settings if you wish to access photos from your library.",
+      "CAMERA": "The permission to access the camera has been denied and cannot be requested again. Please enable it in your device settings if you wish to use the camera feature.",
+      "CANCEL": "Cancel",
+      "OPEN_SETTINGS": "Open Settings"
     }
   },
   "CONVERSATION_TEAMS": {
@@ -706,7 +726,22 @@
     "EXECUTION_SUCCESS": "Macro executed successfully",
     "EXECUTION_ERROR": "Macro execution failed",
     "EXECUTED_WITHOUT_RESOLVING": "Macro executed. The conversation was not resolved because required attributes are missing.",
-    "NO_MACROS": "No macros found"
+    "NO_MACROS": "No macros found",
+    "ACTION_NAMES": {
+      "ASSIGN_TEAM": "Assign a team",
+      "ASSIGN_AGENT": "Assign an agent",
+      "ADD_LABEL": "Add a label",
+      "REMOVE_LABEL": "Remove a label",
+      "REMOVE_ASSIGNED_TEAM": "Remove Assigned Team",
+      "SEND_EMAIL_TRANSCRIPT": "Send an email transcript",
+      "MUTE_CONVERSATION": "Mute conversation",
+      "SNOOZE_CONVERSATION": "Snooze conversation",
+      "RESOLVE_CONVERSATION": "Resolve conversation",
+      "SEND_ATTACHMENT": "Send Attachment",
+      "SEND_MESSAGE": "Send a message",
+      "ADD_PRIVATE_NOTE": "Add a private note",
+      "CHANGE_PRIORITY": "Change Priority"
+    }
   },
   "CONTENT_TEMPLATE": {
     "TITLE": "Templates",

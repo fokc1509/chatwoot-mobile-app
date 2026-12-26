@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { Agent, Label, Macro, Team } from '@/types';
 
 // change_status is accepted by the API with the status stored as raw JSON, so a
@@ -98,7 +99,9 @@ export const emptyMacro = {
 
 export const resolveActionName = (key: string) => {
   const action = MACRO_ACTION_TYPES.find(i => i.key === key);
-  return action ? action.label : '';
+  return action
+    ? i18n.t(`MACRO.ACTION_NAMES.${key.toUpperCase()}`, { defaultValue: action.label })
+    : '';
 };
 
 export const resolveTeamIds = (teams: Team[], ids: number[]) => {

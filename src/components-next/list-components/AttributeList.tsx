@@ -4,6 +4,7 @@ import { Platform, Pressable, StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Clipboard from '@react-native-clipboard/clipboard';
 import * as Sentry from '@sentry/react-native';
+import i18n from '@/i18n';
 
 import { CaretRight } from '@/svg-icons';
 import { AttributeListType } from '@/types';
@@ -28,7 +29,7 @@ const AttributeItem = (props: AttributeItemProps) => {
     if (formattedValue) {
       try {
         Clipboard.setString(formattedValue);
-        showToast({ message: `${listItem.title} copied to clipboard` });
+        showToast({ message: i18n.t('COMMON.COPIED', { label: listItem.title }) });
       } catch (error) {
         Sentry.captureException(error);
       }
@@ -44,7 +45,7 @@ const AttributeItem = (props: AttributeItemProps) => {
       return formattedDate;
     }
     if (listItem.type === 'checkbox') {
-      return listItem.subtitle ? 'Yes' : 'No';
+      return listItem.subtitle ? i18n.t('COMMON.YES') : i18n.t('COMMON.NO');
     }
     return formatAttributeValue(listItem.subtitle);
   }, [listItem.type, listItem.subtitle, formattedDate]);

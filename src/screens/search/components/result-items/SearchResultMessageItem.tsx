@@ -3,6 +3,7 @@ import { Pressable } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Icon } from '@/components-next/common';
+import i18n from '@/i18n';
 import { useTailwind } from '@/theme/useTailwind';
 import type { Message } from '@/types/Message';
 import { HighlightedText } from '../shared/HighlightedText';
@@ -116,7 +117,7 @@ export const SearchResultMessageItem = ({
                     'font-inter-normal-20 text-amber-700',
                     IOS_LIST_TEXT.footnote,
                   )}>
-                  Private note
+                  {i18n.t('CONVERSATION.COMPOSE.PRIVATE_NOTE')}
                 </Animated.Text>
               </Animated.View>
             )}
@@ -173,7 +174,7 @@ export const SearchResultMessageItem = ({
                     style={tailwind.style(
                       'text-sm font-inter-420-20 leading-[17px] text-amber-700',
                     )}>
-                    Private note
+                    {i18n.t('CONVERSATION.COMPOSE.PRIVATE_NOTE')}
                   </Animated.Text>
                 </Animated.View>
               </>

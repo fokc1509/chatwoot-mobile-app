@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { LastActivityTime } from '../LastActivityTime';
+import i18n from '@/i18n';
 
 jest.mock('@/components-next/native-components', () => {
   const { View } = jest.requireActual('react-native');
@@ -18,6 +19,16 @@ const label = (r: TestRenderer.ReactTestRenderer) =>
   String(r.root.findByType(Text).props.children).trim();
 
 describe('LastActivityTime', () => {
+  const initialLocale = i18n.locale;
+
+  beforeAll(() => {
+    i18n.locale = 'en';
+  });
+
+  afterAll(() => {
+    i18n.locale = initialLocale;
+  });
+
   beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(NOW);

@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { Image } from 'expo-image';
 
 import { useRefsContext } from '@/context';
+import i18n from '@/i18n';
 import { CloseIcon, FileIcon, VoiceNote } from '@/svg-icons';
 import { isMarkdown } from '@/utils';
 import { expandTabs } from '@/utils/expandTabs';
@@ -140,7 +141,7 @@ export const QuoteReply = () => {
             style={tailwind.style(
               'text-cxs tracking-[0.32px] leading-[15px] font-inter-420-20 text-blackA-A11',
             )}>
-            Replying to {quoteMessage?.sender?.name}
+            {i18n.t('CONVERSATION.REPLYING_TO', { name: quoteMessage?.sender?.name ?? '' })}
           </Animated.Text>
         </Animated.View>
         <Animated.View style={tailwind.style('pt-0.5')}>

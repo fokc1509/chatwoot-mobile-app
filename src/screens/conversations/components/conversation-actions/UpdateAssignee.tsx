@@ -52,7 +52,7 @@ const AssigneeCell = (props: AssigneeCellProps) => {
               'text-base text-gray-950 font-inter-420-20 leading-[21px] tracking-[0.16px]',
             ),
           ]}>
-          {agent.name}
+          {agent.id === 0 ? i18n.t('COMMON.NONE') : agent.name}
         </Animated.Text>
         {assigneeId === agent.id ? <Icon icon={<TickIcon />} size={20} /> : null}
       </Animated.View>

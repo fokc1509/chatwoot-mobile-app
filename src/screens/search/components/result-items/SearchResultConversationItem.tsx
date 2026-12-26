@@ -3,6 +3,7 @@ import { Pressable } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { Icon } from '@/components-next/common';
+import i18n from '@/i18n';
 import { useTailwind } from '@/theme/useTailwind';
 import type { Channel } from '@/types';
 import type { Conversation } from '@/types/Conversation';
@@ -47,9 +48,13 @@ export const SearchResultConversationItem = ({
   const createdAt = conversation.createdAt;
 
   const infoItems = [
-    { label: 'From', value: contactName, show: !!contactName },
-    { label: 'Email', value: contactEmail, show: !!contactEmail },
-    { label: 'Email Subject', value: emailSubject, show: !!emailSubject },
+    { label: i18n.t('CONVERSATION.EMAIL_HEADER.FROM'), value: contactName, show: !!contactName },
+    { label: i18n.t('CONTACT_DETAILS.EMAIL'), value: contactEmail, show: !!contactEmail },
+    {
+      label: i18n.t('CONVERSATION.EMAIL_HEADER.SUBJECT'),
+      value: emailSubject,
+      show: !!emailSubject,
+    },
   ].filter(item => item.show);
 
   const { animatedStyle, handlers } = useScaleAnimation();

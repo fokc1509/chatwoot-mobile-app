@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import {
   emptyMacro,
   resolveActionName,
@@ -27,11 +28,29 @@ describe('#emptyMacro', () => {
 });
 
 describe('#resolveActionName', () => {
+  const initialLocale = i18n.locale;
+
+  beforeEach(() => {
+    i18n.locale = 'en';
+  });
+
+  afterAll(() => {
+    i18n.locale = initialLocale;
+  });
+
   it('resolve action name from key and return the correct label', () => {
     expect(resolveActionName(MACRO_ACTION_TYPES[0].key)).toEqual(MACRO_ACTION_TYPES[0].label);
     expect(resolveActionName(MACRO_ACTION_TYPES[1].key)).toEqual(MACRO_ACTION_TYPES[1].label);
     expect(resolveActionName(MACRO_ACTION_TYPES[1].key)).not.toEqual(MACRO_ACTION_TYPES[0].label);
     expect(resolveActionName('change_priority')).toEqual('Change Priority');
+  });
+
+  it('has a Brazilian Portuguese name for every action', () => {
+    i18n.locale = 'pt_BR';
+    expect(resolveActionName('assign_team')).toEqual('Atribuir a um time');
+    MACRO_ACTION_TYPES.forEach(({ key, label }) => {
+      expect(resolveActionName(key)).not.toEqual(label);
+    });
   });
 
   it('returns empty string for non-existent action key', () => {

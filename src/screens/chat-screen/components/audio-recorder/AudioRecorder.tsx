@@ -11,6 +11,7 @@ import * as Sentry from '@sentry/react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 
 import { TEXT_INPUT_CONTAINER_HEIGHT } from '@/constants';
+import i18n from '@/i18n';
 import { useChatWindowContext, useContainerWidth } from '@/context';
 import { SendIcon, Trash } from '@/svg-icons';
 import { Icon } from '@/components-next';
@@ -123,7 +124,7 @@ export const AudioRecorder = ({
         })
         .catch(error => {
           Alert.alert(
-            'Error preparing audio file',
+            i18n.t('CONVERSATION.AUDIO_RECORDER.PREPARE_ERROR'),
             error instanceof Error ? error.message : String(error),
           );
           deleteRecorder();
@@ -194,14 +195,14 @@ export const AudioRecorder = ({
         } catch (error) {
           Sentry.captureException(error);
           Alert.alert(
-            'Error preparing audio file',
+            i18n.t('CONVERSATION.AUDIO_RECORDER.PREPARE_ERROR'),
             error instanceof Error ? error.message : String(error),
           );
         }
       })
       .catch(e => {
         console.error('Recording error:', e);
-        Alert.alert('Recording Error', e.toString());
+        Alert.alert(i18n.t('CONVERSATION.AUDIO_RECORDER.RECORDING_ERROR'), e.toString());
       })
       .finally(() => {
         setIsSending(false);

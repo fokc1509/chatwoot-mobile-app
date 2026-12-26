@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { Icon } from '@/components-next/common';
 
 import { MESSAGE_VARIANTS } from '@/constants';
+import i18n from '@/i18n';
 import { MapIcon } from '@/svg-icons';
 import { openURL } from '@/utils/urlUtils';
 
@@ -33,7 +34,7 @@ export const LocationBubble: React.FC<LocationBubbleProps> = props => {
           variant === MESSAGE_VARIANTS.USER ? 'text-white' : '',
           variant === MESSAGE_VARIANTS.AGENT ? 'text-gray-950' : '',
         )}>
-        See on map
+        {i18n.t('CONVERSATION.SEE_ON_MAP')}
       </Text>
     </Animated.View>
   );

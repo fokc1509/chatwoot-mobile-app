@@ -61,7 +61,7 @@ const TeamCell = (props: TeamCellProps) => {
               'text-base text-gray-950 font-inter-420-20 leading-[21px] tracking-[0.16px]',
             ),
           ]}>
-          {value.name}
+          {value.id === 0 ? i18n.t('COMMON.NONE') : value.name}
         </Animated.Text>
         {teamId === value.id ? <Icon icon={<TickIcon />} size={20} /> : null}
       </Animated.View>

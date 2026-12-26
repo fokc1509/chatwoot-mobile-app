@@ -4,6 +4,7 @@ import { Pressable } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { useChatWindowContext } from '@/context';
+import i18n from '@/i18n';
 import { AttachFileIcon, CameraIcon, VideoCall, VoiceNote } from '@/svg-icons';
 import { Message } from '@/types';
 import { isMarkdown } from '@/utils';
@@ -72,7 +73,7 @@ export const ReplyMessageBubble = (props: ReplyMessageBubbleProps) => {
             style={tailwind.style(
               'text-cxs font-inter-420-20 leading-[14.95px] tracking-[0.32px] text-blackA-A11',
             )}>
-            Replying to {replyMessageItem?.sender?.name}
+            {i18n.t('CONVERSATION.REPLYING_TO', { name: replyMessageItem?.sender?.name ?? '' })}
           </Animated.Text>
           {hasAttachments ? (
             <Animated.View style={tailwind.style('py-[3px] flex flex-row items-center')}>

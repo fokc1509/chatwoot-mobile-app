@@ -4,7 +4,11 @@
     "ERROR": "Erro",
     "ERROR_TITLE": "Ocorreu um erro inesperado",
     "REPORT_MESSAGE": "Já relatamos isso para nossa equipe! Por favor, feche o aplicativo e comece novamente!",
-    "CLOSE": "Fechar"
+    "CLOSE": "Fechar",
+    "COPIED": "Copiado: %{label}",
+    "YES": "Sim",
+    "NO": "Não",
+    "NONE": "Nenhum"
   },
   "FOOTER": {
     "HOME": "Principal",
@@ -49,7 +53,8 @@
       "MESSAGE": "Sua conta exige autenticação de dois fatores. Entre no Chatwoot pela web para configurá-la e depois volte aqui.",
       "OPEN_WEB": "Abrir versão web",
       "DISMISS": "OK"
-    }
+    },
+    "OR": "OU"
   },
   "FORGOT_PASSWORD": {
     "EMAIL": "Por favor, digite seu e-mail",
@@ -93,10 +98,10 @@
       "FILTER": "Filtrar",
       "CLOSE": "Fechar",
       "SELECT_ALL": "Selecionar todas",
-      "SELECT_ALL_TITLE": "Marcar todas",
+      "SELECT_ALL_TITLE": "Todas",
       "DESELECT_ALL": "Desmarcar",
       "SELECT_ITEMS": "Selecionar",
-      "SELECTED_COUNT": "Marcadas: %{count}",
+      "SELECTED_COUNT": "Seleção: %{count}",
       "DONE": "Pronto",
       "MORE": "Mais",
       "BACK_TO_MESSAGES": "Voltar às mensagens",
@@ -219,7 +224,8 @@
       "BCC": "CCO",
       "CC_BCC": "Cc/CCO",
       "REMOVE_CC": "Remover Cc e CCO",
-      "REMOVE_BCC": "Remover CCO"
+      "REMOVE_BCC": "Remover CCO",
+      "PLACEHOLDER": "E-mails separados por vírgula"
     },
     "SELF_ASSIGN": "Atribuir a mim",
     "UN_ASSIGN": "Desassociar conversa",
@@ -439,6 +445,13 @@
       "JOIN_FAILED": "Não foi possível conectar a ligação.",
       "MINIMISE": "Minimizar ligação",
       "RETURN_TO_CALL": "Voltar à ligação"
+    },
+    "REPLYING_TO": "Respondendo a %{name}",
+    "SEE_ON_MAP": "Ver no mapa",
+    "UNDEFINED_VARIABLES": "Sua mensagem tem variáveis sem valor (%{count}): %{variables}. Corrija e tente novamente.",
+    "AUDIO_RECORDER": {
+      "PREPARE_ERROR": "Não foi possível preparar o áudio",
+      "RECORDING_ERROR": "Erro na gravação"
     }
   },
   "FILTER": {
@@ -557,7 +570,7 @@
   },
   "CONTACT_DETAILS": {
     "TITLE": "Detalhes do contato",
-    "EMAIL": "e-mail",
+    "EMAIL": "E-mail",
     "PHONE_NUMBER": "Número de Telefone",
     "PHONE": "Telefone",
     "CALL": "Chamada",
@@ -605,6 +618,13 @@
       "ATTACH_FILE": "Documento",
       "MACROS": "Macros",
       "WHATSAPP_TEMPLATES": "Templates do WhatsApp"
+    },
+    "PERMISSION": {
+      "TITLE": "Permissão negada",
+      "PHOTOS": "O acesso às fotos foi negado. Para enviar fotos, libere o acesso nos ajustes do aparelho.",
+      "CAMERA": "O acesso à câmera foi negado. Para usar a câmera, libere o acesso nos ajustes do aparelho.",
+      "CANCEL": "Cancelar",
+      "OPEN_SETTINGS": "Abrir ajustes"
     }
   },
   "CONVERSATION_TEAMS": {
@@ -706,7 +726,22 @@
     "EXECUTION_SUCCESS": "Macro executada com sucesso",
     "EXECUTION_ERROR": "Falha ao executar macro",
     "EXECUTED_WITHOUT_RESOLVING": "Macro executada. A conversa não foi resolvida porque faltam atributos obrigatórios.",
-    "NO_MACROS": "Nenhuma macro encontrada"
+    "NO_MACROS": "Nenhuma macro encontrada",
+    "ACTION_NAMES": {
+      "ASSIGN_TEAM": "Atribuir a um time",
+      "ASSIGN_AGENT": "Atribuir a um agente",
+      "ADD_LABEL": "Adicionar etiqueta",
+      "REMOVE_LABEL": "Remover etiqueta",
+      "REMOVE_ASSIGNED_TEAM": "Remover o time atribuído",
+      "SEND_EMAIL_TRANSCRIPT": "Enviar a transcrição por e-mail",
+      "MUTE_CONVERSATION": "Silenciar conversa",
+      "SNOOZE_CONVERSATION": "Adiar conversa",
+      "RESOLVE_CONVERSATION": "Resolver conversa",
+      "SEND_ATTACHMENT": "Enviar anexo",
+      "SEND_MESSAGE": "Enviar mensagem",
+      "ADD_PRIVATE_NOTE": "Adicionar nota privada",
+      "CHANGE_PRIORITY": "Alterar prioridade"
+    }
   },
   "CONTENT_TEMPLATE": {
     "TITLE": "Templates",

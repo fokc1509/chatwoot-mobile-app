@@ -106,7 +106,7 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
       kind === 'assign'
         ? agents.map(agent => ({
             key: `agent-${agent.id}`,
-            title: agent.name ?? '',
+            title: agent.id === 0 ? i18n.t('COMMON.NONE') : (agent.name ?? ''),
             thumbnail: 'thumbnail' in agent ? agent.thumbnail : null,
             color: null as string | null,
             onPress: () => {
