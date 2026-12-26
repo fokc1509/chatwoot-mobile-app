@@ -718,9 +718,10 @@ O teste usa a **produção**. Comece pelo iPhone; o Android fica para depois.
   responder, e você toca em ligar **de novo**. O app não liga sozinho.
 - **Botão verde.** Depois que o cliente autoriza, o telefone no topo da conversa fica verde. É um verde
   escuro: na dúvida, compare com uma conversa que ainda não autorizou.
-- **A tela.** Primeiro "Ligando…", depois "Chamando…" e, quando o som conecta, o tempo da ligação.
-- **O tempo pode começar a contar antes de o cliente atender.** O servidor ainda não consegue avisar o momento exato em
-  que ele atende. Não conta como falha, mas anote.
+- **A tela.** Primeiro "Ligando…", depois "Chamando…" e, por fim, o tempo da ligação.
+- **Quando o tempo começa a contar.** Com o servidor novo, que avisa quando o cliente atende, o tempo começa quando ele
+  atende, e a tela mostra "Chamando…" até lá. Com o servidor antigo, começa quando o som conecta, o que pode ser antes de
+  ele atender.
 - **Não há botão de espera.** Se a tela do iPhone oferecer espera, não use.
 - **O botão fica apagado** enquanto há outra ligação tocando ou em curso.
 
@@ -777,7 +778,7 @@ veio, o texto do pedido de permissão.
 1. Ligue e não toque em nada em nenhum dos dois aparelhos. Conte os segundos.
    **O que deve acontecer:** em cerca de 60 segundos o app encerra e mostra "O cliente não atendeu.", e o segundo celular
    para de tocar.
-2. Se o tempo já estava contando, o app não sabe que ninguém atendeu e não encerra sozinho: desligue você depois de uns
+2. Com o servidor antigo, se o tempo já estava contando, o app não sabe que ninguém atendeu e não encerra sozinho: desligue você depois de uns
    70 segundos e anote.
 3. Se a ligação cair antes, com "Não foi possível conectar a ligação.", anote em quantos segundos. É um ajuste que
    só este teste revela.
@@ -826,7 +827,7 @@ Fica por último e pede um número que ainda não autorizou: use o terceiro celu
 | Mensagem                                                  | O que quer dizer                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Pedido de permissão enviado ao cliente. (…)"             | O telefone dele não tocou. Espere ele permitir e ligue de novo                                                                                                                                                                                                                                                       |
-| "O cliente não atendeu."                                  | Passaram 60 segundos sem o som conectar; o app encerrou                                                                                                                                                                                                                                                              |
+| "O cliente não atendeu."                                  | Passaram 60 segundos sem o cliente atender (com o servidor antigo, sem o som conectar); o app encerrou                                                                                                                                                                                                               |
 | "A ligação foi encerrada."                                | O cliente recusou, ou a ligação terminou antes de conectar                                                                                                                                                                                                                                                           |
 | "Não foi possível ligar por esta inbox."                  | A inbox está sem ligação pela Meta, a Meta recusou ou a internet falhou. O app continua conferindo por 45 segundos e encerra a ligação que o servidor tenha feito com atraso. Se a inbox usar outro provedor (wzz), o telefone do cliente pode tocar por um instante. Confira se o segundo celular não ficou tocando |
 | "Aguarde, a ligação anterior ainda está sendo encerrada." | O app ainda confirma o fim da ligação anterior para este contato. Espere até um minuto e ligue de novo                                                                                                                                                                                                               |

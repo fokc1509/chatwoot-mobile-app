@@ -70,7 +70,10 @@ O que a etapa 3 faz:
 - se o cliente ainda não autorizou, o servidor manda o pedido a ele, e o app avisa quando ele responde; o corretor toca
   em ligar de novo;
 - o telefone no topo da conversa fica verde quando o cliente autorizou;
-- encerra sozinho se o som não conectar em 60 segundos;
+- encerra sozinho se o cliente não atender em 60 segundos (com o servidor antigo, se o som não conectar nesse tempo);
+- começa a contar o tempo quando o cliente atende, se o servidor avisar. **Pronto no app, esperando o servidor**, que
+  precisa mandar `pickup_event: true` na resposta de `connect` e o evento `whatsapp_call.accepted`. Sem isso, o tempo
+  começa quando o som conecta, como no teste em aparelho. Nomes em `src/services/voice/arqos/arqosPickupContract.ts`;
 - se o servidor não confirmar o fim da ligação, confere e tenta encerrar de novo: na hora e aos 5, 15 e 45 segundos;
 - encerra na hora uma ligação que o servidor tenha feito por outro provedor (wzz) e avisa que não foi possível ligar;
 - não faz outra ligação para o mesmo contato enquanto a anterior ainda está sendo encerrada; pede para aguardar.
@@ -81,8 +84,8 @@ O que a etapa 3 faz:
   avisa. No futuro, a alternativa será ligar pela inbox wzz;
 - pode ligar quem enxerga a conversa.
 
-**O que só o teste responde:** se o tempo começa a contar antes de o cliente atender (o servidor ainda não sabe informar
-esse momento), se o corretor ouve o som de chamada, se os limites de tempo do app estão bons e se a inbox da fila tem
+**O que só o teste responde:** se o tempo começa a contar antes de o cliente atender (**começa**, visto no aparelho; por
+isso o aviso acima), se o corretor ouve o som de chamada, se os limites de tempo do app estão bons e se a inbox da fila tem
 ligação pela Meta.
 
 ### A resolver antes de liberar aos corretores
@@ -114,7 +117,7 @@ Decisão pendente do dono:
 Os itens são os da tabela em "O que falta".
 
 1. **Testar a etapa 3 no iPhone:** gerar o build novo e seguir o roteiro (itens 3 e 11).
-2. **Depois do teste, se fizer falta:** o servidor avisar o app do momento em que o cliente atende.
+2. **Servidor avisar o momento em que o cliente atende:** o app já está pronto para o aviso; falta o servidor enviá-lo.
 3. **Áudio da wzz** (item 4), que também será a alternativa para ligar quando a Meta não servir.
 4. **Validar no Android**, incluindo a tela cheia e os limites de bateria dos fabricantes (item 5).
 5. **Resolver os itens adiados** da lista acima.
