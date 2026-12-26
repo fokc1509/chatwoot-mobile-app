@@ -668,11 +668,25 @@ pnpm exec eas build --profile preview --platform android
    parada", que impede qualquer aviso até o app ser aberto de novo.
    **O que deve acontecer:** toca com a tela de ligação do app, em português, e o resto é igual ao iPhone.
 3. Observe o que é próprio do Android:
-   - com o celular bloqueado, aparece a tela cheia ou só uma notificação? No Android 14 ou mais novo, a tela cheia
-     depende de uma permissão nos ajustes do celular;
+   - com o celular bloqueado, a tela acende e mostra a ligação? No Android 14 ou mais novo, isso depende de uma
+     permissão do celular; veja "Toca, mas a tela não acende" abaixo;
    - depois de horas parado, ainda toca? Alguns fabricantes limitam apps em segundo plano para poupar bateria;
    - o texto "Ativar som", no botão de mudo, aparece inteiro?
 4. Anote o resultado em uma cópia da mesma tabela, com a marca e a versão do Android.
+
+#### Toca, mas a tela não acende
+
+**Sintoma:** com o celular bloqueado, a ligação toca, mas a tela fica apagada e não há como atender. Foi visto em um
+Galaxy A04e com Android 14.
+
+**Causa:** a permissão "Notificações em tela cheia" (`USE_FULL_SCREEN_INTENT`) está desligada para o app. Do Android 14
+em diante, o celular pode negá-la mesmo com o app instalado corretamente.
+
+**Como resolver:** o app mostra o aviso "Ative as ligações com a tela bloqueada" nas telas principais, para quem tem
+inbox com ligação pela Meta. Toque em "Abrir configurações" e ligue a permissão; ao voltar, o aviso some sozinho. "Agora
+não" esconde o aviso só até o app ser aberto de novo.
+
+Para ligar à mão em um Samsung: Configurações > Aplicativos > ⋮ > Acesso especial > Notificações em tela cheia.
 
 ## Ligar para o cliente pela Meta: teste no aparelho
 
