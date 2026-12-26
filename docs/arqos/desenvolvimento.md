@@ -294,6 +294,8 @@ padrão, conforme a inbox.
 - Se um corretor receber a ligação, não há problema: desligue no celular que ligou. Se ele atender, diga que é um
   teste e desligue.
 - **Se algo travar, desligue no celular que ligou.** Isso encerra a ligação para todos.
+- Se o seu usuário for administrador, atender depois que a vez passou ainda funciona e tira a ligação do corretor que
+  estava tocando.
 
 ### Preparação
 
@@ -301,18 +303,22 @@ padrão, conforme a inbox.
 2. No app ou no painel web, encontre essa conversa.
 3. Atribua a conversa ao **seu usuário**, o mesmo que está no app do iPhone. Deixe-a aberta (não resolvida) durante todo o teste.
 4. Feche o painel web em todos os computadores onde você entrou, para ele não tocar junto.
+   Não atenda pelo painel web uma ligação que acabou de dar erro no app; espere uns 10 segundos.
 5. No iPhone, desligue o modo Foco ou Não Perturbe e aumente o volume.
 6. Feche o app por completo e abra de novo, para carregar o código mais novo.
    **O que deve acontecer:** na primeira vez, o iPhone pede acesso ao microfone logo ao abrir, antes de qualquer ligação.
    Toque em permitir. Se você já respondeu antes, o pedido não aparece; confira em Ajustes se o microfone está ligado para o app.
 7. Abra a conversa do teste no app e confirme que você é o responsável. Depois deixe o app aberto na tela.
+   Confira de novo antes de **cada** ligação: se uma ligação chegar ao fim da fila sem ninguém atender (Recusar, deixar
+   tocar, ou erro antes de conectar), o servidor pode recusá-la, mandar a mensagem automática e deixar a conversa
+   **pendente e sem responsável**; a ligação seguinte tocaria direto para os corretores.
 
 ### O que é normal ver
 
 - No iPhone, normalmente aparece a **tela de ligação do próprio sistema**, mesmo com o app aberto. O texto do botão de
   recusar dela não pode ser trocado pelo app.
-- Quando a tela do app aparece, o botão vermelho diz **"Recusar"** se a conversa é sua e **"Passar"** se ela não tem
-  responsável. Os dois fazem a mesma coisa: entregam a ligação ao próximo.
+- Quando a tela do app aparece, o botão vermelho diz **"Recusar"** se a conversa é sua e **"Passar"** nos outros
+  casos (sem responsável, de outro corretor, ou conversa que o app não carregou). Os dois fazem a mesma coisa: entregam a ligação ao próximo.
 - O app não mostra o botão de espera. Se a tela do iPhone oferecer espera, não use.
 
 ### Testes
@@ -326,7 +332,7 @@ segundos, desligue no outro celular, antes que ela passe adiante.
 1. Do outro celular, ligue pelo WhatsApp para o número oficial.
    **O que deve acontecer:** o iPhone toca em cerca de 2 segundos e mostra o nome do contato.
 2. Atenda logo e conte os segundos entre o toque em atender e o começo do som.
-   **O que deve acontecer:** a ligação conecta antes de acabar a vez de 15 segundos, contados desde o começo do toque. Anote quantos segundos levou.
+   **O que deve acontecer:** a ligação conecta antes de acabar a vez de 15 segundos, contados desde o começo do toque. Anote quantos segundos levou. Se o som não vier em 20 segundos depois de atendida, o app encerra a ligação sozinho.
 3. Fale em um aparelho e escute no outro; depois troque. Afaste os dois para não dar eco.
    **O que deve acontecer:** o som passa nos **dois sentidos**.
 4. Toque em **Mudo**, fale no iPhone e tire do mudo.
@@ -387,29 +393,29 @@ Precisa de um terceiro celular, com outro número seu. Antes, repita para ele os
 
 **Teste 9 — Recusar a própria conversa**
 
-Aqui a ligação **vai para o próximo corretor**. Fique com o outro celular na mão.
+Aqui a ligação **vai para o próximo corretor**, se houver um disponível. Fique com o outro celular na mão.
 
 1. Ligue e toque em **Recusar** no iPhone.
-   **O que deve acontecer:** o iPhone para de tocar na hora. A ligação não cai para quem ligou, porque o servidor chama o próximo, se houver.
+   **O que deve acontecer:** o iPhone para de tocar na hora. A ligação não cai para quem ligou se houver outro corretor na fila; sem ninguém disponível e com mensagem de não atendida configurada, ela é recusada na hora e o cliente recebe a mensagem automática.
 2. Desligue logo no outro celular. Anote se a tela era a do iPhone ou a do app e o texto do botão vermelho.
 
 **Teste 10 — Deixar tocar até o fim**
 
-Aqui a ligação também **vai para o próximo corretor**.
+Aqui a ligação também **vai para o próximo corretor**, se houver um disponível. Antes de ligar, confira se a conversa ainda está atribuída a você: o teste 9 pode ter tirado.
 
 1. Ligue e não toque em nada no iPhone.
    **O que deve acontecer:** depois de uns 15 segundos, o iPhone para de tocar sozinho e a tela da ligação some.
 2. Desligue logo no outro celular.
 
-Se nenhum corretor atender, o servidor pode mandar na sua conversa de teste a mensagem automática de ligação não atendida, se ela estiver configurada.
+Se nenhum corretor atender, o servidor pode mandar na sua conversa de teste a mensagem automática de ligação não atendida, se ela estiver configurada. Nesse caso a conversa fica pendente e sem responsável: atribua de novo antes de qualquer outra ligação.
 
 ### Se aparecer uma mensagem de erro
 
-| Mensagem                                                      | O que quer dizer                                                     |
-| ------------------------------------------------------------- | -------------------------------------------------------------------- |
-| "Esta ligação já foi atendida ou passou para outro corretor." | A vez acabou, ou alguém atendeu antes                                |
-| "Não foi possível conectar a ligação."                        | O som não conectou, ou houve falha na Meta. Desligue e tente de novo |
-| "O microfone está desativado para o aplicativo"               | Ative o microfone do app nos Ajustes do iPhone                       |
+| Mensagem                                                      | O que quer dizer                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "Esta ligação já foi atendida ou passou para outro corretor." | A vez acabou, ou alguém atendeu antes                                                                                                                                                                                                                                    |
+| "Não foi possível conectar a ligação."                        | O som não conectou, ou houve falha na Meta. Se apareceu **antes** de conectar, o app passou a ligação ao próximo corretor: desligue já no outro celular. Se a ligação já estava atendida e o som não veio em 20 segundos, o app a encerra sozinho (cai para quem ligou). |
+| "O microfone está desativado para o aplicativo"               | Ative o microfone do app nos Ajustes do iPhone                                                                                                                                                                                                                           |
 
 ### Anote o resultado
 

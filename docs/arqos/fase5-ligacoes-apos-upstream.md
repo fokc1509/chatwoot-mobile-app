@@ -17,11 +17,21 @@ O que a etapa 1 faz:
 
 - toca no app na vez do corretor e para quando a vez acaba, o cliente desiste ou outra pessoa atende;
 - atende, com mudo e viva-voz, e desliga;
-- passa a ligação ao próximo: o botão diz "Recusar" se a conversa é do corretor e "Passar" se não tem responsável;
+- passa a ligação ao próximo: o botão diz "Recusar" se a conversa é do corretor e "Passar" nos outros casos;
 - para de tocar poucos segundos depois de o corretor atender no painel web, porque o app consulta o servidor enquanto toca;
 - pede o microfone ao abrir o app, e não na hora de atender.
 
-**Em aberto na etapa 1:** o que o app faz quando o corretor atende e a resposta do servidor não chega.
+**Quando algo falha ao atender:** quando o corretor atende e a resposta do servidor não chega, o app tira a ligação da
+tela, consulta a conversa (até 3 vezes, a cada 3 s) e só a encerra se o servidor mostrar que ela ficou com ele. Erro
+antes de tomar a ligação passa a vez; som que não conecta em 20 s encerra a ligação.
+
+**A resolver depois do teste no aparelho e antes de liberar aos corretores:**
+
+- se o mesmo usuário atender no painel web segundos depois de uma resposta perdida no app, o app pode encerrar essa
+  ligação da web;
+- erros 520 a 530 (do serviço que fica entre o app e o servidor) ao atender ainda não são tratados como "sem resposta";
+- medir o peso, no servidor, da consulta de ligações pendentes, feita a cada 3 s enquanto um celular toca;
+- o iPhone lista a ligação do cliente nos Recentes do aplicativo Telefone.
 
 Etapas que faltam (os itens são os da tabela em "O que falta"):
 
