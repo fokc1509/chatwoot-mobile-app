@@ -1,7 +1,6 @@
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
-import { systemCall } from '@/services/voice/systemCall';
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
@@ -14,6 +13,7 @@ import {
   isInSelectedAccount,
   selectHasArqosMetaInbox,
 } from './arqosCallSelectors';
+import { endedByServer } from './arqosSystemEnd';
 import { selectCalls } from './callSelectors';
 import { removeCall } from './callSlice';
 
@@ -95,7 +95,7 @@ export const arqosCallSync = {
       // Not dismissed: only the server's own events say that a call is over for this user.
       remove.forEach(callSid => {
         callLogger.debug('arqos pending: no longer listed', callSid);
-        systemCall.endedBySid(store, callSid, 'unanswered');
+        endedByServer(store, callSid, 'unanswered');
         store.dispatch(removeCall(callSid));
       });
     } catch (error) {

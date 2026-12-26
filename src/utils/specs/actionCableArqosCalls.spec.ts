@@ -168,11 +168,16 @@ test('invalid events never ring', () => {
   expect(calls().calls).toEqual([]);
 });
 
-test('a withdrawn ring leaves the store and the system screen, and does not ring again', () => {
+test('a withdrawn ring leaves the store, then the system screen, and does not ring again', () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   incoming();
   store.dispatch(setSystemUuid({ callSid: SID, systemUuid: 'uuid' }));
   send('whatsapp_call.withdrawn');
   expect(calls().calls).toEqual([]);
+  // The cancel push has 1.5 s to end it there.
+  expect(native!.callKitEndCall).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1_500);
+  jest.useRealTimers();
   expect(native!.callKitEndCall).toHaveBeenCalledWith('uuid', 'unanswered');
   incoming();
   expect(calls().calls).toEqual([]);

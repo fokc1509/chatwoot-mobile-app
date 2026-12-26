@@ -4,12 +4,13 @@ import type {
   ArqosWithdrawnEvent,
 } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
-import { systemCall, systemEndReason } from '@/services/voice/systemCall';
+import { systemEndReason } from '@/services/voice/systemCall';
 import type { AppDispatch, RootState } from '@/store';
 
 import { stopConnecting } from './arqosCallActions';
 import { arqosCallEvents } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
+import { endedByServer } from './arqosSystemEnd';
 import { addCall, dismissCall, markCallDismissed, removeCall } from './callSlice';
 
 type Store = {
@@ -42,7 +43,7 @@ export const arqosCallHandlers = {
     const decision = arqosCallEvents.onWithdrawn(store.getState(), event);
     callLogger.debug(`arqos withdrawn: ${decision.action}`, event.call_id);
     if (decision.action !== 'remove') return;
-    systemCall.endedBySid(store, decision.callSid, 'unanswered');
+    endedByServer(store, decision.callSid, 'unanswered');
     store.dispatch(dismissCall(decision.callSid));
   },
 
@@ -54,7 +55,7 @@ export const arqosCallHandlers = {
     store.dispatch(markCallDismissed(event.call_id));
     if (decision.action === 'ignore') return;
     const { callSid } = decision;
-    systemCall.endedBySid(store, callSid, systemEndReason(store, callSid, event.status));
+    endedByServer(store, callSid, systemEndReason(store, callSid, event.status));
     stopConnecting(callSid);
     if (decision.action === 'end-local') hangupIfLocal(callSid);
     store.dispatch(removeCall(callSid));

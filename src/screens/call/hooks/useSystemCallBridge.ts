@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { useAppSelector } from '@/hooks';
 import { store } from '@/store';
+import { isWaitingForCancelPush } from '@/store/call/arqosSystemEnd';
 import { selectCalls, selectLocalCallSid } from '@/store/call/callSelectors';
 import type { LiveCall } from '@/store/call/callTypes';
 import { systemCall } from '@/services/voice/systemCall';
@@ -52,7 +53,7 @@ export const useSystemCallBridge = (syncRinging: () => void) => {
       if (present.has(callSid)) return;
       known.delete(callSid);
       reported.delete(callSid);
-      systemCall.ended(call, 'remote');
+      if (!isWaitingForCancelPush(call)) systemCall.ended(call, 'remote');
     });
   }, [calls]);
 };
