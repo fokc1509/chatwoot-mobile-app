@@ -48,6 +48,7 @@ import {
   selectHasActiveCall,
   selectHasIncomingCall,
   selectIsJoining,
+  selectIsMuted,
   selectLocalCallSid,
   selectPlacingCall,
 } from './callSelectors';
@@ -328,8 +329,6 @@ const place = async (
   // Ended by the user, by an answered call or by a logout; all of them clear it.
   const isCancelled = () => selectPlacingCall(getState()) !== placing;
 
-  // Not awaited for Meta, whose offer is created at once.
-  const finding = outboundMedia(params, { dispatch, getState });
   // The engine session with the audio, once there is one.
   let media: number | undefined;
   const releaseMedia = async () => {
@@ -466,6 +465,8 @@ const place = async (
   };
 
   try {
+    // Not awaited for Meta, whose offer is created at once.
+    const finding = outboundMedia(params, { dispatch, getState });
     const found = finding instanceof Promise ? await finding : finding;
     if (isCancelled()) return 'cancelled';
     if (found.kind === 'unavailable') {
@@ -481,6 +482,9 @@ const place = async (
       };
       if (found.kind === 'wzz') {
         sdpOffer = await createWzzOffer(found.inboxId, accountId, { isCancelled, ownMedia });
+        // The session forgets a mute tapped before it opened, and the contact may hear it before
+        // the pickup is known here.
+        if (!isCancelled()) await callEngine.setMuted(selectIsMuted(getState()));
       } else {
         const offering = callEngine.whatsapp.createOffer();
         ownMedia(callEngine.session());

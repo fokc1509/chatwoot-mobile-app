@@ -28,6 +28,7 @@ import {
   type StartArqosCallParams,
 } from '../arqosOutboundActions';
 import { selectArqosCallPermission } from '../arqosPermissionSlice';
+import * as wzzOutbound from '../arqosWzzOutbound';
 import { createWzzOffer, outboundMedia } from '../arqosWzzOutbound';
 import { callActions } from '../callActions';
 import { clearActiveCall, clearLocalCall } from '../callSlice';
@@ -370,6 +371,43 @@ describe('placing a call through ZuckZap', () => {
   });
 });
 
+describe('a mute tapped before the microphone opens', () => {
+  it.each([
+    [
+      'the inbox lookup',
+      () => {
+        const held = deferred<{ inbox_id: number }>();
+        service.callState.mockReturnValueOnce(held.promise);
+        return () => held.resolve({ inbox_id: 8 });
+      },
+    ],
+    [
+      'rtcConfig',
+      () => {
+        const held = deferred<ArqosRtcConfig>();
+        service.rtcConfig.mockReturnValueOnce(held.promise);
+        return () => held.resolve(ENABLED);
+      },
+    ],
+  ])('reaches the new session before the contact is called: during %s', async (_, hold) => {
+    service.callState.mockResolvedValue({ inbox_id: 8 });
+    const release = hold();
+    engine.setMuted.mockImplementation(async muted => void steps.push(`muted ${muted}`));
+    const starting = start({ inboxId: undefined, conversationDisplayId: 44 });
+    await flush();
+    await run(callActions.toggleMute());
+    steps = [];
+    release();
+    await starting;
+    engine.setMuted.mockImplementation(async () => {});
+    expect(steps.filter(name => name !== 'rtcConfig').slice(0, 3)).toEqual([
+      'createOffer',
+      'muted true',
+      'connectRtc',
+    ]);
+  });
+});
+
 describe('a call that cannot be placed', () => {
   const expectNotCalled = () => {
     expect(service.connectRtc).not.toHaveBeenCalled();
@@ -445,6 +483,30 @@ describe('a call that cannot be placed', () => {
     await wait(60_000);
     expectTerminated();
     expectIdle();
+  });
+
+  it.each([
+    [
+      'a missing permission (401)',
+      httpError(401, { error: 'You are not authorized to do this action' }),
+      'forbidden',
+      [{ message: 'ERRORS.NOT_ALLOWED' }],
+    ],
+    [
+      'a missing permission (403)',
+      httpError(403),
+      'forbidden',
+      [{ message: 'ERRORS.NOT_ALLOWED' }],
+    ],
+    ['an expired session (401)', httpError(401, { errors: ['Sign in first'] }), 'failed', []],
+  ])('tells %s apart', async (_, error, result, expected) => {
+    service.connectRtc.mockRejectedValue(error);
+    await expect(start()).resolves.toBe(result);
+    expectIdle();
+    await wait(60_000);
+    expect(notices()).toEqual(expected);
+    expect(service.callState).not.toHaveBeenCalled();
+    expect(service.terminate).not.toHaveBeenCalled();
   });
 
   it('takes a permission request as a plain failure', async () => {
@@ -557,6 +619,45 @@ describe('an end during each request', () => {
       expect(service.terminate).not.toHaveBeenCalled();
     }
     expect(engine.applyAnswer).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
+
+  it('looks the call up when connect fails unsettled after the user ended it', async () => {
+    const held = deferred<ArqosConnectResult>();
+    service.connectRtc.mockReturnValueOnce(held.promise);
+    service.callState.mockResolvedValueOnce({}).mockResolvedValue(PLACED);
+    const starting = start();
+    await flush();
+    await tapEnd();
+    held.reject(noResponse);
+    await expect(starting).resolves.toBe('cancelled');
+    await wait(5_000);
+    expectTerminated();
+    await wait(10_000);
+    await wait(60_000);
+    expectTerminated();
+    expectIdle();
+    expect(notices()).toEqual([]);
+  });
+
+  it('places nothing when the user ends it while an earlier call is still being ended', async () => {
+    await ring();
+    const held = deferred();
+    service.terminate.mockReturnValueOnce(held.promise);
+    const ending = tapEnd();
+    await flush();
+    const starting = start();
+    await flush();
+    expect(engine.createOffer).toHaveBeenCalledTimes(2);
+    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    await tapEnd();
+    held.resolve();
+    await expect(starting).resolves.toBe('cancelled');
+    await ending;
+    await wait(60_000);
+    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expectTerminated();
+    expectIdle();
     expect(notices()).toEqual([]);
   });
 
@@ -765,6 +866,15 @@ describe('a pickup whose event is lost', () => {
 });
 
 describe('outboundMedia', () => {
+  it('leaves nothing behind when it throws', async () => {
+    const find = jest.spyOn(wzzOutbound, 'outboundMedia').mockImplementation(() => {
+      throw new Error('broken');
+    });
+    await expect(start()).rejects.toMatchObject({ message: 'broken' });
+    find.mockRestore();
+    expect(calls().placingCall).toBeNull();
+  });
+
   const find = (params: Partial<StartArqosCallParams>) =>
     outboundMedia(
       { ...PARAMS, inboxId: undefined, ...params },
