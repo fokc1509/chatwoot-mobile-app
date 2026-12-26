@@ -14,6 +14,7 @@ import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
 import { isBeingAnswered } from './arqosCallEvents';
+import { arqosCallLookup } from './arqosCallLookup';
 import { callActions, keepAudioChoices, type JoinCallResult } from './callActions';
 import {
   selectActiveCall,
@@ -48,10 +49,12 @@ const findArqosCall = (state: RootState, callSid: string) =>
 
 const notify = (key: string) => showToast({ message: i18n.t(key) });
 
+type CallTarget = Pick<LiveCall, 'callSid' | 'inboxId' | 'accountId' | 'conversationDisplayId'>;
+
 type CallRequest = 'accept' | 'pass' | 'terminate';
 
 // The call is over, or goes on, whatever the server answers: nothing to tell the user.
-const requestQuietly = async (request: CallRequest, call: LiveCall) => {
+const requestQuietly = async (request: CallRequest, call: CallTarget) => {
   if (!call.inboxId) return;
   try {
     await ArqosCallService[request](call.inboxId, call.callSid, call.accountId);
@@ -59,6 +62,12 @@ const requestQuietly = async (request: CallRequest, call: LiveCall) => {
   } catch (error) {
     callLogger.debug(`arqos ${request}: failed (${getHttpStatus(error)})`, call.callSid);
   }
+};
+
+/** Sends `pass`. A push may not name the inbox; the pending list does while the call rings. */
+export const passQuietly = async (call: CallTarget) => {
+  const inboxId = call.inboxId ?? (await arqosCallLookup.findInboxId(call.callSid, call.accountId));
+  await requestQuietly('pass', { ...call, inboxId });
 };
 
 // Answers of the gateway, not of the server.
@@ -74,7 +83,7 @@ const isClaimUnsettled = (error: unknown) => {
  * For a claim whose outcome is unknown: the server may have given the call to this user, and then
  * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
  */
-const endIfClaimed = async (call: LiveCall, getState: () => RootState) => {
+export const endIfClaimed = async (call: CallTarget, getState: () => RootState) => {
   const { conversationDisplayId, callSid, accountId } = call;
   const userId = selectUserId(getState());
   if (!conversationDisplayId || !userId) return;
@@ -133,10 +142,11 @@ export const arqosCallActions = {
       if (isSessionClosing()) return { status: 'already_ended' };
       const found = findArqosCall(getState(), callSid);
       if (!found) return { status: 'already_ended' };
-      const call = {
-        ...found,
-        accountId: found.accountId ?? selectCurrentUserAccountId(getState()) ?? undefined,
-      };
+      const withAccount = (entry: LiveCall) => ({
+        ...entry,
+        accountId: entry.accountId ?? selectCurrentUserAccountId(getState()) ?? undefined,
+      });
+      let call = withAccount(found);
       const log = (step: string) => callLogger.debug(`arqos join: ${step}`, callSid);
 
       let media: number | undefined;
@@ -156,6 +166,29 @@ export const arqosCallActions = {
       // From here the ring deadline no longer removes the call.
       dispatch(setIsJoining(callSid));
       try {
+        if (!found.sdpOffer) {
+          log('waiting for the offer');
+          let notice: string | undefined;
+          try {
+            const result = await arqosCallLookup.complete({ dispatch, getState }, callSid);
+            if (result === 'gone') notice = 'CONVERSATION.CALLS.ARQOS.GONE';
+          } catch (error) {
+            const kind = classifyArqosCallError(error);
+            if (kind === 'forbidden') notice = 'ERRORS.NOT_ALLOWED';
+            else if (kind !== 'session') notice = CONNECT_FAILED;
+            if (!isJoinCancelled(callSid)) dispatch(dismissCall(callSid));
+          }
+          const completed = findArqosCall(getState(), callSid);
+          // Given up here, or the session ended: the user needs no notice.
+          if (isJoinCancelled(callSid)) notice = undefined;
+          if (isJoinCancelled(callSid) || !completed?.sdpOffer) {
+            log('no offer to answer');
+            dispatch(clearLocalCall(callSid));
+            if (notice) notify(notice);
+            return { status: 'already_ended' };
+          }
+          call = withAccount(completed);
+        }
         if (selectPlacingCall(getState())) await dispatch(callActions.cancelPlacingCall());
         await dispatch(callActions.releaseLocalCall(callSid));
         if (isAbandoned()) return { status: 'already_ended' };
@@ -280,7 +313,8 @@ export const arqosCallActions = {
         dispatch(clearLocalCall(callSid));
       }
       dispatch(dismissCall(callSid));
-      await requestQuietly('pass', call);
+      arqosCallLookup.settle(callSid);
+      await passQuietly(call);
     },
   ),
 

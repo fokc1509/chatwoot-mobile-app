@@ -8,6 +8,7 @@ import { getHttpStatus } from '@/utils/httpUtils';
 
 import { arqosCallEvents } from './arqosCallEvents';
 import { arqosCallHandlers } from './arqosCallHandlers';
+import { arqosCallLookup } from './arqosCallLookup';
 import {
   isArqosCallRinging,
   isInSelectedAccount,
@@ -43,6 +44,8 @@ export const reconcileArqosPending = (
           isArqosCallRinging(state, call) &&
           isInSelectedAccount(state, call) &&
           !listed.has(call.callSid) &&
+          // Its own lookup decides.
+          !arqosCallLookup.isRunning(call.callSid) &&
           now - call.addedAt >= MIN_AGE_TO_REMOVE_MS,
       )
       .map(call => call.callSid),

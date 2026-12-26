@@ -9,6 +9,7 @@ import type { AppDispatch, RootState } from '@/store';
 
 import { stopConnecting } from './arqosCallActions';
 import { arqosCallEvents } from './arqosCallEvents';
+import { arqosCallLookup } from './arqosCallLookup';
 import { addCall, dismissCall, markCallDismissed, removeCall } from './callSlice';
 
 type Store = {
@@ -24,7 +25,10 @@ export const arqosCallHandlers = {
   incoming(store: Store, event: ArqosIncomingEvent, now = Date.now()) {
     const decision = arqosCallEvents.onIncoming(store.getState(), event, now);
     callLogger.debug(`arqos incoming: ${decision.action}`, event.call_id);
-    if (decision.action === 'add') store.dispatch(addCall(decision.call));
+    if (decision.action === 'add') {
+      store.dispatch(addCall(decision.call));
+      arqosCallLookup.settle(event.call_id);
+    }
     if (decision.action === 'refresh') {
       const { callSid, ringExpiresAt } = decision;
       // addCall merges into the existing call, so only the deadline changes.
@@ -54,5 +58,6 @@ export const arqosCallHandlers = {
     stopConnecting(callSid);
     if (decision.action === 'end-local') hangupIfLocal(callSid);
     store.dispatch(removeCall(callSid));
+    arqosCallLookup.settle(callSid);
   },
 };

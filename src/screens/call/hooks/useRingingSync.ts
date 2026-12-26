@@ -4,6 +4,7 @@ import { getMessaging, onMessage } from '@react-native-firebase/messaging';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { store } from '@/store';
+import { arqosSystemCall, isArqosSystemCall } from '@/store/call/arqosSystemCall';
 import { callActions } from '@/store/call/callActions';
 import { addCall, dismissCall, markCallDismissed } from '@/store/call/callSlice';
 import { selectCalls, selectLocalCallSid } from '@/store/call/callSelectors';
@@ -94,6 +95,10 @@ export const useRingingSync = () => {
         if (!isCallPush(data) || !data) return;
         actionCableConnector.ensureConnected();
         const pushed = callFromPush(data);
+        if (pushed && isArqosSystemCall(store.getState(), pushed)) {
+          arqosSystemCall.adopt(store, pushed).catch(() => {});
+          return;
+        }
         const currentAccountId = selectCurrentUserAccountId(store.getState());
         if (pushed?.accountId && pushed.accountId !== currentAccountId) {
           dispatch(addCall(pushed));

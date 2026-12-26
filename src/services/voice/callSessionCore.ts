@@ -1,5 +1,6 @@
 import { store } from '@/store';
 import { VOICE_CALL_FAILURES, VOICE_CALL_PROVIDERS } from '@/constants';
+import { arqosSystemCall, isArqosSystemCall } from '@/store/call/arqosSystemCall';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -121,6 +122,8 @@ const applyEnd = async (pending: PendingCallAction) => {
       .dispatch(callActions.endCall())
       .unwrap()
       .catch(() => {});
+  } else if (isArqosSystemCall(state, pending)) {
+    await arqosSystemCall.closeUnadopted(store, { ...pending, answered: true });
   } else if (pending.provider === VOICE_CALL_PROVIDERS.TWILIO) {
     if (pending.inboxId && pending.conversationId) {
       await CallService.leaveConference({
@@ -143,7 +146,14 @@ const applyCallAction = async (pending: PendingCallAction) => {
     return;
   }
   const known = selectCalls(store.getState()).some(call => call.callSid === pending.callSid);
-  if (!known && pending.callId) {
+  if (isArqosSystemCall(store.getState(), pending)) {
+    if (pending.action === 'answer') {
+      arqosSystemCall.adopt(store, { ...pending, answered: true }).catch(() => {});
+    } else if (!known) {
+      await arqosSystemCall.closeUnadopted(store, pending);
+      return;
+    }
+  } else if (!known && pending.callId) {
     store.dispatch(
       addCall({
         callSid: pending.callSid,

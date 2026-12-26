@@ -1,0 +1,126 @@
+import { VOICE_CALL_PROVIDERS } from '@/constants';
+import i18n from '@/i18n';
+import { hasArqosMetaCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { callLogger } from '@/services/voice/callLogger';
+import { endRingingNativeCall, endSystemCall } from '@/services/voice/chatwootCalls';
+import { cancelJoin } from '@/services/voice/pendingJoins';
+import type { AppDispatch, RootState } from '@/store';
+import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+import { showToast } from '@/utils/toastUtils';
+
+import { arqosCallActions, endIfClaimed, passQuietly } from './arqosCallActions';
+import { isArqosPlaceholder } from './arqosCallEvents';
+import { arqosCallLookup, type ArqosLookupResult } from './arqosCallLookup';
+import { isInSelectedAccount } from './arqosCallSelectors';
+import { selectCalls, selectDismissedCallSids } from './callSelectors';
+import { addCall, markCallDismissed, setSystemUuid } from './callSlice';
+import type { CallerSnapshot, LiveCall } from './callTypes';
+
+type Store = { dispatch: AppDispatch; getState: () => RootState };
+
+/** What the native side knows of a call: a CallKit call or event, or an Android push or action. */
+export type SystemReportedCall = {
+  callSid: string;
+  uuid?: string;
+  callId?: number;
+  provider?: string;
+  inboxId?: number;
+  accountId?: number;
+  backend?: string;
+  ringSeconds?: number;
+  conversationDisplayId?: number;
+  outgoing?: boolean;
+  answered?: boolean;
+  caller?: CallerSnapshot | null;
+  callerName?: string;
+  displayName?: string;
+  handle?: string;
+};
+
+// The server's usual turn, for a push that does not say.
+const DEFAULT_RING_SECONDS = 15;
+
+const callerOf = ({ caller, callerName, displayName, handle }: SystemReportedCall) =>
+  caller ?? (displayName ? { name: callerName ?? displayName, phone: handle } : undefined);
+
+/**
+ * The Arqos server controls the call. Without the push's mark (an older build, or a call that
+ * JavaScript itself reported), it is a WhatsApp call without upstream's numeric id, in an account
+ * that calls through Meta.
+ */
+export const isArqosSystemCall = (state: RootState, system: SystemReportedCall): boolean => {
+  if (system.backend === 'arqos') return true;
+  if (system.callId || system.outgoing) return false;
+  if (system.provider !== VOICE_CALL_PROVIDERS.WHATSAPP) return false;
+  // Upstream's own events may have given the call its id.
+  if (selectCalls(state).some(call => call.callSid === system.callSid && call.callId)) return false;
+  // The store only has the inboxes of the selected account.
+  const selected = Number(selectCurrentUserAccountId(state));
+  if (system.accountId != null && Number(system.accountId) !== selected) return false;
+  const inboxes = selectAllInboxes(state);
+  const inbox = inboxes.find(entry => entry.id === system.inboxId);
+  return inbox ? hasArqosMetaCalling(inbox) : inboxes.some(hasArqosMetaCalling);
+};
+
+/** Arqos calls that the phone reported before the app knew them. */
+export const arqosSystemCall = {
+  /**
+   * Puts the call in the store, still without its offer, and completes it from the pending list.
+   * Joining it waits for that. Rejects when the server could not be asked; the call then rings
+   * on and the regular sync or the tap on Answer asks again.
+   */
+  async adopt(store: Store, system: SystemReportedCall): Promise<ArqosLookupResult> {
+    const { callSid, uuid } = system;
+    if (selectDismissedCallSids(store.getState()).includes(callSid)) {
+      callLogger.debug('arqos adopt: already over', callSid);
+      if (uuid) endSystemCall(uuid, 'answered_elsewhere');
+      else endRingingNativeCall(callSid);
+      if (system.answered) showToast({ message: i18n.t('CONVERSATION.CALLS.ARQOS.GONE') });
+      return 'gone';
+    }
+    const find = () => selectCalls(store.getState()).find(call => call.callSid === callSid);
+    const known = find();
+    if (known?.backend !== 'arqos') {
+      const { ringSeconds } = system;
+      const seconds = ringSeconds && ringSeconds > 0 ? ringSeconds : DEFAULT_RING_SECONDS;
+      callLogger.debug('arqos adopt: added', callSid);
+      store.dispatch(
+        addCall({
+          callSid,
+          backend: 'arqos',
+          provider: VOICE_CALL_PROVIDERS.WHATSAPP,
+          callDirection: 'inbound',
+          inboxId: system.inboxId,
+          accountId: system.accountId,
+          conversationDisplayId: system.conversationDisplayId,
+          caller: callerOf(system),
+          systemUuid: uuid,
+          ringExpiresAt: Date.now() + seconds * 1000,
+        }),
+      );
+    } else if (uuid && !known.systemUuid) {
+      store.dispatch(setSystemUuid({ callSid, systemUuid: uuid }));
+    }
+    const call = find();
+    // It rings, and can be passed on, but this account cannot answer it.
+    if (!call || !isInSelectedAccount(store.getState(), call)) return 'gone';
+    return arqosCallLookup.complete(store, callSid);
+  },
+
+  /** Declines a call that still has no offer, without waiting for it. False for any other call. */
+  declineWaiting(store: Store, call: LiveCall): boolean {
+    if (!isArqosPlaceholder(call)) return false;
+    cancelJoin(call.callSid);
+    store.dispatch(arqosCallActions.pass(call.callSid));
+    return true;
+  },
+
+  /** The user declined, or hung up, a call that is not in the store. */
+  async closeUnadopted(store: Store, system: SystemReportedCall): Promise<void> {
+    store.dispatch(markCallDismissed(system.callSid));
+    callLogger.debug(`arqos unadopted: ${system.answered ? 'ended' : 'declined'}`, system.callSid);
+    if (system.answered) await endIfClaimed(system, store.getState);
+    else await passQuietly(system);
+  },
+};

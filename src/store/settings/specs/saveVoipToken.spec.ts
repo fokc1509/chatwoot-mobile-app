@@ -27,7 +27,8 @@ it('tells the server which app the VoIP token belongs to', async () => {
     subscription_attributes: {
       devicePlatform: 'iOS',
       push_token: 'voip-token',
-      device_id: 'device-1',
+      // The development and production apps share the phone's id.
+      device_id: 'br.com.arqos.atendimento.dev:device-1',
       app_id: 'br.com.arqos.atendimento.dev',
     },
   });

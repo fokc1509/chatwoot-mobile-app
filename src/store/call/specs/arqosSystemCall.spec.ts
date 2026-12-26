@@ -1,0 +1,727 @@
+import { Platform } from 'react-native';
+
+import type { AppDispatch } from '@/store';
+import { store } from '@/store';
+import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
+import type { CallKitActionEvent, SystemCall } from '@/services/voice/chatwootCalls';
+import { applyPendingCallAction, attachCallSessionCore } from '@/services/voice/callSessionCore';
+import { pendingJoin } from '@/services/voice/pendingJoins';
+import { systemCall } from '@/services/voice/systemCall';
+import { webrtcEngine } from '@/services/voice/webrtcEngine';
+import type { PendingCallAction } from '@/utils/callNotifications';
+import { showToast as toast } from '@/utils/toastUtils';
+
+import nativeModule from '../../../../modules/chatwoot-calls/src/ChatwootCallsModule';
+import { arqosCallHandlers } from '../arqosCallHandlers';
+import { arqosCallSync } from '../arqosCallSync';
+import { arqosSystemCall, isArqosSystemCall } from '../arqosSystemCall';
+import { addCall, dismissCall, markCallDismissed, removeCall } from '../callSlice';
+import { CallService } from '../callService';
+
+jest.mock('@/store', () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { configureStore, combineReducers } = require('@reduxjs/toolkit');
+  const calls = require('@/store/call/callSlice').default;
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  const inbox = { id: 7, callingEnabled: true, whatsappCallingConfig: { provider: 'meta' } };
+  const reducer = combineReducers({
+    calls,
+    auth: (state = { user: { id: 1, account_id: 1, accounts: [] } }) => state,
+    inboxes: (
+      state = { ids: [7], entities: { 7: inbox } },
+      action: { type: string; state?: unknown },
+    ) => (action.type === 'test/inboxes' ? action.state : state),
+  });
+  return {
+    store: configureStore({
+      reducer: (state: unknown, action: { type: string }) =>
+        reducer(action.type === 'test/reset' ? undefined : state, action),
+    }),
+  };
+});
+jest.mock('@/utils/toastUtils', () => ({ showToast: jest.fn() }));
+jest.mock('@/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
+jest.mock('react-native-permissions', () => ({ openSettings: jest.fn() }));
+jest.mock('react-native-device-info', () => ({ isEmulatorSync: () => false }));
+jest.mock('@/services/voice/callerInfo', () => ({
+  selectCallerInfo: () => ({ name: 'Ana', phone: '', inboxName: '', avatar: '' }),
+}));
+jest.mock('@/services/voice/callLogger', () => ({
+  callLogger: { debug: jest.fn(), reportFailure: jest.fn() },
+}));
+jest.mock('@/services/voice/arqos/arqosCallService', () => ({
+  ArqosCallService: {
+    pending: jest.fn(),
+    preAccept: jest.fn(),
+    accept: jest.fn(),
+    pass: jest.fn(),
+    terminate: jest.fn(),
+    callState: jest.fn(),
+  },
+}));
+jest.mock('@/services/voice/webrtcEngine', () => ({
+  setWebrtcConnectedHandler: jest.fn(),
+  setWebrtcConnectionLostHandler: jest.fn(),
+  setMicrophoneGrantedHandler: jest.fn(),
+  webrtcEngine: {
+    createAnswer: jest.fn(async () => 'v=0 answer'),
+    hangup: jest.fn(async () => {}),
+    setMuted: jest.fn(async () => {}),
+    setSpeaker: jest.fn(async () => {}),
+    setHold: jest.fn(async () => {}),
+    ensureAudioRoute: jest.fn(),
+    hasConnectionFailed: jest.fn(() => false),
+  },
+}));
+jest.mock('../../../../modules/chatwoot-calls/src/ChatwootCallsModule', () => ({
+  __esModule: true,
+  default: {
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
+    getPendingCalls: jest.fn(() => []),
+    callKitReady: jest.fn(),
+    callKitReportIncoming: jest.fn(async () => 'uuid'),
+    callKitEndCall: jest.fn(),
+    takePendingCallAction: jest.fn(() => null),
+    reportCallState: jest.fn(),
+    endRingingCall: jest.fn(),
+  },
+}));
+jest.mock('../callService', () => ({
+  CallService: {
+    acceptWhatsappCall: jest.fn(async () => ({})),
+    getWhatsappCall: jest.fn(async () => ({ sdp_offer: 'v=0 upstream' })),
+    getConferenceToken: jest.fn(),
+    getRingingCalls: jest.fn(),
+    joinConference: jest.fn(),
+    leaveConference: jest.fn(),
+    rejectWhatsappCall: jest.fn(async () => ({})),
+    terminateWhatsappCall: jest.fn(async () => ({})),
+  },
+}));
+
+const SID = 'wacid.1';
+const GONE = { message: 'CONVERSATION.CALLS.ARQOS.GONE' };
+const service = ArqosCallService as jest.Mocked<typeof ArqosCallService>;
+const showToast = toast as jest.MockedFunction<typeof toast>;
+const native = nativeModule as unknown as Record<string, jest.Mock>;
+const run = store.dispatch as AppDispatch;
+const calls = () => store.getState().calls;
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+};
+const wait = async (ms: number) => {
+  jest.advanceTimersByTime(ms);
+  await flush();
+};
+
+const system = (overrides: Partial<SystemCall> = {}): SystemCall => ({
+  uuid: 'uuid',
+  callSid: SID,
+  provider: 'whatsapp',
+  displayName: 'Ana · Vendas',
+  callerName: 'Ana',
+  handle: '+5511999990000',
+  outgoing: false,
+  answered: false,
+  inboxId: 7,
+  accountId: 1,
+  backend: 'arqos',
+  ringSeconds: 10,
+  conversationDisplayId: 42,
+  ...overrides,
+});
+const listed = (overrides: Partial<ArqosPendingCall> = {}): ArqosPendingCall => ({
+  call_id: SID,
+  sdp: 'v=0 offer',
+  from: '+5511999990000',
+  conversation_id: 42,
+  inbox_id: 7,
+  account_id: 1,
+  contact_name: 'Ana',
+  provider: 'meta',
+  direction: 'inbound',
+  ring_seconds: 8,
+  ...overrides,
+});
+const action = (
+  name: PendingCallAction['action'],
+  overrides: Partial<PendingCallAction> = {},
+): PendingCallAction => ({
+  action: name,
+  callSid: SID,
+  provider: 'whatsapp',
+  inboxId: 7,
+  accountId: 1,
+  backend: 'arqos',
+  ringSeconds: 10,
+  conversationDisplayId: 42,
+  caller: { name: 'Ana' },
+  ...overrides,
+});
+
+const openRequests: (() => void)[] = [];
+/** Keeps the pending request open until settled. */
+const holdPending = () => {
+  let resolve!: (calls: ArqosPendingCall[]) => void;
+  let reject!: (error: unknown) => void;
+  service.pending.mockImplementationOnce(
+    () =>
+      new Promise((onResolve, onReject) => {
+        resolve = onResolve;
+        reject = onReject;
+        openRequests.push(() => onResolve([]));
+      }),
+  );
+  return {
+    resolve: async (items: ArqosPendingCall[]) => {
+      resolve(items);
+      await flush();
+    },
+    reject: async (error: unknown = new Error('Network Error')) => {
+      reject(error);
+      await flush();
+    },
+  };
+};
+
+let detach: () => void = () => {};
+/** The app starts with these calls already on the system screen, as the bridge hook does. */
+const attachIos = (pending: SystemCall[] = []) => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  native.getPendingCalls.mockReturnValue(pending);
+  systemCall.adoptPendingCalls(store);
+  detach = systemCall.attach(store);
+  const listener = (name: string) =>
+    native.addListener.mock.calls.filter(([event]) => event === name).pop()![1];
+  return {
+    callKit: (event: CallKitActionEvent) => listener('onCallKitAction')(event),
+    incoming: (call: SystemCall) => listener('onIncomingCall')(call),
+  };
+};
+const endEvent = (overrides: Partial<SystemCall> = {}): CallKitActionEvent => ({
+  ...system(overrides),
+  type: 'end',
+});
+const applyAndroid = (...actions: PendingCallAction[]) => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  native.takePendingCallAction.mockImplementation(() => {
+    const next = actions.shift();
+    return next ? JSON.stringify(next) : null;
+  });
+  return applyPendingCallAction();
+};
+
+const expectNothingSent = () => {
+  [service.preAccept, service.accept, service.pass, service.terminate].forEach(request =>
+    expect(request).not.toHaveBeenCalled(),
+  );
+};
+const expectNoUpstream = () =>
+  Object.values(CallService).forEach(request => expect(request).not.toHaveBeenCalled());
+
+beforeEach(() => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+  jest.clearAllMocks();
+  store.dispatch({ type: 'test/reset' });
+  service.pending.mockReset().mockResolvedValue([]);
+  service.preAccept.mockReset().mockResolvedValue(undefined);
+  service.pass.mockReset().mockResolvedValue(undefined);
+  service.callState.mockReset().mockResolvedValue({});
+});
+afterEach(async () => {
+  // Requests are shared by call: one left open would reach the next test.
+  openRequests.splice(0).forEach(close => close());
+  detach();
+  detach = () => {};
+  await flush();
+  jest.useRealTimers();
+});
+
+describe('isArqosSystemCall', () => {
+  const upstreamInbox = { id: 8, channelType: 'Channel::Whatsapp', voiceEnabled: true };
+  const is = (overrides: Partial<SystemCall>) =>
+    isArqosSystemCall(store.getState(), system({ backend: undefined, ...overrides }));
+
+  it('trusts the push', () => {
+    store.dispatch({ type: 'test/inboxes', state: { ids: [], entities: {} } });
+    expect(is({ backend: 'arqos' })).toBe(true);
+    expect(is({})).toBe(false);
+  });
+
+  it('recognizes a call of an older build by its account and missing id', () => {
+    expect(is({})).toBe(true);
+    expect(is({ accountId: undefined, inboxId: undefined })).toBe(true);
+  });
+
+  it.each([
+    ['with a numeric id', { callId: 9 }],
+    ['of Twilio', { provider: 'twilio' as const }],
+    ['made by the user', { outgoing: true }],
+    ['of another account', { accountId: 2 }],
+  ])('leaves to upstream a call %s', (_, overrides) => {
+    expect(is(overrides)).toBe(false);
+  });
+
+  it('leaves to upstream a call that the store knows by its id', () => {
+    store.dispatch(addCall({ callSid: SID, callId: 9, callDirection: 'inbound' }));
+    expect(is({})).toBe(false);
+  });
+
+  it('leaves to upstream a call of an upstream inbox next to a Meta one', () => {
+    const { inboxes } = store.getState();
+    store.dispatch({
+      type: 'test/inboxes',
+      state: { ids: [7, 8], entities: { ...inboxes.entities, 8: upstreamInbox } },
+    });
+    expect(is({ inboxId: 8 })).toBe(false);
+    expect(is({ inboxId: 7 })).toBe(true);
+  });
+});
+
+describe('a ringing call reported by the system', () => {
+  afterEach(expectNoUpstream);
+
+  it('becomes one call with the system id and a provisional deadline, then the real one', async () => {
+    const request = holdPending();
+    attachIos([system()]);
+    expect(service.pending).toHaveBeenCalledWith(1);
+    expect(calls().calls).toEqual([
+      expect.objectContaining({
+        callSid: SID,
+        systemUuid: 'uuid',
+        backend: 'arqos',
+        conversationDisplayId: 42,
+        ringExpiresAt: Date.now() + 10_000,
+        caller: { name: 'Ana', phone: '+5511999990000' },
+      }),
+    ]);
+    const requestedAt = Date.now();
+    jest.advanceTimersByTime(500);
+    await request.resolve([listed()]);
+    expect(calls().calls).toEqual([
+      expect.objectContaining({
+        systemUuid: 'uuid',
+        sdpOffer: 'v=0 offer',
+        ringExpiresAt: requestedAt + 8_000,
+      }),
+    ]);
+    expect(native.callKitEndCall).not.toHaveBeenCalled();
+    expectNothingSent();
+  });
+
+  it.each([[undefined], [0]])('assumes 15 seconds when the push says %p', ringSeconds => {
+    holdPending();
+    attachIos([system({ ringSeconds })]);
+    expect(calls().calls[0].ringExpiresAt).toBe(Date.now() + 15_000);
+  });
+
+  it('is asked for once when the system repeats it', async () => {
+    const request = holdPending();
+    const { incoming } = attachIos([system()]);
+    incoming(system());
+    await request.resolve([listed()]);
+    incoming(system());
+    expect(service.pending).toHaveBeenCalledTimes(1);
+    expect(calls().calls).toHaveLength(1);
+  });
+
+  it('ends silently when the server no longer lists it', async () => {
+    attachIos([system()]);
+    await flush();
+    expect(calls().calls).toEqual([]);
+    expect(calls().dismissedCallSids).toEqual([SID]);
+    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
+    expect(showToast).not.toHaveBeenCalled();
+    expectNothingSent();
+    arqosCallHandlers.incoming(store, listed());
+    expect(calls().calls).toEqual([]);
+  });
+
+  it('tries a failed request once more after a second, then keeps ringing', async () => {
+    service.pending.mockRejectedValueOnce(new Error('Network Error'));
+    service.pending.mockRejectedValueOnce(new Error('Network Error'));
+    attachIos([system()]);
+    await flush();
+    expect(service.pending).toHaveBeenCalledTimes(1);
+    await wait(1_000);
+    expect(service.pending).toHaveBeenCalledTimes(2);
+    await wait(5_000);
+    expect(service.pending).toHaveBeenCalledTimes(2);
+    expect(calls().calls).toHaveLength(1);
+    // The regular sync completes it.
+    service.pending.mockResolvedValueOnce([listed()]);
+    await arqosCallSync.syncPending(store);
+    expect(calls().calls[0]).toMatchObject({ sdpOffer: 'v=0 offer', systemUuid: 'uuid' });
+  });
+
+  it('is not removed by a sync while its own request is open', async () => {
+    const request = holdPending();
+    attachIos([system()]);
+    jest.advanceTimersByTime(3_000);
+    await arqosCallSync.syncPending(store, { isPoll: true });
+    expect(calls().calls).toHaveLength(1);
+    await request.resolve([listed()]);
+    expect(calls().calls[0].sdpOffer).toBe('v=0 offer');
+  });
+
+  it('leaves the system screen when it was already over here', () => {
+    store.dispatch(markCallDismissed(SID));
+    attachIos([system()]);
+    expect(calls().calls).toEqual([]);
+    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
+    expect(service.pending).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('push and socket for the same call', () => {
+  afterEach(expectNoUpstream);
+
+  it('merges the socket event into the adopted call', async () => {
+    const request = holdPending();
+    attachIos([system()]);
+    arqosCallHandlers.incoming(store, listed({ ring_seconds: 9 }));
+    const merged = expect.objectContaining({
+      systemUuid: 'uuid',
+      sdpOffer: 'v=0 offer',
+      ringExpiresAt: Date.now() + 9_000,
+    });
+    expect(calls().calls).toEqual([merged]);
+    // The list was made before the server put the call there.
+    await request.resolve([]);
+    expect(calls().calls).toEqual([merged]);
+    expect(native.callKitEndCall).not.toHaveBeenCalled();
+  });
+
+  it('only links the system id to a call the socket had delivered', async () => {
+    const { incoming } = attachIos();
+    arqosCallHandlers.incoming(store, listed({ ring_seconds: 9 }));
+    const before = calls().calls[0];
+    jest.advanceTimersByTime(2_000);
+    incoming(system());
+    await flush();
+    expect(calls().calls).toEqual([{ ...before, systemUuid: 'uuid' }]);
+    expect(service.pending).not.toHaveBeenCalled();
+  });
+});
+
+describe('answering on iOS', () => {
+  afterEach(expectNoUpstream);
+  const answerEvent: CallKitActionEvent = { type: 'answer', uuid: 'uuid', callSid: SID };
+
+  it('waits for the pending request and claims exactly once', async () => {
+    const request = holdPending();
+    const { callKit, incoming } = attachIos([system({ answered: true })]);
+    // The native module replays what happened before JavaScript was ready.
+    incoming(system());
+    callKit(answerEvent);
+    await flush();
+    expect(webrtcEngine.createAnswer).not.toHaveBeenCalled();
+    expectNothingSent();
+    await request.resolve([listed()]);
+    expect(webrtcEngine.createAnswer).toHaveBeenCalledWith('v=0 offer', undefined);
+    expect(service.preAccept.mock.calls).toEqual([[7, SID, 'v=0 answer', 1]]);
+    expect(calls().calls[0].isActive).toBe(true);
+    expect(service.pending).toHaveBeenCalledTimes(1);
+    expect(native.callKitEndCall).not.toHaveBeenCalled();
+  });
+
+  it('claims as soon as the socket brings the offer', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    arqosCallHandlers.incoming(store, listed());
+    await flush();
+    expect(service.preAccept).toHaveBeenCalledTimes(1);
+    await request.resolve([]);
+    expect(calls().calls[0].isActive).toBe(true);
+  });
+
+  it('ends with a notice when the call is gone, sending nothing', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await request.resolve([listed({ call_id: 'another' })]);
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(calls().dismissedCallSids).toEqual([SID]);
+    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
+    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+
+  it('gives the notice for a call that was over before it could be adopted', async () => {
+    store.dispatch(markCallDismissed(SID));
+    attachIos([system({ answered: true })]);
+    await flush();
+    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+
+  it('asks again on the tap when the first requests failed', async () => {
+    service.pending.mockRejectedValueOnce(new Error('Network Error'));
+    service.pending.mockRejectedValueOnce(new Error('Network Error'));
+    const { callKit } = attachIos([system()]);
+    await flush();
+    await wait(1_000);
+    service.pending.mockResolvedValueOnce([listed()]);
+    callKit(answerEvent);
+    await flush();
+    expect(service.preAccept).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the user when the server cannot be reached', async () => {
+    service.pending.mockRejectedValue(new Error('Network Error'));
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    await wait(1_000);
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(showToast.mock.calls).toEqual([
+      [{ message: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED' }],
+    ]);
+    expect(native.callKitEndCall).toHaveBeenCalled();
+    expectNothingSent();
+  });
+
+  it.each([
+    ['removed', () => run(removeCall(SID))],
+    ['dismissed by a cancel push', () => run(dismissCall(SID))],
+  ])('does not bring back a call %s during the request', async (_, interrupt) => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    interrupt();
+    await request.resolve([listed()]);
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+
+  it('stops at once when the contact hangs up during the request', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    arqosCallHandlers.terminated(
+      store,
+      { call_id: SID, status: 'completed', conversation_id: 42, account_id: 1 },
+      jest.fn(),
+    );
+    await flush();
+    expect(calls()).toMatchObject({ calls: [], isJoining: false });
+    await request.resolve([listed()]);
+    expect(calls().calls).toEqual([]);
+    expectNothingSent();
+  });
+
+  it('lets the request decide when the turn is withdrawn after the tap', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    arqosCallHandlers.withdrawn(store, { call_id: SID, conversation_id: 42, account_id: 1 });
+    await request.resolve([]);
+    expect(calls().calls).toEqual([]);
+    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+
+  it('does not answer a call of another account, nor switches to it', async () => {
+    const { callKit } = attachIos([system({ accountId: 2 })]);
+    await flush();
+    expect(calls().calls).toHaveLength(1);
+    callKit(answerEvent);
+    await flush();
+    expect(service.pending).not.toHaveBeenCalled();
+    expect(calls().calls).toEqual([]);
+    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
+    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+});
+
+describe('declining on iOS', () => {
+  afterEach(expectNoUpstream);
+
+  it('passes a call the app never adopted, which then cannot ring', async () => {
+    const { callKit } = attachIos();
+    callKit(endEvent());
+    await flush();
+    expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+    arqosCallHandlers.incoming(store, listed());
+    expect(calls().calls).toEqual([]);
+  });
+
+  it('passes at once while the pending request is open', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit(endEvent());
+    await flush();
+    expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+    await request.resolve([listed()]);
+    expect(calls().calls).toEqual([]);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('gives up an answer that still waits for the request, passing once', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    callKit({ type: 'answer', uuid: 'uuid', callSid: SID });
+    await flush();
+    callKit(endEvent({ answered: true }));
+    await flush();
+    expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(pendingJoin(SID)).toBeUndefined();
+    await request.resolve([listed()]);
+    expect(service.pass).toHaveBeenCalledTimes(1);
+    expect(service.preAccept).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('finds the inbox in the pending list when the push did not name it', async () => {
+    const { callKit } = attachIos();
+    service.pending.mockResolvedValueOnce([listed({ inbox_id: 9 })]);
+    callKit(endEvent({ inboxId: undefined }));
+    await flush();
+    expect(service.pass.mock.calls).toEqual([[9, SID, 1]]);
+  });
+
+  it('sends nothing when the inbox stays unknown', async () => {
+    const { callKit } = attachIos([system({ inboxId: undefined })]);
+    callKit(endEvent({ inboxId: undefined }));
+    await flush();
+    expect(service.pending).toHaveBeenCalledTimes(1);
+    expectNothingSent();
+  });
+
+  it('passes a call of another account', async () => {
+    const { callKit } = attachIos([system({ accountId: 2 })]);
+    callKit(endEvent({ accountId: 2 }));
+    await flush();
+    expect(service.pass.mock.calls).toEqual([[7, SID, 2]]);
+  });
+
+  it('ends an answered call the app lost only when the server gave it to this user', async () => {
+    const { callKit } = attachIos();
+    callKit(endEvent({ answered: true }));
+    await flush();
+    expectNothingSent();
+    service.callState.mockResolvedValueOnce({
+      call_sid: SID,
+      call_status: 'in-progress',
+      call_agent_id: 1,
+    });
+    callKit(endEvent({ answered: true }));
+    await flush();
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+    expect(service.pass).not.toHaveBeenCalled();
+  });
+});
+
+describe('notification actions on Android', () => {
+  afterEach(expectNoUpstream);
+  let detachCore: () => void;
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    detachCore = attachCallSessionCore();
+  });
+  afterEach(() => detachCore());
+
+  it('answers after the pending request, claiming once', async () => {
+    const request = holdPending();
+    const applying = applyAndroid(action('answer'));
+    await flush();
+    expect(calls().localCallSid).toBe(SID);
+    expectNothingSent();
+    await request.resolve([listed()]);
+    await applying;
+    expect(service.preAccept.mock.calls).toEqual([[7, SID, 'v=0 answer', 1]]);
+    expect(calls().calls[0].isActive).toBe(true);
+    expect(native.reportCallState).not.toHaveBeenCalledWith('failed', SID);
+  });
+
+  it('closes the call screen with a notice when the call is gone', async () => {
+    await applyAndroid(action('answer'));
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(native.reportCallState).toHaveBeenCalledWith('failed', SID);
+    expect(showToast.mock.calls).toEqual([[GONE]]);
+    expectNothingSent();
+  });
+
+  it('declines an unknown call with a pass, which it waits for', async () => {
+    let finish: () => void = () => {};
+    service.pass.mockImplementationOnce(() => new Promise(resolve => (finish = resolve)));
+    let applied = false;
+    const applying = applyAndroid(action('decline')).then(() => (applied = true));
+    await flush();
+    expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+    // The headless task lives only as long as this promise.
+    expect(applied).toBe(false);
+    finish();
+    await applying;
+    expect(calls().dismissedCallSids).toEqual([SID]);
+    expect(service.pending).not.toHaveBeenCalled();
+  });
+
+  it('declines a call the socket had delivered', async () => {
+    arqosCallHandlers.incoming(store, listed());
+    await applyAndroid(action('decline'));
+    expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+    expect(calls().calls).toEqual([]);
+  });
+
+  it('answers a call the socket had delivered without asking for it', async () => {
+    arqosCallHandlers.incoming(store, listed());
+    await applyAndroid(action('answer'));
+    expect(service.pending).not.toHaveBeenCalled();
+    expect(service.preAccept).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a lost call only when the server gave it to this user', async () => {
+    await applyAndroid(action('end'));
+    expectNothingSent();
+    expect(service.callState).toHaveBeenCalledWith(42, 1);
+    expect(native.reportCallState).toHaveBeenCalledWith('ended', SID);
+  });
+});
+
+describe('upstream calls', () => {
+  const upstream = { backend: undefined, callId: 9, ringSeconds: undefined };
+  afterEach(() => {
+    expect(service.pending).not.toHaveBeenCalled();
+    expectNothingSent();
+  });
+
+  it('are adopted, answered and declined as before on iOS', async () => {
+    const { callKit } = attachIos([system(upstream)]);
+    expect(calls().calls[0]).toMatchObject({ callId: 9, systemUuid: 'uuid' });
+    expect(calls().calls[0].backend).toBeUndefined();
+    expect(calls().calls[0].ringExpiresAt).toBeUndefined();
+    callKit({ type: 'answer', uuid: 'uuid', callSid: SID });
+    await flush();
+    expect(CallService.acceptWhatsappCall).toHaveBeenCalledWith(9, 'v=0 answer', 1);
+    callKit(endEvent({ ...upstream, callSid: 'other', callId: 10 }));
+    await flush();
+    expect(CallService.rejectWhatsappCall).toHaveBeenCalledWith(10, 1);
+  });
+
+  it('are answered and declined as before on Android', async () => {
+    await applyAndroid(action('answer', upstream));
+    expect(CallService.acceptWhatsappCall).toHaveBeenCalledWith(9, 'v=0 answer', 1);
+    await applyAndroid(action('decline', { ...upstream, callSid: 'other', callId: 10 }));
+    expect(CallService.rejectWhatsappCall).toHaveBeenCalledWith(10, 1);
+  });
+});
+
+it('resolves adoption for callers that wait for it', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  service.pending.mockResolvedValueOnce([listed()]);
+  await expect(arqosSystemCall.adopt(store, system())).resolves.toBe('ready');
+  await expect(arqosSystemCall.adopt(store, system())).resolves.toBe('ready');
+  store.dispatch(removeCall(SID));
+  await expect(arqosSystemCall.adopt(store, system())).resolves.toBe('gone');
+});

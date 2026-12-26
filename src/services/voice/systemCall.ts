@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 
 import type { AppDispatch, RootState } from '@/store';
 import { VOICE_CALL_FAILURES, VOICE_CALL_PROVIDERS } from '@/constants';
+import { arqosSystemCall, isArqosSystemCall } from '@/store/call/arqosSystemCall';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -105,6 +106,7 @@ const startJoin = (store: Store, callSid: string) =>
   pendingJoin(callSid) ?? joinNow(store, callSid);
 
 const endLocally = (store: Store, call: LiveCall | undefined, callSid: string) => {
+  if (call && arqosSystemCall.declineWaiting(store, call)) return;
   const pending = pendingJoin(callSid);
   if (pending) {
     cancelJoin(callSid);
@@ -372,6 +374,8 @@ export const systemCall = {
         case 'end':
           if (call || pendingJoin(event.callSid)) {
             endLocally(store, call, event.callSid);
+          } else if (isArqosSystemCall(store.getState(), event)) {
+            arqosSystemCall.closeUnadopted(store, event);
           } else if (!event.answered && !event.outgoing) {
             declineUnadopted(event);
           } else {
@@ -414,7 +418,9 @@ export const systemCall = {
 
 const adoptSystemCall = (store: Store, system: SystemCall) => {
   const known = selectCalls(store.getState()).find(entry => entry.callSid === system.callSid);
-  if (!known) {
+  if (isArqosSystemCall(store.getState(), system)) {
+    arqosSystemCall.adopt(store, system).catch(() => {});
+  } else if (!known) {
     store.dispatch(
       addCall({
         callSid: system.callSid,

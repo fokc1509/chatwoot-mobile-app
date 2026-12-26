@@ -52,6 +52,7 @@ const ringing = (overrides: Partial<LiveCallInput> = {}): LiveCallInput => ({
   callDirection: 'inbound',
   inboxId: 7,
   accountId: 1,
+  sdpOffer: 'v=0 offer',
   addedAt: NOW - 5_000,
   ringExpiresAt: NOW + 10_000,
   ...overrides,

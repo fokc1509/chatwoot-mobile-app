@@ -23,6 +23,10 @@ const IGNORE: Ignore = { action: 'ignore' };
 export const isBeingAnswered = (state: RootState, callSid: string) =>
   state.calls.joiningCallSid === callSid || state.calls.localCallSid === callSid;
 
+/** Reported by the phone's push; its offer is still to come from the server. */
+export const isArqosPlaceholder = (call: LiveCall | undefined) =>
+  call?.backend === 'arqos' && !call.sdpOffer && !call.isActive;
+
 const isTaken = (state: RootState, call: LiveCall) =>
   call.isActive || isBeingAnswered(state, call.callSid);
 
@@ -39,6 +43,8 @@ export const arqosCallEvents = {
     const call = arqosIncomingToCall(event, now);
     if (!call || selectDismissedCallSids(state).includes(call.callSid)) return IGNORE;
     const existing = selectCalls(state).find(entry => entry.callSid === call.callSid);
+    // Even while being answered: the answer waits for the offer.
+    if (isArqosPlaceholder(existing)) return { action: 'add', call };
     if (existing && isTaken(state, existing)) return IGNORE;
     // iOS may give back a ringing call without its offer; adding it again completes it.
     if (existing?.backend !== 'arqos') return { action: 'add', call };

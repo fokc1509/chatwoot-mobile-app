@@ -138,13 +138,15 @@ export const settingsActions = {
       if (!isSystemCallUiAvailable()) return { voipToken: null };
       const voipToken = getVoipToken() ?? null;
       if (!voipToken) return { voipToken: null };
+      const { appId } = getAppIdentity();
       const payload: VoipPushPayload = {
         subscription_type: 'apns_voip',
         subscription_attributes: {
           devicePlatform: getSystemName(),
           push_token: voipToken,
-          device_id: await getUniqueId(),
-          app_id: getAppIdentity().appId,
+          // As in buildPushPayload: the app variants on one phone share its id.
+          device_id: `${appId}:${await getUniqueId()}`,
+          app_id: appId,
         },
       };
       await SettingsService.saveVoipToken(payload);

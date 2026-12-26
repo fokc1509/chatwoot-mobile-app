@@ -28,6 +28,16 @@ describe('ArqosCallService', () => {
     });
   });
 
+  it('pending() asks the account it is given', async () => {
+    get.mockResolvedValueOnce({ data: { calls: [] } });
+    await ArqosCallService.pending(5);
+    expect(get).toHaveBeenCalledWith('whatsapp_calls/pending', {
+      ...OPT_OUT,
+      accountId: 5,
+      timeout: 8_000,
+    });
+  });
+
   it('preAccept() posts the call id and the SDP answer', async () => {
     await expect(ArqosCallService.preAccept(7, 'c1', 'v=0 answer')).resolves.toBeUndefined();
 
