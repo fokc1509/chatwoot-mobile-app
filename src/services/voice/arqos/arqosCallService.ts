@@ -4,11 +4,13 @@ import { apiService, type AccountScopedRequestConfig } from '@/services/APIServi
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
 import { isUnsettledRtcRequest } from './arqosCallErrors';
+import { ARQOS_RTC_CALL_STATES } from './arqosCallTypes';
 import type {
   ArqosCallState,
   ArqosConnectResponse,
   ArqosConnectResult,
   ArqosPendingCall,
+  ArqosRtcCallState,
   ArqosRtcConfig,
   ArqosRtcConfigResponse,
   ArqosRtcOfferResponse,
@@ -214,6 +216,26 @@ export class ArqosCallService {
       throw new Error('The server returned no answer to this offer');
     }
     return data.sdp;
+  }
+
+  /** The state of a ZuckZap call, for when its events may have been lost. */
+  static async rtcStatus(
+    inboxId: number,
+    callId: string,
+    accountId?: number,
+  ): Promise<ArqosRtcCallState> {
+    const { data } = await apiService.get<{ state?: string }>(
+      `inboxes/${inboxId}/whatsapp_calls/status`,
+      {
+        ...OPT_OUT,
+        params: { call_id: callId },
+        timeout: TIMEOUT_MS,
+        ...(accountId ? { accountId } : {}),
+      },
+    );
+    const state = ARQOS_RTC_CALL_STATES.find(known => known === data?.state);
+    if (!state) throw new Error('The server returned no known call state');
+    return state;
   }
 
   /** `accept` of a ZuckZap call: claims it, and tells if the converter has this device's audio. */

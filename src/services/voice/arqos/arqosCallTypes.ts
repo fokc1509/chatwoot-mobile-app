@@ -92,6 +92,16 @@ export type ArqosRtcOfferResponse = { call_id?: string; sdp?: string; offer_id?:
 /** Whether the converter still holds this device's connection when the call is accepted. */
 export type ArqosRtcState = 'active' | 'none';
 
+/** States of `whatsapp_calls/status`; `active`: the contact answered. */
+export const ARQOS_RTC_CALL_STATES = [
+  'calling',
+  'ringing',
+  'connecting',
+  'active',
+  'ended',
+] as const;
+export type ArqosRtcCallState = (typeof ARQOS_RTC_CALL_STATES)[number];
+
 /**
  * Call data in the conversation's `additional_attributes` (`call_ringer.rb`,
  * `call_status_service.rb`). The agent is the one it rings for, then the one who answered.

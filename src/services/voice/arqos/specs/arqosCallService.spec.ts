@@ -330,10 +330,12 @@ describe('ArqosCallService', () => {
       ]);
     });
 
-    it.each([
+    it.each<[string, unknown]>([
       ['a lost connection', new Error('Network Error')],
       ['a timeout', timeout()],
-      ...[502, 503, 504, 520, 524].map(status => [`a ${status}`, httpError(status)] as const),
+      ...[502, 503, 504, 520, 524].map(
+        status => [`a ${status}`, httpError(status)] as [string, unknown],
+      ),
     ])('repeats after %s with the same offer id', async (_name, error) => {
       post.mockRejectedValueOnce(error);
       await expect(offer()).resolves.toBe('v=0 answer');
@@ -512,6 +514,35 @@ describe('ArqosCallService', () => {
     it('rejects a success without a call id', async () => {
       post.mockResolvedValueOnce({ status: 200, data: { inbox_id: 7, provider: 'wzz' } });
       await expect(connectRtc()).rejects.toThrow();
+    });
+  });
+
+  describe('rtcStatus()', () => {
+    it('asks the inbox for the state of the call', async () => {
+      get.mockResolvedValueOnce({ data: { state: 'ringing' } });
+      await ArqosCallService.rtcStatus(7, 'c1', 5);
+      expect(get).toHaveBeenCalledWith('inboxes/7/whatsapp_calls/status', {
+        ...OPT_OUT,
+        params: { call_id: 'c1' },
+        timeout: 8_000,
+        accountId: 5,
+      });
+    });
+
+    it.each(['calling', 'ringing', 'connecting', 'active', 'ended'])('returns %s', async state => {
+      get.mockResolvedValueOnce({ data: { state } });
+      await expect(ArqosCallService.rtcStatus(7, 'c1')).resolves.toBe(state);
+    });
+
+    it.each([[{ state: 'other' }], [{}], ['']])('rejects the unknown body %j', async data => {
+      get.mockResolvedValueOnce({ data });
+      await expect(ArqosCallService.rtcStatus(7, 'c1')).rejects.toThrow();
+    });
+
+    it('lets the caller handle a failure', async () => {
+      const error = { response: { status: 404 } };
+      get.mockRejectedValueOnce(error);
+      await expect(ArqosCallService.rtcStatus(7, 'c1')).rejects.toBe(error);
     });
   });
 });
