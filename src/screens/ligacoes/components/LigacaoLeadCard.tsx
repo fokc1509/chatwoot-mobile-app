@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import { Text, View } from 'react-native';
 
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import type { LigacaoLead } from '@/store/ligacao/ligacaoTypes';
 import { isWriteAction, type LigacaoCardView } from '../ligacaoViewModel';
 import { LigacaoButton } from './LigacaoButton';
@@ -19,12 +19,15 @@ export interface LigacaoLeadCardProps {
   onLiberar: (lead: LigacaoLead) => void;
 }
 
-const InfoLine = ({ label, value }: { label: string; value: string }) => (
-  <Text style={tailwind.style('text-cxs leading-[18px] text-gray-800')}>
-    <Text style={tailwind.style('font-inter-medium-24 text-gray-900')}>{label}: </Text>
-    {value}
-  </Text>
-);
+const InfoLine = ({ label, value }: { label: string; value: string }) => {
+  const tailwind = useTailwind();
+  return (
+    <Text style={tailwind.style('text-cxs leading-[18px] text-gray-800')}>
+      <Text style={tailwind.style('font-inter-medium-24 text-gray-900')}>{label}: </Text>
+      {value}
+    </Text>
+  );
+};
 
 const MineSection = ({
   lead,
@@ -34,53 +37,57 @@ const MineSection = ({
   onAbrir,
   onPuxar,
   onLiberar,
-}: LigacaoLeadCardProps) => (
-  <View style={tailwind.style('mt-3 p-3 rounded-[12px] bg-amber-50 gap-2')}>
-    {view.telefone ? (
-      <Text selectable style={tailwind.style('text-lg font-inter-580-24 text-gray-950')}>
-        {view.telefone}
-      </Text>
-    ) : (
-      <Text style={tailwind.style('text-sm text-gray-800')}>
-        {I18n.t('LIGACOES.CARD.SEM_TELEFONE')}
-      </Text>
-    )}
-    <Text style={tailwind.style('text-cxs text-amber-900')}>{view.untilLabel}</Text>
-    <View style={tailwind.style('flex-row gap-2')}>
-      <LigacaoButton
-        grow
-        variant="primary"
-        text={I18n.t('LIGACOES.ACTIONS.LIGAR')}
-        disabled={actionsDisabled && isWriteAction('ligar')}
-        onPress={() => onLigar(lead, view.telefone ?? null)}
-      />
-      <LigacaoButton
-        grow
-        text={I18n.t('LIGACOES.ACTIONS.ABRIR_CONVERSA')}
-        disabled={actionsDisabled && isWriteAction('abrir')}
-        onPress={() => onAbrir(lead)}
-      />
+}: LigacaoLeadCardProps) => {
+  const tailwind = useTailwind();
+  return (
+    <View style={tailwind.style('mt-3 p-3 rounded-[12px] bg-amber-50 gap-2')}>
+      {view.telefone ? (
+        <Text selectable style={tailwind.style('text-lg font-inter-580-24 text-gray-950')}>
+          {view.telefone}
+        </Text>
+      ) : (
+        <Text style={tailwind.style('text-sm text-gray-800')}>
+          {I18n.t('LIGACOES.CARD.SEM_TELEFONE')}
+        </Text>
+      )}
+      <Text style={tailwind.style('text-cxs text-amber-900')}>{view.untilLabel}</Text>
+      <View style={tailwind.style('flex-row gap-2')}>
+        <LigacaoButton
+          grow
+          variant="primary"
+          text={I18n.t('LIGACOES.ACTIONS.LIGAR')}
+          disabled={actionsDisabled && isWriteAction('ligar')}
+          onPress={() => onLigar(lead, view.telefone ?? null)}
+        />
+        <LigacaoButton
+          grow
+          text={I18n.t('LIGACOES.ACTIONS.ABRIR_CONVERSA')}
+          disabled={actionsDisabled && isWriteAction('abrir')}
+          onPress={() => onAbrir(lead)}
+        />
+      </View>
+      <View style={tailwind.style('flex-row gap-2')}>
+        <LigacaoButton
+          grow
+          variant="success"
+          text={I18n.t('LIGACOES.ACTIONS.PUXAR')}
+          disabled={actionsDisabled && isWriteAction('puxar')}
+          onPress={() => onPuxar(lead)}
+        />
+        <LigacaoButton
+          grow
+          variant="destructive"
+          text={I18n.t('LIGACOES.ACTIONS.LIBERAR')}
+          disabled={actionsDisabled && isWriteAction('liberar')}
+          onPress={() => onLiberar(lead)}
+        />
+      </View>
     </View>
-    <View style={tailwind.style('flex-row gap-2')}>
-      <LigacaoButton
-        grow
-        variant="success"
-        text={I18n.t('LIGACOES.ACTIONS.PUXAR')}
-        disabled={actionsDisabled && isWriteAction('puxar')}
-        onPress={() => onPuxar(lead)}
-      />
-      <LigacaoButton
-        grow
-        variant="destructive"
-        text={I18n.t('LIGACOES.ACTIONS.LIBERAR')}
-        disabled={actionsDisabled && isWriteAction('liberar')}
-        onPress={() => onLiberar(lead)}
-      />
-    </View>
-  </View>
-);
+  );
+};
 
 const LigacaoLeadCardComponent = (props: LigacaoLeadCardProps) => {
+  const tailwind = useTailwind();
   const { lead, view, actionsDisabled, onReservar } = props;
 
   return (

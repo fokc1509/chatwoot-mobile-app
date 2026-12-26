@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Modal, Platform, Text, TextInput, View } from 're
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { RESUMO_MAX, canSaveResumo } from '../ligacaoViewModel';
 import { LigacaoButton } from './LigacaoButton';
 
@@ -31,6 +31,7 @@ export const LigacaoResumoModal = ({
   onSave,
   onSkip,
 }: LigacaoResumoModalProps) => {
+  const tailwind = useTailwind();
   const [texto, setTexto] = useState('');
 
   useEffect(() => {
@@ -81,6 +82,7 @@ export const LigacaoResumoModal = ({
             textAlignVertical="top"
             placeholder={I18n.t('LIGACOES.RESUMO.PLACEHOLDER')}
             placeholderTextColor={tailwind.color('text-gray-700')}
+            keyboardAppearance={tailwind.isDark ? 'dark' : 'light'}
             style={tailwind.style(
               'mt-3 flex-1 max-h-[260px] min-h-[140px] p-3 rounded-[12px] border border-blackA-A4 text-md text-gray-950',
             )}

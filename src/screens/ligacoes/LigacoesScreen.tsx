@@ -28,7 +28,7 @@ import {
 } from '@/store/ligacao/ligacaoSelectors';
 import { setTab } from '@/store/ligacao/ligacaoSlice';
 import type { LigacaoJanela, LigacaoLead, LigacaoTab } from '@/store/ligacao/ligacaoTypes';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { useTabBarHeight } from '@/utils';
 import { isCanceledError } from '@/utils/httpUtils';
 import { startLeadCall } from '@/utils/leadCall';
@@ -61,6 +61,7 @@ const toastError = (error: unknown) => {
 };
 
 const LigacoesScreen = () => {
+  const tailwind = useTailwind();
   const dispatch = useAppDispatch();
   const navigation = useNavigation<Navigation>();
   const tabBarHeight = useTabBarHeight();
@@ -248,7 +249,7 @@ const LigacoesScreen = () => {
       <StatusBar
         translucent
         backgroundColor={tailwind.color('bg-white')}
-        barStyle={'dark-content'}
+        barStyle={tailwind.isDark ? 'light-content' : 'dark-content'}
       />
       <View style={tailwind.style('px-4 pt-2 pb-3')}>
         <Text

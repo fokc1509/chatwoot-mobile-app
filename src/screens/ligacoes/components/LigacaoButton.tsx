@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
 
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 
 type LigacaoButtonVariant = 'primary' | 'secondary' | 'success' | 'destructive';
 
@@ -37,28 +37,33 @@ export const LigacaoButton = ({
   disabled = false,
   grow = false,
   testID,
-}: LigacaoButtonProps) => (
-  <Pressable
-    onPress={onPress}
-    disabled={disabled}
-    testID={testID}
-    accessibilityRole="button"
-    accessibilityState={{ disabled }}
-    hitSlop={4}
-    style={({ pressed }) =>
-      tailwind.style(
-        'min-h-[40px] px-3 py-2 rounded-[10px] items-center justify-center',
-        CONTAINER[variant],
-        grow ? 'flex-1' : '',
-        disabled ? 'opacity-50' : pressed ? 'opacity-80' : '',
-      )
-    }>
-    <Text
-      style={tailwind.style(
-        'text-sm text-center font-inter-medium-24 tracking-[0.16px]',
-        TEXT[variant],
-      )}>
-      {text}
-    </Text>
-  </Pressable>
-);
+}: LigacaoButtonProps) => {
+  const tailwind = useTailwind();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      hitSlop={4}
+      style={({ pressed }) =>
+        tailwind.style(
+          'min-h-[40px] px-3 py-2 rounded-[10px] items-center justify-center',
+          CONTAINER[variant],
+          // The dark teal-800 is too bright under white text.
+          variant === 'success' && tailwind.isDark ? 'bg-teal-600' : '',
+          grow ? 'flex-1' : '',
+          disabled ? 'opacity-50' : pressed ? 'opacity-80' : '',
+        )
+      }>
+      <Text
+        style={tailwind.style(
+          'text-sm text-center font-inter-medium-24 tracking-[0.16px]',
+          TEXT[variant],
+        )}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+};
