@@ -110,7 +110,14 @@ describe('getLigacaoErrorMessage', () => {
     );
   });
 
-  it('returns the generic key for non-422 statuses even with a message', () => {
+  it.each([401, 403])('explains the missing permission for a %i', status => {
+    const error = {
+      response: { status, data: { error: 'You are not authorized to do this action' } },
+    };
+    expect(getLigacaoErrorMessage(error)).toBe('LIGACOES.ERRORS.NOT_ALLOWED');
+  });
+
+  it('returns the generic key for a 500 even with a message', () => {
     expect(getLigacaoErrorMessage({ response: { status: 500, data: { message: 'boom' } } })).toBe(
       'LIGACOES.ERRORS.GENERIC',
     );

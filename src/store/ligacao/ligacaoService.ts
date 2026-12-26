@@ -60,7 +60,12 @@ const asErrorWithResponse = (error: unknown): ErrorWithResponse | undefined =>
 export { getHttpStatus };
 
 export const getLigacaoErrorMessage = (error: unknown): string => {
-  if (getHttpStatus(error) === 422) {
+  const status = getHttpStatus(error);
+  // Only the brokers' team may act on the queue; administrators outside it can just read it.
+  if (status === 401 || status === 403) {
+    return I18n.t('LIGACOES.ERRORS.NOT_ALLOWED');
+  }
+  if (status === 422) {
     const message = asErrorWithResponse(error)?.response?.data?.message;
     if (typeof message === 'string' && message.length > 0) {
       return message;
