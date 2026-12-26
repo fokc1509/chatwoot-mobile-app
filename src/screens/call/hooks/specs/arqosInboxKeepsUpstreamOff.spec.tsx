@@ -48,17 +48,17 @@ const mountWith = async (inbox: Record<string, unknown>) => {
 
 beforeEach(() => jest.clearAllMocks());
 
-test('an Arqos Meta inbox registers no VoIP token and syncs no upstream calls', async () => {
+test('an Arqos Meta inbox registers the VoIP token but syncs no upstream calls', async () => {
   await mountWith({
     channelType: INBOX_TYPES.API,
     callingEnabled: true,
     whatsappCallingConfig: { provider: 'meta' },
   });
-  expect(settingsActions.saveVoipToken).not.toHaveBeenCalled();
+  expect(settingsActions.saveVoipToken).toHaveBeenCalled();
   expect(callActions.syncRingingCalls).not.toHaveBeenCalled();
 });
 
-// Proves that the test above would notice either of them.
+// Proves that the test above would notice the upstream sync.
 test('an upstream calling inbox does both', async () => {
   await mountWith({ channelType: INBOX_TYPES.WHATSAPP, voiceEnabled: true });
   expect(settingsActions.saveVoipToken).toHaveBeenCalled();

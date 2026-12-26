@@ -144,6 +144,7 @@ export const settingsActions = {
           devicePlatform: getSystemName(),
           push_token: voipToken,
           device_id: await getUniqueId(),
+          app_id: getAppIdentity().appId,
         },
       };
       await SettingsService.saveVoipToken(payload);

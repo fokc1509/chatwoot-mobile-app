@@ -43,6 +43,7 @@ export interface VoipPushPayload {
     devicePlatform: string;
     push_token: string;
     device_id: string;
+    app_id: string;
   };
 }
 

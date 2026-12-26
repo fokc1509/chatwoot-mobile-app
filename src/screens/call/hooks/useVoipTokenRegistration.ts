@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
+import { selectHasArqosMetaInbox } from '@/store/call/arqosCallSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { settingsActions } from '@/store/settings/settingsActions';
 import { selectChatwootVersion } from '@/store/settings/settingsSelectors';
@@ -16,7 +17,9 @@ export const useVoipTokenRegistration = () => {
   const pendingTokenRef = useRef<string | null>(null);
   const hasCallingInbox = useAppSelector(state => selectAllInboxes(state).some(isVoiceCallEnabled));
   const serverVersion = useAppSelector(selectChatwootVersion);
-  const canRingPhone = hasCallingInbox && supportsVoipPush(serverVersion);
+  // The Arqos server sends its own call pushes, whatever Chatwoot version it reports.
+  const hasArqosMetaInbox = useAppSelector(selectHasArqosMetaInbox);
+  const canRingPhone = (hasCallingInbox && supportsVoipPush(serverVersion)) || hasArqosMetaInbox;
 
   useEffect(() => {
     if (!canRingPhone || !systemCall.isAvailable()) return undefined;
