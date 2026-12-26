@@ -41,8 +41,9 @@ export const arqosDeclineLabelKey = (
   conversation: Conversation | undefined,
   userId: number | undefined,
 ): 'CONVERSATION.CALLS.ARQOS.DECLINE' | 'CONVERSATION.CALLS.ARQOS.PASS' => {
-  const assigneeId =
-    conversation?.id === call.conversationDisplayId ? conversation?.meta?.assignee?.id : undefined;
+  const meta = conversation?.id === call.conversationDisplayId ? conversation?.meta : undefined;
+  // Bots have ids of their own, which may equal a user's.
+  const assigneeId = meta?.assigneeType === 'AgentBot' ? undefined : meta?.assignee?.id;
   return assigneeId && assigneeId === userId
     ? 'CONVERSATION.CALLS.ARQOS.DECLINE'
     : 'CONVERSATION.CALLS.ARQOS.PASS';

@@ -29,8 +29,11 @@ const upstreamCall: LiveCall = {
   conversationDisplayId: undefined,
   conversationId: 9,
 };
-const conversation = (assigneeId?: number, id = 42) =>
-  ({ id, meta: { assignee: assigneeId ? { id: assigneeId } : undefined } }) as Conversation;
+const conversation = (assigneeId?: number, id = 42, assigneeType?: 'User' | 'AgentBot') =>
+  ({
+    id,
+    meta: { assignee: assigneeId ? { id: assigneeId } : undefined, assigneeType },
+  }) as Conversation;
 const stateWith = (conversations: Conversation[], accountId = 1) =>
   ({
     auth: { user: { id: ME, account_id: accountId } },
@@ -43,6 +46,8 @@ const stateWith = (conversations: Conversation[], accountId = 1) =>
 describe('arqosDeclineLabelKey', () => {
   it.each([
     ['assigned to me', conversation(ME), DECLINE],
+    ['assigned to me, as the server names it', conversation(ME, 42, 'User'), DECLINE],
+    ['assigned to a bot with my id', conversation(ME, 42, 'AgentBot'), PASS],
     ['assigned to someone else', conversation(2), PASS],
     ['without an assignee', conversation(), PASS],
     ['that is unknown', undefined, PASS],

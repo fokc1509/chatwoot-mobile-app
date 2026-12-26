@@ -73,6 +73,7 @@ export interface ConversationAdditionalAttributes {
 export interface ConversationMeta {
   sender: Contact;
   assignee: Agent;
+  assigneeType?: 'User' | 'AgentBot' | null;
   team: Team | null;
   hmacVerified: boolean | null;
   channel: Channel;
