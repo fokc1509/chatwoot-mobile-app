@@ -22,9 +22,9 @@ import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast } from '@/utils/toastUtils';
 
 import { keepAudioChoices, type JoinCallResult } from './callActions';
-import { selectActiveCall } from './callSelectors';
+import { selectActiveCall, selectAudioRoute, selectIsSpeakerOn } from './callSelectors';
 import { clearActiveCall, clearLocalCall, setCallActive } from './callSlice';
-import type { LiveCall } from './callTypes';
+import type { IceServer, LiveCall } from './callTypes';
 
 type ClaimRequest = 'pass' | 'terminate';
 type Step = 'device' | 'config' | 'microphone' | 'offer' | 'rtc_offer' | 'answer';
@@ -47,13 +47,15 @@ export type WzzJoinContext = {
 
 const CLAIM_LOOKUP_TRIES = 3;
 const CLAIM_LOOKUP_INTERVAL_MS = 3_000;
+// iOS only gives an answer 45 s in all.
+const CLAIM_LOOKUP_LIMIT_MS = 15_000;
 // The server also takes the call without the connection, which then has more time to complete.
 const CONNECTION_WAIT_MS = 3_000;
 // The `accept` must still arrive during the turn.
 const ACCEPT_MARGIN_MS = 1_000;
 // With less than this left of the turn, the offer would use it up.
 const ACCEPT_FIRST_MS = 4_000;
-const ABANDON_CHECK_MS = 200;
+const POLL_MS = 200;
 // The same limit as `startConnecting`.
 const AUDIO_LIMIT_MS = 20_000;
 
@@ -75,39 +77,77 @@ const AFTER_ACCEPT: RequestByError = { rejected: 'terminate', failed: 'pass' };
 
 const ALREADY_ENDED: JoinCallResult = { status: 'already_ended' };
 
+type ClaimState = 'claimed' | 'ringing' | 'gone' | 'unknown';
+
 /**
- * What the conversation says after an `accept` without a response: 3 tries, 3 s apart. `claimed`
- * only when this device took the call: the user may have answered it on the web panel.
+ * What the conversation says after an `accept` without a response: 3 tries, 3 s apart, 15 s in all.
+ * `claimed` only when this device took the call: the user may have answered it on the web panel.
+ * `ringing` only when nothing after that answer is unknown.
  */
-export const findClaim = async (
-  call: LiveCall,
-  getState: () => RootState,
-): Promise<'claimed' | 'ringing' | 'gone' | 'unknown'> => {
+export const findClaim = async (call: LiveCall, getState: () => RootState): Promise<ClaimState> => {
   const { conversationDisplayId, callSid, accountId } = call;
   const userId = selectUserId(getState());
   if (!conversationDisplayId || !userId) return 'unknown';
-  const deviceId = await getSubscriptionDeviceId().catch(() => undefined);
-  let isRinging = false;
-  for (let attempt = 1; attempt <= CLAIM_LOOKUP_TRIES; attempt += 1) {
-    /* eslint-disable no-await-in-loop */
-    if (attempt > 1) await new Promise(resolve => setTimeout(resolve, CLAIM_LOOKUP_INTERVAL_MS));
-    if (selectUserId(getState()) !== userId) return 'unknown';
-    try {
-      const state = await ArqosCallService.callState(conversationDisplayId, accountId);
-      if (selectUserId(getState()) !== userId) return 'unknown';
-      const isMine = state.call_sid === callSid && Number(state.call_agent_id) === userId;
-      callLogger.debug(`arqos wzz lookup: ${isMine ? state.call_status : 'not mine'}`, callSid);
-      const isThisDevice = !!deviceId && state.call_device_id === deviceId;
-      if (isMine && state.call_status === 'in-progress' && isThisDevice) return 'claimed';
-      if (!isMine || state.call_status !== 'ringing') return 'gone';
-      // The `accept` may still be on its way.
-      isRinging = true;
-    } catch (error) {
-      callLogger.debug(`arqos wzz lookup: failed (${getHttpStatus(error)})`, callSid);
+  let isOver = false;
+  const isStopped = () => isOver || selectUserId(getState()) !== userId;
+
+  const lookUp = async (): Promise<ClaimState> => {
+    const deviceId = await getSubscriptionDeviceId().catch(() => undefined);
+    let isRinging = false;
+    for (let attempt = 1; attempt <= CLAIM_LOOKUP_TRIES; attempt += 1) {
+      /* eslint-disable no-await-in-loop */
+      if (attempt > 1) await new Promise(resolve => setTimeout(resolve, CLAIM_LOOKUP_INTERVAL_MS));
+      if (isStopped()) return 'unknown';
+      try {
+        const state = await ArqosCallService.callState(conversationDisplayId, accountId);
+        if (isStopped()) return 'unknown';
+        const isMine = state.call_sid === callSid && Number(state.call_agent_id) === userId;
+        callLogger.debug(`arqos wzz lookup: ${isMine ? state.call_status : 'not mine'}`, callSid);
+        const isThisDevice = !!deviceId && state.call_device_id === deviceId;
+        if (isMine && state.call_status === 'in-progress' && isThisDevice) return 'claimed';
+        if (!isMine || state.call_status !== 'ringing') return 'gone';
+        // The `accept` may still be on its way.
+        isRinging = true;
+      } catch (error) {
+        isRinging = false;
+        callLogger.debug(`arqos wzz lookup: failed (${getHttpStatus(error)})`, callSid);
+      }
+      /* eslint-enable no-await-in-loop */
     }
-    /* eslint-enable no-await-in-loop */
-  }
-  return isRinging ? 'ringing' : 'unknown';
+    return isRinging ? 'ringing' : 'unknown';
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<ClaimState>(resolve => {
+    timer = setTimeout(() => resolve('unknown'), CLAIM_LOOKUP_LIMIT_MS);
+  });
+  return Promise.race([lookUp(), limit]).finally(() => {
+    isOver = true;
+    clearTimeout(timer);
+  });
+};
+
+/**
+ * Closing an engine session makes the phone leave the speaker, which reaches the store like a
+ * choice of the user. Follows the route from before that; the returned function stops, and tells
+ * whether the speaker must be turned on again. Only a second change of route is the user's.
+ */
+const followSpeaker = (getState: () => RootState) => {
+  const wasOn = selectIsSpeakerOn(getState());
+  let fallback: string | undefined;
+  let isChosen = false;
+  const look = () => {
+    const { current } = selectAudioRoute(getState());
+    if (!fallback && current === 'speaker') return;
+    fallback ??= current;
+    if (current !== fallback) isChosen = true;
+  };
+  const timer = setInterval(look, POLL_MS);
+  return () => {
+    clearInterval(timer);
+    look();
+    return wasOn && !!fallback && !isChosen;
+  };
 };
 
 /**
@@ -130,7 +170,7 @@ export const answerWzzCall = async (
     new Promise<T | undefined>(resolve => {
       const timer = setInterval(() => {
         if (isAbandoned()) finish();
-      }, ABANDON_CHECK_MS);
+      }, POLL_MS);
       const finish = (value?: T) => {
         clearInterval(timer);
         resolve(value);
@@ -177,12 +217,11 @@ export const answerWzzCall = async (
 
   /** Connects this device to the converter; false once `isWanted` says no. */
   const connectConverter = async (
+    iceServers: IceServer[],
     isWanted: () => boolean,
     deadline: number,
     onConnected: () => void,
   ): Promise<boolean> => {
-    const iceServers = await fetchServers();
-    if (!isWanted()) return false;
     step = 'offer';
     const offering = callEngine.whatsapp.createOffer(iceServers, { requireRelay: true });
     const offered = callEngine.session();
@@ -278,15 +317,20 @@ export const answerWzzCall = async (
 
   /** For an active call without a connection at the converter. Its time limit is already set. */
   const connectActive = async (deadline: number) => {
+    const mustRestoreSpeaker = followSpeaker(getState);
     try {
       // The loss of the old connection would end the call.
       await context.releaseMedia();
       if (!isCurrent()) return;
-      const isDone = await connectConverter(isCurrent, deadline, () =>
+      const iceServers = await fetchServers();
+      if (!isCurrent()) return;
+      const isDone = await connectConverter(iceServers, isCurrent, deadline, () =>
         context.stopConnecting(callSid),
       );
+      if (!isDone) return;
       // A new engine session forgets them.
-      if (isDone) await keepAudioChoices(getState);
+      if (mustRestoreSpeaker()) await callEngine.setSpeaker(true).catch(() => {});
+      await keepAudioChoices(getState);
     } catch (error) {
       if (!isCurrent()) return;
       logError(`new ${step}`, error);
@@ -300,32 +344,53 @@ export const answerWzzCall = async (
       }
       // Also hangs up a session that the failed offer left open.
       endWithNotice();
+    } finally {
+      mustRestoreSpeaker();
     }
   };
 
-  const isAcceptFirst = ringExpiresAt - Date.now() < ACCEPT_FIRST_MS;
-  log(isAcceptFirst ? 'started, accept first' : 'started');
-  try {
-    // The converter knows the connection by it.
-    await getSubscriptionDeviceId();
-    if (isAcceptFirst) {
-      // What can be known to fail is checked while the call can still be passed on.
-      await fetchServers();
-      if (isAbandoned()) return await leave();
-      step = 'microphone';
-      await ensureMicrophonePermission();
-    } else {
-      const isPrepared = await connectConverter(
-        () => !isAbandoned(),
-        ringExpiresAt,
-        () => {
-          isConnected = true;
-          context.stopConnecting(callSid);
-          endWait();
-        },
-      );
-      if (isPrepared) await waitForConnection();
+  /** Connects before the claim; false when too little of the turn is left for that. */
+  const prepare = async (iceServers: IceServer[]): Promise<boolean> => {
+    const timeToConnect = ringExpiresAt - ACCEPT_FIRST_MS - Date.now();
+    if (timeToConnect < 0) return false;
+    let isLate = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>(resolve => {
+      timer = setTimeout(() => {
+        isLate = true;
+        resolve(false);
+      }, timeToConnect);
+    });
+    const connecting = connectConverter(
+      iceServers,
+      () => !isLate && !isAbandoned(),
+      ringExpiresAt,
+      () => {
+        isConnected = true;
+        context.stopConnecting(callSid);
+        endWait();
+      },
+    );
+    try {
+      return await Promise.race([connecting, late]);
+    } finally {
+      clearTimeout(timer);
     }
+  };
+
+  log('started');
+  let isPrepared: boolean;
+  try {
+    // First what can fail or take long for reasons of this device: the call can still be passed on.
+    // The converter knows the connection by the device id.
+    await getSubscriptionDeviceId();
+    const iceServers = await fetchServers();
+    if (isAbandoned()) return await leave();
+    step = 'microphone';
+    await ensureMicrophonePermission();
+    if (isAbandoned()) return await leave();
+    isPrepared = await prepare(iceServers);
+    if (isPrepared) await waitForConnection();
   } catch (error) {
     if (isAbandoned()) return leave();
     logError(step, error);
@@ -337,12 +402,13 @@ export const answerWzzCall = async (
     return close(kind, AFTER_OFFER[kind]);
   }
   if (isAbandoned()) return leave();
-  if (!isAcceptFirst && webrtcEngine.hasConnectionFailed()) return close('failed', 'pass');
+  if (isPrepared && webrtcEngine.hasConnectionFailed()) return close('failed', 'pass');
+  if (!isPrepared) log('accept first');
 
   const claimed = await claim();
   if (typeof claimed !== 'string') return claimed;
 
-  if (isAcceptFirst || claimed === 'none') {
+  if (!isPrepared || claimed === 'none') {
     log('claimed without a connection');
     // Whatever the old connection reports no longer counts.
     setWebrtcConnectedHandler(null);

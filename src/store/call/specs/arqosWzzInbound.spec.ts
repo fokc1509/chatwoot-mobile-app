@@ -22,7 +22,9 @@ import callReducer, {
   clearActiveCall,
   clearLocalCall,
   removeCall,
+  setAudioRoute,
   setMuted,
+  setOnHold,
   setSpeakerOn,
 } from '../callSlice';
 
@@ -238,7 +240,14 @@ describe('answering', () => {
   it('offers, applies the answer and then accepts', async () => {
     const test = build();
     await expect(answerSlowly(test)).resolves.toEqual({ status: 'joined' });
-    expect(steps).toEqual(['rtcConfig', 'createOffer', 'rtcOffer', 'applyAnswer', 'acceptRtc']);
+    expect(steps).toEqual([
+      'rtcConfig',
+      'microphone',
+      'createOffer',
+      'rtcOffer',
+      'applyAnswer',
+      'acceptRtc',
+    ]);
     expect(service.rtcConfig).toHaveBeenCalledWith(7, 3);
     expect(engine.createOffer).toHaveBeenCalledWith(SERVERS, { requireRelay: true });
     expect(service.rtcOffer).toHaveBeenCalledWith(
@@ -350,6 +359,53 @@ describe('answering', () => {
     connect();
     await joining;
     expect(engine.setMuted).toHaveBeenLastCalledWith(true);
+  });
+
+  it.each<[string, () => void]>([
+    ['the offer', () => engine.createOffer.mockReturnValueOnce(new Promise(() => {}))],
+    ['rtc_offer', () => service.rtcOffer.mockReturnValueOnce(new Promise(() => {}))],
+  ])('accepts first once 4 seconds are left and %s is still open', async (_, arrange) => {
+    arrange();
+    const test = build(10_000);
+    const joining = test.answer();
+    await flush();
+    await wait(5_999);
+    expect(service.acceptRtc).not.toHaveBeenCalled();
+    await wait(1);
+    await expect(joining).resolves.toEqual({ status: 'joined' });
+    await flush();
+    expect(service.acceptRtc).toHaveBeenCalledTimes(1);
+    expect(engine.createOffer).toHaveBeenCalledTimes(2);
+    expect(service.rtcOffer.mock.calls.at(-1)![4]).toBe(Date.now() + 20_000);
+    expect(engine.applyAnswer).toHaveBeenCalledTimes(1);
+    connect();
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
+  });
+
+  it.each([
+    ['succeeds', (offer: ReturnType<typeof deferred<string>>) => offer.resolve('late')],
+    ['fails', (offer: ReturnType<typeof deferred<string>>) => offer.reject(noResponse)],
+  ])('ignores the replaced offer when it %s later', async (_, settle) => {
+    const old = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(old.promise);
+    const test = build(10_000);
+    const joining = test.answer();
+    await flush();
+    const canRetry = service.rtcOffer.mock.calls[0][5]!;
+    await wait(6_000);
+    expect(canRetry()).toBe(false);
+    settle(old);
+    await joining;
+    await flush();
+    expect(engine.applyAnswer.mock.calls).toEqual([['answer a=setup:active']]);
+    connect();
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
   });
 
   it('repeats the offer only during the turn and while the user wants the call', async () => {
@@ -770,6 +826,60 @@ describe('a converter without the connection of this device', () => {
     expect(notices()).toEqual([]);
   });
 
+  const reoffer = async (before: (test: Test) => void) => {
+    const test = build();
+    const joining = test.answer();
+    await flush();
+    before(test);
+    const offer = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(offer.promise);
+    connect();
+    await joining;
+    await flush();
+    engine.setSpeaker.mockClear();
+    engine.setHold.mockClear();
+    const finish = async () => {
+      await wait(200);
+      offer.resolve('answer');
+      await flush();
+    };
+    return { test, finish };
+  };
+  const route = (current: 'earpiece' | 'speaker' | 'bluetooth') =>
+    setAudioRoute({ current, available: ['earpiece', 'speaker', 'bluetooth'] });
+
+  // What the phone reports when the old session closes.
+  it.each(['earpiece', 'bluetooth'] as const)(
+    'restores the speaker after the phone fell back to %s',
+    async fallback => {
+      const { test, finish } = await reoffer(({ store }) => store.dispatch(route('speaker')));
+      test.store.dispatch(route(fallback));
+      await finish();
+      expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+    },
+  );
+
+  it('respects a route the user chose after that', async () => {
+    const { test, finish } = await reoffer(({ store }) => store.dispatch(route('speaker')));
+    test.store.dispatch(route('earpiece'));
+    await wait(200);
+    test.store.dispatch(route('bluetooth'));
+    await finish();
+    expect(engine.setSpeaker).not.toHaveBeenCalled();
+  });
+
+  it('does not turn on a speaker that was off', async () => {
+    const { finish } = await reoffer(() => {});
+    await finish();
+    expect(engine.setSpeaker).not.toHaveBeenCalled();
+  });
+
+  it('keeps the hold', async () => {
+    const { finish } = await reoffer(({ store }) => store.dispatch(setOnHold(true)));
+    await finish();
+    expect(engine.setHold.mock.calls).toEqual([[true]]);
+  });
+
   it('limits the audio even if the old connection had connected', async () => {
     const test = build();
     const joining = test.answer();
@@ -987,6 +1097,52 @@ describe('with less than 4 seconds of the turn left', () => {
     expectActive(test);
   });
 
+  it('closes without a request when the offer gets a 409', async () => {
+    service.rtcOffer.mockRejectedValueOnce(httpError(409));
+    const test = build(3_000);
+    await expect(test.answer()).resolves.toEqual({ status: 'joined' });
+    await flush();
+    expectClean(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([GONE]);
+  });
+
+  it.each<[string, (gate: Promise<never>) => void]>([
+    ['rtc_config', gate => service.rtcConfig.mockReturnValueOnce(gate)],
+    ['the microphone prompt', gate => askMicrophone.mockReturnValueOnce(gate)],
+  ])('leaves the pass to upstream when given up during %s', async (_, arrange) => {
+    const gate = deferred<never>();
+    arrange(gate.promise);
+    const test = build(3_000);
+    const joining = test.answer();
+    await flush();
+    const ending = giveUp(test);
+    gate.resolve(undefined as never);
+    await expect(joining).resolves.toEqual({ status: 'already_ended' });
+    await ending;
+    expectClean(test);
+    expect(service.acceptRtc).not.toHaveBeenCalled();
+    expect(requests()).toEqual(PASS);
+    expect(notices()).toEqual([]);
+  });
+
+  it('ends a call accepted after the user gave up, without an offer', async () => {
+    const accept = deferred<ArqosRtcState>();
+    service.acceptRtc.mockReturnValueOnce(accept.promise);
+    const test = build(3_000);
+    const joining = test.answer();
+    await flush();
+    const ending = giveUp(test);
+    accept.resolve('none');
+    await expect(joining).resolves.toEqual({ status: 'already_ended' });
+    await ending;
+    await wait(60_000);
+    expectClean(test);
+    expect(engine.createOffer).not.toHaveBeenCalled();
+    expect(requests()).toEqual(TERMINATE);
+    expect(notices()).toEqual([]);
+  });
+
   it('ends the call when the offer fails', async () => {
     service.rtcOffer.mockRejectedValueOnce(httpError(422));
     const test = build(3_000);
@@ -1018,7 +1174,8 @@ describe('findClaim', () => {
   it.each<[string, (ArqosCallState | null)[], string]>([
     ['rings until the last try', [RINGING, RINGING, RINGING], 'ringing'],
     ['arrives late', [RINGING, null, MINE], 'claimed'],
-    ['rang when the server last answered', [RINGING, null, null], 'ringing'],
+    ['rang, with no news since', [RINGING, null, null], 'unknown'],
+    ['rang at the last of the tries', [RINGING, null, RINGING], 'ringing'],
     ['cannot be looked up', [null, null, null], 'unknown'],
   ])('asks 3 times, 3 seconds apart, about a call that %s', async (_, states, expected) => {
     states.forEach(state =>
@@ -1035,6 +1192,38 @@ describe('findClaim', () => {
     await wait(3_000);
     await expect(finding).resolves.toBe(expected);
     expect(service.callState).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up 15 seconds after the start, whatever is still open', async () => {
+    const last = deferred<ArqosCallState>();
+    service.callState
+      .mockResolvedValueOnce(RINGING)
+      .mockResolvedValueOnce(RINGING)
+      .mockReturnValueOnce(last.promise);
+    let result: string | undefined;
+    find(build()).then(value => {
+      result = value;
+    });
+    await flush();
+    await wait(3_000);
+    await wait(3_000);
+    await wait(8_999);
+    expect(result).toBeUndefined();
+    await wait(1);
+    expect(result).toBe('unknown');
+  });
+
+  it('starts no lookup after that', async () => {
+    const first = deferred<ArqosCallState>();
+    service.callState.mockReturnValueOnce(first.promise);
+    const finding = find(build());
+    await flush();
+    await wait(15_000);
+    await expect(finding).resolves.toBe('unknown');
+    first.reject(noResponse);
+    await flush();
+    await wait(10_000);
+    expect(service.callState).toHaveBeenCalledTimes(1);
   });
 
   it('claims nothing for a user who signed out meanwhile', async () => {
