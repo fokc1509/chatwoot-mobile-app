@@ -230,6 +230,14 @@ export const isDeviceLocked = () => ChatwootCallsModule?.isDeviceLocked?.() ?? f
 // Excludes Android's lock-screen call activity.
 export const isAppInForeground = () => ChatwootCallsModule?.isAppInForeground?.() ?? true;
 
+// Android 14 can deny it, and a locked phone then rings with the screen off.
+export const canUseFullScreenIntent = () =>
+  Platform.OS !== 'android' || (ChatwootCallsModule?.canUseFullScreenIntent?.() ?? true);
+
+export const openFullScreenIntentSettings = () => {
+  if (Platform.OS === 'android') ChatwootCallsModule?.openFullScreenIntentSettings?.();
+};
+
 export const activateWebrtcAudio = () => ChatwootCallsModule?.activateWebrtcAudio?.();
 export const deactivateWebrtcAudio = () => ChatwootCallsModule?.deactivateWebrtcAudio?.();
 export const setTwilioAudioEnabled = (enabled: boolean) =>

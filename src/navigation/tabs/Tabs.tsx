@@ -36,6 +36,7 @@ import { dashboardAppActions } from '@/store/dashboard-app/dashboardAppActions';
 import { customAttributeActions } from '@/store/custom-attribute/customAttributeActions';
 import { accountActions } from '@/store/account/accountActions';
 import { clearSelection } from '@/store/conversation/conversationSelectedSlice';
+import { FullScreenCallPrompt } from '@/screens/call/FullScreenCallPrompt';
 import { runCallReadiness } from '@/screens/call/utils/callReadiness';
 import { RESULTS, checkNotifications, requestNotifications } from 'react-native-permissions';
 import { selectLigacaoAccess } from '@/store/ligacao/ligacaoSelectors';
@@ -197,6 +198,7 @@ export const Tabs = () => {
         )}
         <Tab.Screen name="Settings" options={{ headerShown: false }} component={SettingsStack} />
       </Tab.Navigator>
+      <FullScreenCallPrompt />
     </SideToolbarProvider>
   );
 };

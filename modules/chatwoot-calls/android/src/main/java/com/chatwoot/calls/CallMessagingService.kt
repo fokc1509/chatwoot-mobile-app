@@ -101,10 +101,7 @@ object CallNotification {
     val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
     val power = context.getSystemService(android.os.PowerManager::class.java)
     val covered = keyguard?.isKeyguardLocked == true || power?.isInteractive == false
-    if (!covered) return false
-    if (android.os.Build.VERSION.SDK_INT < 34) return true
-    return context.getSystemService(android.app.NotificationManager::class.java)
-      ?.canUseFullScreenIntent() == true
+    return covered && FullScreenIntentAccess.isAllowed(context)
   }
 
   private val deferred = java.util.concurrent.ConcurrentHashMap<String, Pair<Map<String, String>, Long>>()
@@ -220,8 +217,11 @@ object CallNotification {
       answerIntent(context, callSid, data)
     }
     if (fullScreen) {
+      val openCall = openAppIntent(context, callSid, data)
       builder
-        .setFullScreenIntent(openAppIntent(context, callSid, data), true)
+        .setFullScreenIntent(openCall, true)
+        // Android drops a denied full-screen intent; the tap must still open the call.
+        .setContentIntent(openCall)
         .setStyle(androidx.core.app.NotificationCompat.CallStyle.forIncomingCall(person, decline, answer))
     } else {
       // CallStyle requires foreground or full-screen delivery.

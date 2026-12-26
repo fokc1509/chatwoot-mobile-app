@@ -299,6 +299,13 @@ class ChatwootCallsModule : Module() {
       keyguard?.isKeyguardLocked ?: false
     }
 
+    Function("canUseFullScreenIntent") { ->
+      runCatching { FullScreenIntentAccess.isAllowed(context) }.getOrDefault(true)
+    }
+
+    Function("openFullScreenIntentSettings") { ->
+      runCatching { FullScreenIntentAccess.openSettings(context) }.getOrDefault(Unit)
+    }
 
     Function("setLockScreenCallSurfaceVisible") { visible: Boolean ->
       IncomingCallActivity.setCallScreenVisible(visible)

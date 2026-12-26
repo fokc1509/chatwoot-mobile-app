@@ -45,6 +45,8 @@ declare class ChatwootCallsModule extends NativeModule<ChatwootCallsModuleEvents
   setRecentsScreenshotEnabled?(enabled: boolean): void;
   isDeviceLocked?(): boolean;
   isAppInForeground?(): boolean;
+  canUseFullScreenIntent?(): boolean;
+  openFullScreenIntentSettings?(): void;
   isTelecomAvailable?(): boolean;
   hasNativeAudioRouting?(): boolean;
   startAppCallAudio?(): string | null;

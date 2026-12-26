@@ -418,7 +418,9 @@
         "OUTBOUND_FAILED": "Could not call from this inbox.",
         "ENDED": "The call has ended.",
         "PREVIOUS_ENDING": "Please wait, the previous call is still being ended.",
-        "CALL_AUTHORIZED": "Call (authorized)"
+        "CALL_AUTHORIZED": "Call (authorized)",
+        "FULL_SCREEN_TITLE": "Turn on calls on the locked screen",
+        "FULL_SCREEN_BODY": "Without this permission the phone rings, but the screen stays off and you cannot answer."
       }
     },
     "VOICE_WIDGET": {
