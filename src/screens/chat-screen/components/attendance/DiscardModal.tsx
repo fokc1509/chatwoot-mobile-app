@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import type { DiscardBucket } from '@/store/attendance/attendanceTypes';
 import {
   DISCARD_MOTIVO_KEYS,
@@ -44,6 +44,7 @@ export const DiscardModal = ({
   onSubmit,
   onCancel,
 }: DiscardModalProps) => {
+  const tailwind = useTailwind();
   const [form, setForm] = useState<DiscardFormState>(INITIAL_DISCARD_FORM);
   const [outroError, setOutroError] = useState(false);
 
@@ -169,6 +170,7 @@ export const DiscardModal = ({
               editable={!submitting}
               placeholder={I18n.t('ATTENDANCE.DISCARD_MODAL.OUTRO_PLACEHOLDER')}
               placeholderTextColor={tailwind.color('text-gray-700')}
+              keyboardAppearance={tailwind.isDark ? 'dark' : 'light'}
               style={tailwind.style(
                 'mt-2 px-3 py-2 rounded-[12px] border border-blackA-A4 text-md text-gray-950',
               )}

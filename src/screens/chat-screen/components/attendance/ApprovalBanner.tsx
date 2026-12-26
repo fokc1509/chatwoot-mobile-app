@@ -10,7 +10,7 @@ import type {
   AttendanceStatus,
 } from '@/store/attendance/attendanceTypes';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import {
@@ -27,6 +27,7 @@ import {
  * status/lastActivityAt change; fetch errors simply hide the banner.
  */
 export const ApprovalBanner = ({ conversationId }: { conversationId: number }) => {
+  const tailwind = useTailwind();
   const dispatch = useAppDispatch();
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
   const refreshKey = approvalRefreshKey(conversation);

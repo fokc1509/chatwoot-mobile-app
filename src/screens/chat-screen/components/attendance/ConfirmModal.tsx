@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 're
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { LigacaoButton } from '@/screens/ligacoes/components/LigacaoButton';
 
 interface AttendanceModalShellProps {
@@ -35,6 +35,7 @@ export const AttendanceModalShell = ({
   onDismiss,
   children,
 }: AttendanceModalShellProps) => {
+  const tailwind = useTailwind();
   const requestClose = () => {
     if (!submitting) onCancel();
   };
@@ -91,16 +92,19 @@ export const ConfirmModal = ({
   submitting,
   onConfirm,
   onCancel,
-}: ConfirmModalProps) => (
-  <AttendanceModalShell
-    visible={visible}
-    title={I18n.t(`ATTENDANCE.${scope}.TITLE`)}
-    submitting={submitting}
-    confirmLabel={I18n.t(`ATTENDANCE.${scope}.CONFIRM`)}
-    onConfirm={onConfirm}
-    onCancel={onCancel}>
-    <Text style={tailwind.style('text-sm text-gray-800')}>
-      {I18n.t(`ATTENDANCE.${scope}.DESC`)}
-    </Text>
-  </AttendanceModalShell>
-);
+}: ConfirmModalProps) => {
+  const tailwind = useTailwind();
+  return (
+    <AttendanceModalShell
+      visible={visible}
+      title={I18n.t(`ATTENDANCE.${scope}.TITLE`)}
+      submitting={submitting}
+      confirmLabel={I18n.t(`ATTENDANCE.${scope}.CONFIRM`)}
+      onConfirm={onConfirm}
+      onCancel={onCancel}>
+      <Text style={tailwind.style('text-sm text-gray-800')}>
+        {I18n.t(`ATTENDANCE.${scope}.DESC`)}
+      </Text>
+    </AttendanceModalShell>
+  );
+};

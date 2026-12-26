@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import I18n from '@/i18n';
 import { OptionSheet, type SheetOption } from '@/screens/meta-templates/components/OptionSheet';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { AttendanceModalShell } from './ConfirmModal';
 import {
   EMPTY_VISITA_FORM,
@@ -44,6 +44,7 @@ const VisitaField = ({
   disabled,
   onChange,
 }: VisitaFieldProps) => {
+  const tailwind = useTailwind();
   const [open, setOpen] = useState(false);
   const display = valueLabel || placeholder;
 
@@ -106,6 +107,7 @@ export const AgendarVisitaModal = ({
   onSubmit,
   onCancel,
 }: AgendarVisitaModalProps) => {
+  const tailwind = useTailwind();
   const [{ form }, dispatchDraft] = useReducer(visitaDraftReducer, {
     form: EMPTY_VISITA_FORM,
     touched: false,

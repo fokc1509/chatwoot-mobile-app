@@ -6,7 +6,7 @@ import { useAppDispatch, useAppSelector } from '@/hooks';
 import { attendanceActions, narrowAttendanceError } from '@/store/attendance/attendanceActions';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { Message } from '@/types';
 import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
@@ -21,6 +21,7 @@ export type OptionsBubbleProps = {
 
 /** Port of cw-arqos OptionsBubble.vue: markdown content + one button per `input_select` item. */
 export const OptionsBubble = ({ item, variant }: OptionsBubbleProps) => {
+  const tailwind = useTailwind();
   const dispatch = useAppDispatch();
   const { open } = useAttendanceFlow();
   const { conversationId, content, private: isPrivate } = item;

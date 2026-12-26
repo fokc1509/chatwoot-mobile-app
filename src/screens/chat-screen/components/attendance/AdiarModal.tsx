@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { adiarValid } from './attendanceFlowViewModel';
 import { AttendanceModalShell } from './ConfirmModal';
 
@@ -37,6 +37,7 @@ export const AdiarModal = ({
   onAgendarVisita,
   onDismiss,
 }: AdiarModalProps) => {
+  const tailwind = useTailwind();
   const [motivo, setMotivo] = useState('');
 
   useEffect(() => {
@@ -95,6 +96,7 @@ export const AdiarModal = ({
         textAlignVertical="top"
         placeholder={I18n.t(`ATTENDANCE.${scope}.PLACEHOLDER`)}
         placeholderTextColor={tailwind.color('text-gray-700')}
+        keyboardAppearance={tailwind.isDark ? 'dark' : 'light'}
         style={tailwind.style(
           'mt-2 min-h-[88px] max-h-[160px] p-3 rounded-[12px] border border-blackA-A4 text-md text-gray-950',
         )}
