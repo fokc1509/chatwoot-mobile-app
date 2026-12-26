@@ -38,6 +38,12 @@ export type LiveCall = {
   answeredAt?: number;
   systemUuid?: string;
   systemUiFailed?: boolean;
+  // Set when the Arqos server, not upstream's call API, controls the call.
+  backend?: 'arqos';
+  // End of this user's turn to answer, in milliseconds.
+  ringExpiresAt?: number;
+  // Conversation number shown to users; conversationId is the database id.
+  conversationDisplayId?: number;
 };
 
 export type LiveCallInput = Omit<LiveCall, 'isActive' | 'addedAt'> & {

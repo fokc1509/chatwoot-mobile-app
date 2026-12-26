@@ -27,4 +27,14 @@ export type Inbox = {
   } | null;
   // Legacy flag (`custom_button_labels`), only a fallback when the setting is absent.
   customButtonLabels?: { enabled?: boolean } | null;
+  // Arqos calls on API inboxes (camelCased `calling_enabled` and `whatsapp_calling_config`).
+  callingEnabled?: boolean;
+  whatsappCallingConfig?: {
+    id?: number;
+    // 'meta' or 'wzz'.
+    provider?: string;
+    enabled?: boolean;
+    defaultAgentId?: number | null;
+    teamId?: number | null;
+  } | null;
 };
