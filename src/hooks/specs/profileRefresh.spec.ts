@@ -14,7 +14,7 @@ jest.mock('react-native', () => ({
   AppState: { addEventListener: jest.fn() },
 }));
 jest.mock('@/store/auth/authActions', () => ({
-  authActions: { getProfile: jest.fn(() => 'getProfile-thunk') },
+  authActions: { refreshProfile: jest.fn(() => 'refreshProfile-thunk') },
 }));
 
 const addEventListener = AppState.addEventListener as jest.Mock;
@@ -53,7 +53,7 @@ describe('registerProfileRefresh', () => {
     at(61, 'active');
     at(90, 'active');
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatch).toHaveBeenCalledWith('getProfile-thunk');
+    expect(dispatch).toHaveBeenCalledWith('refreshProfile-thunk');
     at(121, 'active');
     expect(dispatch).toHaveBeenCalledTimes(2);
   });

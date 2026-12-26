@@ -51,6 +51,11 @@ export const authActions = {
     AuthService.getProfile(),
   ),
 
+  /** Arqos: same as getProfile for a background refresh, which fails without a toast. */
+  refreshProfile: createAsyncThunk<ProfileResponse>('auth/refreshProfile', () =>
+    AuthService.getProfile(),
+  ),
+
   resetPassword: createAuthThunk<ResetPasswordResponse, ResetPasswordPayload>(
     'auth/resetPassword',
     AuthService.resetPassword,

@@ -68,7 +68,7 @@ export class AuthService {
     };
   }
   static async getProfile(): Promise<ProfileResponse> {
-    // Arqos: also refetched on every return to the foreground, where a toast would be noise.
+    // Arqos: the thunk decides whether an error is shown (getProfile does, refreshProfile not).
     const response = await apiService.get<ProfileResponse>('profile', {
       skipGlobalErrorHandler: true,
     });

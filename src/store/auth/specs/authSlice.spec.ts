@@ -303,4 +303,20 @@ describe('Auth Slice', () => {
       expect(state.error).toBe(error);
     });
   });
+
+  describe.each(['getProfile', 'refreshProfile'] as const)('%s fulfilled', name => {
+    const fulfilled = {
+      type: `auth/${name}/fulfilled`,
+      payload: { ...loggedInState.user, name: 'New Name' },
+    };
+
+    it('updates the signed-in user', () => {
+      expect(authReducer(loggedInState, fulfilled).user?.name).toBe('New Name');
+    });
+
+    it('does not bring the user back when it arrives after a logout', () => {
+      const loggedOut = authReducer(loggedInState, logout());
+      expect(authReducer(loggedOut, fulfilled).user).toBeNull();
+    });
+  });
 });

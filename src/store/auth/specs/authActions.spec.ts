@@ -1,11 +1,13 @@
 import { authActions } from '@/store/auth/authActions';
 import { AuthService } from '@/store/auth/authService';
+import { showToast } from '@/utils/toastUtils';
 import { mockUser } from './authMockData';
 
 // Mock the entire AuthService module
 jest.mock('@/store/auth/authService', () => ({
   AuthService: {
     login: jest.fn(),
+    getProfile: jest.fn(),
   },
 }));
 
@@ -82,6 +84,26 @@ describe('Auth Actions', () => {
       // Check if correct actions were dispatched
       const actions = dispatch.mock.calls.map(call => call[0].type);
       expect(actions).toEqual([authActions.login.pending.type, authActions.login.rejected.type]);
+    });
+  });
+
+  describe('profile fetches that fail', () => {
+    const errors = [
+      ['offline', new Error('Network Error')],
+      ['a 5xx', Object.assign(new Error('HTTP 503'), { response: { status: 503, data: {} } })],
+    ] as const;
+
+    it.each(errors)('refreshProfile rejects without a toast (%s)', async (_name, error) => {
+      (AuthService.getProfile as jest.Mock).mockRejectedValueOnce(error);
+      const result = await authActions.refreshProfile()(jest.fn(), jest.fn(), undefined);
+      expect(result.type).toBe(authActions.refreshProfile.rejected.type);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it.each(errors)('getProfile still tells the user (%s)', async (_name, error) => {
+      (AuthService.getProfile as jest.Mock).mockRejectedValueOnce(error);
+      await authActions.getProfile()(jest.fn(), jest.fn(), undefined);
+      expect(showToast).toHaveBeenCalledWith({ message: 'ERRORS.COMMON_ERROR' });
     });
   });
 });

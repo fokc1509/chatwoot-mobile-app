@@ -2,7 +2,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { authActions } from './authActions';
 import { User } from '@/types/User';
 import type { WorkPreferences } from '@/types/common/AvailabilityStatus';
-import { AuthHeaders, VerificationChannel } from './authTypes';
+import { AuthHeaders, ProfileResponse, VerificationChannel } from './authTypes';
 export interface AuthState {
   user: User | null;
   accessToken: string | null;
@@ -29,6 +29,23 @@ const initialState: AuthState = {
   mfaToken: null,
   verificationChannel: null,
 };
+const mergeProfile = (state: AuthState, action: PayloadAction<ProfileResponse>) => {
+  // Arqos: a response that lands after a logout must not bring the user back.
+  if (!state.user) return;
+  // Keep the locally selected account if a switch's profile refresh resolves with a
+  // stale account_id, but only while it's still a member account; otherwise adopt the
+  // refreshed active account (e.g. access to the previous account was removed).
+  const activeAccountId = state.user.account_id;
+  const mergedUser = { ...state.user, ...action.payload } as User;
+  const keepLocalAccount =
+    activeAccountId != null &&
+    (mergedUser.accounts ?? []).some(account => Number(account.id) === Number(activeAccountId));
+  state.user = {
+    ...mergedUser,
+    ...(keepLocalAccount ? { account_id: activeAccountId } : {}),
+  };
+};
+
 export const authSlice = createSlice({
   name: 'auth',
   initialState,
@@ -140,22 +157,8 @@ export const authSlice = createSlice({
           state.verificationChannel = null;
         }
       })
-      .addCase(authActions.getProfile.fulfilled, (state, action) => {
-        // Keep the locally selected account if a switch's profile refresh resolves with a
-        // stale account_id, but only while it's still a member account; otherwise adopt the
-        // refreshed active account (e.g. access to the previous account was removed).
-        const activeAccountId = state.user?.account_id;
-        const mergedUser = { ...state.user, ...action.payload } as User;
-        const keepLocalAccount =
-          activeAccountId != null &&
-          (mergedUser.accounts ?? []).some(
-            account => Number(account.id) === Number(activeAccountId),
-          );
-        state.user = {
-          ...mergedUser,
-          ...(keepLocalAccount ? { account_id: activeAccountId } : {}),
-        };
-      })
+      .addCase(authActions.getProfile.fulfilled, mergeProfile)
+      .addCase(authActions.refreshProfile.fulfilled, mergeProfile)
       .addCase(authActions.login.rejected, (state, action) => {
         state.uiFlags.isLoggingIn = false;
         state.error = action.payload?.errors[0] ?? null;

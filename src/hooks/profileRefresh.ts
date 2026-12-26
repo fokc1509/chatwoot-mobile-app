@@ -22,7 +22,7 @@ export const registerProfileRefresh = (dispatch: Dispatch): (() => void) => {
     const now = Date.now();
     if (status !== 'active' || !shouldRefreshProfile(lastRefreshAt, now)) return;
     lastRefreshAt = now;
-    dispatch(authActions.getProfile());
+    dispatch(authActions.refreshProfile());
   });
   return () => subscription.remove();
 };
