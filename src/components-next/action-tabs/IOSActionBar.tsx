@@ -2,6 +2,7 @@ import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import * as DropdownMenu from 'zeego/dropdown-menu';
+import { ARQOS_DISABLE_BULK_STATUS } from '@/constants/arqos';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { setCurrentState } from '@/store/conversation/conversationHeaderSlice';
 import { clearSelection, selectSelectedIds } from '@/store/conversation/conversationSelectedSlice';
@@ -48,6 +49,7 @@ export const IOSActionBar = ({ barLeft, bottom }: { barLeft: number; bottom: num
     navigation.navigate('BulkPicker', { kind });
   };
   const setStatus = (status: ConversationStatus) => {
+    if (ARQOS_DISABLE_BULK_STATUS) return;
     const ids = getBulkStatusIds(status, selectedIds);
     if (ids.length === 0) return;
     bulk({ fields: { status } }, ids);
@@ -97,26 +99,27 @@ export const IOSActionBar = ({ barLeft, bottom }: { barLeft: number; bottom: num
           enabled={hasSelection}
         />
       </Pressable>
-      {menu(
-        <ToolbarButton
-          label={i18n.t('CONVERSATION.BULK.STATUS')}
-          glyph={CheckCircleIcon}
-          enabled={hasSelection}
-        />,
-        <DropdownMenu.Group>
-          <MenuLabel>{i18n.t('CONVERSATION.CHANGE_STATUS')}</MenuLabel>
-          {STATUS_OPTIONS.map(option => (
-            <DropdownMenu.Item key={`status-${option.id}`} onSelect={() => setStatus(option.id)}>
-              <DropdownMenu.ItemIcon ios={{ name: option.icon as never }} />
-              <DropdownMenu.ItemTitle>
-                {i18n.t(
-                  `CONVERSATION.ASSIGNEE.STATUS.OPTIONS.${StatusOptions[option.id].toUpperCase()}`,
-                )}
-              </DropdownMenu.ItemTitle>
-            </DropdownMenu.Item>
-          ))}
-        </DropdownMenu.Group>,
-      )}
+      {!ARQOS_DISABLE_BULK_STATUS &&
+        menu(
+          <ToolbarButton
+            label={i18n.t('CONVERSATION.BULK.STATUS')}
+            glyph={CheckCircleIcon}
+            enabled={hasSelection}
+          />,
+          <DropdownMenu.Group>
+            <MenuLabel>{i18n.t('CONVERSATION.CHANGE_STATUS')}</MenuLabel>
+            {STATUS_OPTIONS.map(option => (
+              <DropdownMenu.Item key={`status-${option.id}`} onSelect={() => setStatus(option.id)}>
+                <DropdownMenu.ItemIcon ios={{ name: option.icon as never }} />
+                <DropdownMenu.ItemTitle>
+                  {i18n.t(
+                    `CONVERSATION.ASSIGNEE.STATUS.OPTIONS.${StatusOptions[option.id].toUpperCase()}`,
+                  )}
+                </DropdownMenu.ItemTitle>
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Group>,
+        )}
     </ActionTabBarBackground>
   );
 };

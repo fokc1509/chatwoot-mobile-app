@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
+import { ARQOS_DISABLE_BULK_STATUS } from '@/constants/arqos';
 import { useContainerWidth, useRefsContext } from '@/context';
 import { IOS_DESIGN, useHaptic, useScaleAnimation } from '@/utils';
 import { Icon } from '../common';
@@ -121,11 +122,15 @@ export const ActionTabs = () => {
       icon: <ActionUserIcon />,
       onPress: handleBulkChangeAssignee,
     },
-    {
-      action: 'assign_team',
-      icon: <ActionStatusIcon />,
-      onPress: handleBulkChangeStatus,
-    },
+    ...(ARQOS_DISABLE_BULK_STATUS
+      ? []
+      : [
+          {
+            action: 'assign_team',
+            icon: <ActionStatusIcon />,
+            onPress: handleBulkChangeStatus,
+          },
+        ]),
   ];
 
   if (IOS_DESIGN) {

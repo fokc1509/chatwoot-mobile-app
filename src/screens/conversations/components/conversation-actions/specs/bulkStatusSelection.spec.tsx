@@ -17,6 +17,12 @@ import type { Conversation } from '@/types';
 
 import { UpdateStatus } from '../UpdateStatus';
 
+const mockArqos = { ARQOS_DISABLE_BULK_STATUS: true };
+jest.mock('@/constants/arqos', () => ({
+  get ARQOS_DISABLE_BULK_STATUS() {
+    return mockArqos.ARQOS_DISABLE_BULK_STATUS;
+  },
+}));
 jest.mock('react-native-reanimated', () => {
   const { View, Text } = jest.requireActual('react-native');
   return { __esModule: true, default: { View, Text } };
@@ -99,8 +105,33 @@ const renderInSelectMode = (element: React.ReactElement) => {
   return { root: renderer.root, state: () => store.getState() as unknown as RootState };
 };
 
-describe('bulk status change', () => {
+describe('bulk status change disabled (Arqos)', () => {
   beforeEach(() => mockBulkAction.mockClear());
+
+  it('renders no Status action in the iOS bar, only labels and assignment', () => {
+    const { root } = renderInSelectMode(<IOSActionBar barLeft={0} bottom={0} />);
+    const labels = root
+      .findAll(node => (node.type as unknown) === 'ToolbarButton')
+      .map(node => node.props.label);
+    expect(labels).toEqual(['CONVERSATION.BULK.LABEL', 'CONVERSATION.BULK.ASSIGN']);
+    expect(root.findAllByType(DropdownMenu.Item)).toHaveLength(0);
+  });
+
+  it('changes no status from the sheet while conversations are marked', () => {
+    const { root } = renderInSelectMode(<UpdateStatus />);
+    act(() => root.findAll(node => !!node.props.onPress)[0].props.onPress());
+    expect(mockBulkAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('bulk status change with the Arqos switch off', () => {
+  beforeEach(() => {
+    mockArqos.ARQOS_DISABLE_BULK_STATUS = false;
+    mockBulkAction.mockClear();
+  });
+  afterEach(() => {
+    mockArqos.ARQOS_DISABLE_BULK_STATUS = true;
+  });
 
   const expectSelectModeLeftClean = (state: RootState) => {
     expect(mockBulkAction).toHaveBeenCalledWith(expect.objectContaining({ ids: [10] }));

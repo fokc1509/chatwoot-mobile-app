@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { ARQOS_DISABLE_BULK_STATUS } from '@/constants/arqos';
 import { useRefsContext } from '@/context';
 import { ConversationStatus, StatusCollection } from '@/types';
 import { getStatusTypeIcon, useHaptic } from '@/utils';
@@ -143,6 +144,7 @@ export const UpdateStatus = ({ runAfterDismiss }: UpdateStatusProps) => {
   const handleStatusPress = (status: ConversationStatus) => {
     hapticSelection?.();
     if (isMultipleConversationsSelected) {
+      if (ARQOS_DISABLE_BULK_STATUS) return;
       const ids = getBulkStatusIds(status, selectedIds);
       if (ids.length === 0) return;
       const payload = { type: 'Conversation', ids, fields: { status } };
