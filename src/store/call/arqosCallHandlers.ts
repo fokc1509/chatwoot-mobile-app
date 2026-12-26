@@ -9,7 +9,7 @@ import type { AppDispatch, RootState } from '@/store';
 
 import { stopConnecting } from './arqosCallActions';
 import { arqosCallEvents } from './arqosCallEvents';
-import { addCall, markCallDismissed, removeCall } from './callSlice';
+import { addCall, dismissCall, markCallDismissed, removeCall } from './callSlice';
 
 type Store = {
   dispatch: AppDispatch;
@@ -20,8 +20,9 @@ type Store = {
 /** Applies the `whatsapp_call.*` realtime events to the call store. */
 export const arqosCallHandlers = {
   // Not gated by the user's availability: the server rings an offline assignee on purpose.
-  incoming(store: Store, event: ArqosIncomingEvent) {
-    const decision = arqosCallEvents.onIncoming(store.getState(), event, Date.now());
+  // `now` is the moment its `ring_seconds` count from.
+  incoming(store: Store, event: ArqosIncomingEvent, now = Date.now()) {
+    const decision = arqosCallEvents.onIncoming(store.getState(), event, now);
     callLogger.debug(`arqos incoming: ${decision.action}`, event.call_id);
     if (decision.action === 'add') store.dispatch(addCall(decision.call));
     if (decision.action === 'refresh') {
@@ -31,13 +32,14 @@ export const arqosCallHandlers = {
     }
   },
 
-  // Not dismissed: the queue may ring this user again for the same call.
+  // Dismissed: the queue never rings a user twice for the same call, but the pending list may
+  // still show it.
   withdrawn(store: Store, event: ArqosWithdrawnEvent) {
     const decision = arqosCallEvents.onWithdrawn(store.getState(), event);
     callLogger.debug(`arqos withdrawn: ${decision.action}`, event.call_id);
     if (decision.action !== 'remove') return;
     systemCall.endedBySid(store, decision.callSid, 'unanswered');
-    store.dispatch(removeCall(decision.callSid));
+    store.dispatch(dismissCall(decision.callSid));
   },
 
   /** `hangupIfLocal` cancels a pending join and releases the audio when this device owns it. */

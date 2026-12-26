@@ -78,7 +78,7 @@ test('syncs when the app comes to the foreground', () => {
   changeAppState('background');
   expect(syncPending).not.toHaveBeenCalled();
   changeAppState('active');
-  expect(syncPending).toHaveBeenCalledTimes(1);
+  expect(syncPending.mock.calls).toEqual([[store]]);
 });
 
 test('polls every 3 seconds only while an Arqos call rings', () => {
@@ -89,7 +89,10 @@ test('polls every 3 seconds only while an Arqos call rings', () => {
   store.dispatch({ type: 'test/anything' });
   expect(jest.getTimerCount()).toBe(1);
   jest.advanceTimersByTime(6_000);
-  expect(syncPending).toHaveBeenCalledTimes(2);
+  expect(syncPending.mock.calls).toEqual([
+    [store, { isPoll: true }],
+    [store, { isPoll: true }],
+  ]);
   store.dispatch(setIsJoining('c1'));
   expect(jest.getTimerCount()).toBe(0);
   store.dispatch(setIsJoining(false));

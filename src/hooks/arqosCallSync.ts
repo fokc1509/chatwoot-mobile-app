@@ -25,6 +25,9 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
   const sync = () => {
     arqosCallSync.syncPending(store);
   };
+  const pollPending = () => {
+    arqosCallSync.syncPending(store, { isPoll: true });
+  };
   let syncedAccountId: number | null = null;
   let poll: ReturnType<typeof setInterval> | null = null;
   const stopPolling = () => {
@@ -40,7 +43,7 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
     const accountChanged = accountId !== syncedAccountId;
     syncedAccountId = accountId;
     if (!selectHasRingingArqosCall(state)) stopPolling();
-    else if (!poll) poll = setInterval(sync, ARQOS_CALL_POLL_INTERVAL_MS);
+    else if (!poll) poll = setInterval(pollPending, ARQOS_CALL_POLL_INTERVAL_MS);
     if (accountChanged && accountId) sync();
   };
 

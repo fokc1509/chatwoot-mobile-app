@@ -168,14 +168,14 @@ test('invalid events never ring', () => {
   expect(calls().calls).toEqual([]);
 });
 
-test('a withdrawn ring leaves the store and the system screen, and may ring again', () => {
+test('a withdrawn ring leaves the store and the system screen, and does not ring again', () => {
   incoming();
   store.dispatch(setSystemUuid({ callSid: SID, systemUuid: 'uuid' }));
   send('whatsapp_call.withdrawn');
   expect(calls().calls).toEqual([]);
   expect(native!.callKitEndCall).toHaveBeenCalledWith('uuid', 'unanswered');
   incoming();
-  expect(calls().calls).toHaveLength(1);
+  expect(calls().calls).toEqual([]);
 });
 
 test('a withdrawal during the claim leaves the outcome to the server', async () => {

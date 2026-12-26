@@ -1,6 +1,7 @@
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
+import { systemCall } from '@/services/voice/systemCall';
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
@@ -13,6 +14,7 @@ import {
   selectHasArqosMetaInbox,
 } from './arqosCallSelectors';
 import { selectCalls } from './callSelectors';
+import { removeCall } from './callSlice';
 
 type Store = {
   dispatch: AppDispatch;
@@ -54,20 +56,27 @@ const sessionOf = (state: RootState) => {
   return userId && accountId ? `${userId}:${accountId}` : null;
 };
 
-let sessionInFlight: string | null = null;
+let inFlight: { session: string; syncAgain: boolean } | null = null;
 
 export const arqosCallSync = {
   /**
    * Recovers calls whose events were missed: rings the ones the server lists and drops the ones
-   * it no longer does, such as one answered on the user's computer. Never rejects.
+   * it no longer does, such as one answered on the user's computer. Asked during a request, it
+   * syncs once more afterwards, since that request may miss what is new; a poll tick does not.
+   * Never rejects.
    */
-  async syncPending(store: Store): Promise<void> {
+  async syncPending(store: Store, { isPoll = false } = {}): Promise<void> {
     const state = store.getState();
     const session = sessionOf(state);
-    if (!session || session === sessionInFlight || !selectHasArqosMetaInbox(state)) return;
+    if (!session || !selectHasArqosMetaInbox(state)) return;
+    if (inFlight?.session === session) {
+      if (!isPoll) inFlight.syncAgain = true;
+      return;
+    }
     const requestedAt = Date.now();
     const knownBefore = new Set(selectCalls(state).map(call => call.callSid));
-    sessionInFlight = session;
+    const request = { session, syncAgain: false };
+    inFlight = request;
     try {
       const pending = await ArqosCallService.pending();
       const current = store.getState();
@@ -77,20 +86,22 @@ export const arqosCallSync = {
       add
         // Withdrawn or expired during the request: the list is older than that.
         .filter(item => present.has(item.call_id) || !knownBefore.has(item.call_id))
-        .forEach(item => arqosCallHandlers.incoming(store, item));
-      selectCalls(current)
-        .filter(call => remove.includes(call.callSid))
-        .forEach(call =>
-          arqosCallHandlers.withdrawn(store, {
-            call_id: call.callSid,
-            conversation_id: call.conversationDisplayId ?? 0,
-            account_id: call.accountId ?? 0,
-          }),
-        );
+        // The turn ended while the answer was on its way.
+        .filter(item => requestedAt + (item.ring_seconds ?? 0) * 1000 > Date.now())
+        .forEach(item => arqosCallHandlers.incoming(store, item, requestedAt));
+      // Not dismissed: only the server's own events say that a call is over for this user.
+      remove.forEach(callSid => {
+        callLogger.debug('arqos pending: no longer listed', callSid);
+        systemCall.endedBySid(store, callSid, 'unanswered');
+        store.dispatch(removeCall(callSid));
+      });
     } catch (error) {
       callLogger.debug(`arqos pending: failed (${getHttpStatus(error)})`, '-');
     } finally {
-      if (sessionInFlight === session) sessionInFlight = null;
+      if (inFlight === request) inFlight = null;
+    }
+    if (request.syncAgain && sessionOf(store.getState()) === session) {
+      await arqosCallSync.syncPending(store);
     }
   },
 };

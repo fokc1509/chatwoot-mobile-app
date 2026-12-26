@@ -14,6 +14,7 @@ import callReducer, {
   setIsJoining,
 } from '../callSlice';
 import type { LiveCallInput } from '../callTypes';
+import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync, reconcileArqosPending } from '../arqosCallSync';
 
 jest.mock('@/services/voice/arqos/arqosCallService', () => ({
@@ -75,8 +76,11 @@ const build = (inboxes: { id: number }[] = [META_INBOX]) =>
     }),
   });
 type TestStore = ReturnType<typeof build>;
-const sync = (store: TestStore) =>
-  arqosCallSync.syncPending(store as unknown as Parameters<typeof arqosCallSync.syncPending>[0]);
+const sync = (store: TestStore, options?: { isPoll: boolean }) =>
+  arqosCallSync.syncPending(
+    store as unknown as Parameters<typeof arqosCallSync.syncPending>[0],
+    options,
+  );
 const sids = (store: TestStore) => store.getState().calls.calls.map(call => call.callSid);
 const holdRequest = () => {
   let settle!: { resolve: (calls: ArqosPendingCall[]) => void; reject: (error: Error) => void };
@@ -215,16 +219,67 @@ describe('arqosCallSync.syncPending', () => {
     expect(sids(store)).toEqual([SID]);
   });
 
-  it('makes one request at a time and recovers after a failure', async () => {
+  it.each([
+    ['answers', (request: ReturnType<ReturnType<typeof holdRequest>>) => request.resolve([])],
+    [
+      'fails',
+      (request: ReturnType<ReturnType<typeof holdRequest>>) =>
+        request.reject(new Error('Network Error')),
+    ],
+  ])('syncs exactly once more when asked during a request that %s', async (_, settle) => {
     const store = build();
     const request = holdRequest();
     const first = sync(store);
     await sync(store);
-    expect(fetchPending).toHaveBeenCalledTimes(1);
-    request().reject(new Error('Network Error'));
-    await first;
     await sync(store);
+    expect(fetchPending).toHaveBeenCalledTimes(1);
+    fetchPending.mockResolvedValueOnce([pendingCall()]);
+    settle(request());
+    await first;
     expect(fetchPending).toHaveBeenCalledTimes(2);
+    expect(sids(store)).toEqual([SID]);
+  });
+
+  it('does not repeat for a poll tick during a request', async () => {
+    const store = build();
+    const request = holdRequest();
+    const first = sync(store);
+    await sync(store, { isPoll: true });
+    request().resolve([]);
+    await first;
+    expect(fetchPending).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the deadline from the request, not from the answer', async () => {
+    const store = build();
+    const request = holdRequest();
+    const syncing = sync(store);
+    now.mockReturnValue(NOW + 4_000);
+    request().resolve([
+      pendingCall({ ring_seconds: 12 }),
+      pendingCall({ call_id: 'over', ring_seconds: 4 }),
+    ]);
+    await syncing;
+    expect(store.getState().calls.calls).toEqual([
+      expect.objectContaining({ callSid: SID, ringExpiresAt: NOW + 12_000 }),
+    ]);
+  });
+
+  it('does not ring a call that the server withdrew but still lists', async () => {
+    const store = build();
+    store.dispatch(addCall(ringing()));
+    arqosCallHandlers.withdrawn(
+      store as unknown as Parameters<typeof arqosCallHandlers.withdrawn>[0],
+      {
+        call_id: SID,
+        conversation_id: 42,
+        account_id: 1,
+      },
+    );
+    expect(sids(store)).toEqual([]);
+    fetchPending.mockResolvedValueOnce([pendingCall()]);
+    await sync(store);
+    expect(sids(store)).toEqual([]);
   });
 
   it('keeps a call that the socket delivered during a slow request', async () => {
