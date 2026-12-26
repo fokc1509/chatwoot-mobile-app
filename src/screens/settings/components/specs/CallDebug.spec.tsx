@@ -2,7 +2,7 @@ import React from 'react';
 import { Switch, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { isRelayForced, setLastCallStats, setRelayForced } from '@/services/voice/callDebug';
+import { isRelayForced, resetCallDebug, setLastCallStats } from '@/services/voice/callDebug';
 import { getAppIdentity } from '@/utils/appIdentity';
 
 import { CallDebug } from '../CallDebug';
@@ -24,7 +24,7 @@ const key = (name: string) => `SETTINGS.CALL_DEBUG.${name}`;
 
 beforeEach(() => {
   useVariant(true);
-  setRelayForced(false);
+  resetCallDebug();
 });
 afterEach(() => act(() => tree.unmount()));
 
@@ -53,6 +53,17 @@ it('shows the last values', () => {
     key('ROUTE'),
     'relay → srflx (udp)',
   ]);
+});
+
+it('tells how the relay is reached', () => {
+  setLastCallStats({
+    localCandidate: 'relay',
+    remoteCandidate: 'srflx',
+    protocol: 'udp',
+    relayProtocol: 'tls',
+  });
+  render();
+  expect(texts().pop()).toBe('relay/tls → srflx (udp)');
 });
 
 it('marks the values that are missing', () => {

@@ -4,6 +4,7 @@ import {
   getLastCallStats,
   isCallDebugAvailable,
   isRelayForced,
+  resetCallDebug,
   setLastCallStats,
   setRelayForced,
   wzzOfferOptions,
@@ -15,7 +16,7 @@ const useVariant = (isDev: boolean) => (getAppIdentity as jest.Mock).mockReturnV
 
 beforeEach(() => {
   useVariant(true);
-  setRelayForced(false);
+  resetCallDebug();
 });
 
 describe('in the dev variant', () => {
@@ -35,6 +36,16 @@ describe('in the dev variant', () => {
     setLastCallStats({ rttMs: 45 });
     setLastCallStats({ rttMs: 50 });
     expect(getLastCallStats()).toEqual({ rttMs: 50 });
+    setLastCallStats(null);
+    expect(getLastCallStats()).toBeNull();
+  });
+
+  it('forgets everything on a reset', () => {
+    setRelayForced(true);
+    setLastCallStats({ rttMs: 45 });
+    resetCallDebug();
+    expect(isRelayForced()).toBe(false);
+    expect(getLastCallStats()).toBeNull();
   });
 
   it('does not depend on a debug build', () => {

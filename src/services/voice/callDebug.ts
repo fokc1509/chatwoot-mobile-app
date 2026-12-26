@@ -21,8 +21,14 @@ export const wzzOfferOptions = (): OfferOptions => ({
   ...(isRelayForced() && { iceTransportPolicy: 'relay' as const }),
 });
 
-export const setLastCallStats = (stats: CallStats) => {
+export const setLastCallStats = (stats: CallStats | null) => {
   if (isCallDebugAvailable()) lastStats = stats;
 };
 
 export const getLastCallStats = (): CallStats | null => (isCallDebugAvailable() ? lastStats : null);
+
+/** For logout: nothing passes on to the next user. */
+export const resetCallDebug = () => {
+  relayForced = false;
+  lastStats = null;
+};

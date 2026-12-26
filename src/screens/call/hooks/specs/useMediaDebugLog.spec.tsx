@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { getLastCallStats, setLastCallStats } from '@/services/voice/callDebug';
+import { getLastCallStats, resetCallDebug } from '@/services/voice/callDebug';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { getAppIdentity } from '@/utils/appIdentity';
 
@@ -59,7 +59,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   log = jest.spyOn(console, 'log').mockImplementation(() => {});
   useVariant(true);
-  setLastCallStats({});
+  resetCallDebug();
   rawStats.mockResolvedValue(reportWith(0.045));
   connectionReport.mockResolvedValue({ ice: 'connected' });
 });
@@ -109,6 +109,26 @@ it.each([
   expect(rawStats).toHaveBeenCalledTimes(2);
   expect(getLastCallStats()).toEqual(STATS);
   expect(log).toHaveBeenCalledTimes(1);
+});
+
+it('forgets the previous call when a new one starts', async () => {
+  await render(true);
+  await pass(5_000);
+  await render(false);
+  expect(getLastCallStats()).toEqual(STATS);
+  await render(true);
+  expect(getLastCallStats()).toBeNull();
+});
+
+it('ignores a report that arrives after the call', async () => {
+  let arrive!: (report: unknown) => void;
+  rawStats.mockReturnValue(new Promise(resolve => (arrive = resolve)));
+  await render(true);
+  await pass(5_000);
+  await render(false);
+  await act(async () => arrive(reportWith(0.045)));
+  expect(rawStats).toHaveBeenCalledTimes(1);
+  expect(getLastCallStats()).toBeNull();
 });
 
 it.each([true, false])('reads nothing in production (debug build: %s)', async isDebug => {

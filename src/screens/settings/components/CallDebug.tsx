@@ -16,9 +16,10 @@ const MISSING = '–';
 const withUnit = (value: number | undefined, unit: string) =>
   value === undefined ? MISSING : `${value}${unit}`;
 
-const routeOf = ({ localCandidate, remoteCandidate, protocol }: CallStats) => {
+const routeOf = ({ localCandidate, remoteCandidate, protocol, relayProtocol }: CallStats) => {
   if (!localCandidate && !remoteCandidate) return MISSING;
-  const route = `${localCandidate ?? MISSING} → ${remoteCandidate ?? MISSING}`;
+  const local = [localCandidate ?? MISSING, relayProtocol].filter(Boolean).join('/');
+  const route = `${local} → ${remoteCandidate ?? MISSING}`;
   return protocol ? `${route} (${protocol})` : route;
 };
 

@@ -1,7 +1,7 @@
 import type { AppDispatch } from '@/store';
 import { store } from '@/store';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
-import { setRelayForced } from '@/services/voice/callDebug';
+import { resetCallDebug, setRelayForced } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { getAppIdentity } from '@/utils/appIdentity';
 
@@ -100,6 +100,7 @@ beforeEach(() => {
     iceServers: SERVERS,
   });
   (getAppIdentity as jest.Mock).mockReturnValue({ isDev: true });
+  resetCallDebug();
   setRelayForced(true);
 });
 

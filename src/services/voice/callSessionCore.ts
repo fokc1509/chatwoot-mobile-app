@@ -29,6 +29,7 @@ import {
   selectLocalCallSid,
 } from '@/store/call/callSelectors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import { resetCallDebug } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import {
@@ -351,6 +352,7 @@ const install = () => {
     if (wasSignedIn && !nowSignedIn) {
       resetOutboundCalls();
       ArqosCallService.resetRtcConfig();
+      resetCallDebug();
       releaseAllMedia();
       store.dispatch(callActions.cancelPlacingCall());
       closeSession(async () => releaseAllMedia()).catch(() => {});

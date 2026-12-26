@@ -9,10 +9,14 @@ export type CallStats = {
   localCandidate?: string;
   remoteCandidate?: string;
   protocol?: string;
+  /** How this device reaches the relay: udp, tcp or tls. */
+  relayProtocol?: string;
 };
 
 const toMs = (seconds: unknown) =>
   typeof seconds === 'number' ? Math.round(seconds * 1_000) : undefined;
+const RELAY_PROTOCOLS: unknown[] = ['udp', 'tcp', 'tls'];
+
 const toText = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
 const selectedPair = (report: Map<string, Entry>, entries: Entry[]) => {
@@ -51,6 +55,9 @@ export const toCallStats = (report: Map<string, Entry>): CallStats => {
     localCandidate: toText(local?.candidateType),
     remoteCandidate: toText(remote?.candidateType),
     protocol: toText(local?.protocol),
+    relayProtocol: RELAY_PROTOCOLS.includes(local?.relayProtocol)
+      ? toText(local?.relayProtocol)
+      : undefined,
   };
   return Object.fromEntries(Object.entries(stats).filter(([, value]) => value !== undefined));
 };

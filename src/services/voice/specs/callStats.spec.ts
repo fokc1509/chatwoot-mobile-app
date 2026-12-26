@@ -9,6 +9,7 @@ const LOCAL = {
   type: 'local-candidate',
   candidateType: 'relay',
   protocol: 'udp',
+  relayProtocol: 'tls',
   address: '203.0.113.7',
   ip: '203.0.113.7',
   port: 50000,
@@ -55,6 +56,7 @@ const RELAYED = {
   localCandidate: 'relay',
   remoteCandidate: 'srflx',
   protocol: 'udp',
+  relayProtocol: 'tls',
 };
 
 describe('toCallStats', () => {
@@ -87,6 +89,18 @@ describe('toCallStats', () => {
     const video = { ...INBOUND, id: 'V1', kind: 'video', packetsLost: 50 };
     const duplicated = { ...INBOUND, packetsLost: -3 };
     expect(toCallStats(reportOf(video, duplicated))).toEqual({ lossPercent: 0, jitterMs: 12 });
+  });
+
+  it.each([
+    ['udp', 'udp'],
+    ['tcp', 'tcp'],
+    ['tls', 'tls'],
+    ['turn:203.0.113.7', undefined],
+    ['', undefined],
+    [undefined, undefined],
+  ])('reads the protocol to the relay: %s', (relayProtocol, expected) => {
+    const report = reportOf({ ...LOCAL, relayProtocol }, REMOTE, PAIR);
+    expect(toCallStats(report).relayProtocol).toBe(expected);
   });
 
   it('holds no address', () => {
