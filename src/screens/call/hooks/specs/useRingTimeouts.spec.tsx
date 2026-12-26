@@ -122,3 +122,17 @@ test('the deadline does not touch an answered call', async () => {
   await pass(60_000);
   expect(sids()).toEqual(['arqos']);
 });
+
+test('a call the user made has no deadline here', async () => {
+  await run(
+    addCall({
+      callSid: 'made',
+      backend: 'arqos',
+      provider: 'whatsapp',
+      callDirection: 'outbound',
+      ringExpiresAt: Date.now() + 1_000,
+    }),
+  );
+  await pass(120_000);
+  expect(sids()).toEqual(['made']);
+});

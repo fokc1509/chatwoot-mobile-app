@@ -59,6 +59,8 @@ export type ArqosConnectResponse = {
 
 export type ArqosConnectResult =
   | { kind: 'ringing'; callId: string; inboxId: number }
+  // Placed without the audio of this device: the contact would hear nothing.
+  | { kind: 'other_provider'; callId: string; inboxId: number }
   | { kind: 'permission_required'; inboxId: number };
 
 /**

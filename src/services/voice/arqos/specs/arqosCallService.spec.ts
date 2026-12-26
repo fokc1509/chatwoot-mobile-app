@@ -153,6 +153,15 @@ describe('ArqosCallService', () => {
       await expect(connect()).resolves.toEqual({ kind: 'permission_required', inboxId: 7 });
     });
 
+    it.each([['wzz'], [undefined]])('tells a call placed through %p apart', async provider => {
+      post.mockResolvedValueOnce({ status: 200, data: { call_id: 'c1', inbox_id: 7, provider } });
+      await expect(connect()).resolves.toEqual({
+        kind: 'other_provider',
+        callId: 'c1',
+        inboxId: 7,
+      });
+    });
+
     it('rejects a success without a call id', async () => {
       post.mockResolvedValueOnce({ status: 200, data: { inbox_id: 7 } });
       await expect(connect()).rejects.toThrow();

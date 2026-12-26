@@ -417,6 +417,7 @@
         "NO_ANSWER": "O cliente não atendeu.",
         "OUTBOUND_FAILED": "Não foi possível ligar por esta inbox.",
         "ENDED": "A ligação foi encerrada.",
+        "PREVIOUS_ENDING": "Aguarde, a ligação anterior ainda está sendo encerrada.",
         "CALL_AUTHORIZED": "Ligar (autorizado)"
       }
     },

@@ -9,17 +9,12 @@ import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { showToast } from '@/utils/toastUtils';
 
-import {
-  arqosCallActions,
-  endIfClaimed,
-  findOutboundCall,
-  passQuietly,
-  requestQuietly,
-} from './arqosCallActions';
+import { arqosCallActions, endIfClaimed, findOutboundCall, passQuietly } from './arqosCallActions';
 import { isArqosPlaceholder } from './arqosCallEvents';
 import { arqosCallLookup, type ArqosLookupResult } from './arqosCallLookup';
 import { isInSelectedAccount } from './arqosCallSelectors';
 import { endedSystemCalls } from './arqosEndedSystemCalls';
+import { outboundEnd } from './arqosOutboundEnd';
 import { selectCalls, selectDismissedCallSids } from './callSelectors';
 import { addCall, markCallDismissed, setSystemUuid } from './callSlice';
 import type { CallerSnapshot, LiveCall } from './callTypes';
@@ -57,7 +52,7 @@ const callerOf = ({ caller, callerName, displayName, handle }: SystemReportedCal
  * that calls through Meta.
  */
 export const isArqosSystemCall = (state: RootState, system: SystemReportedCall): boolean => {
-  if (system.backend === 'arqos') return true;
+  if (system.backend === 'arqos' || outboundEnd.isPlacedHere(system.callSid)) return true;
   if (system.callId) return false;
   if (system.provider !== VOICE_CALL_PROVIDERS.WHATSAPP) return false;
   // Upstream's own events may have given the call its id.
@@ -161,8 +156,12 @@ export const arqosSystemCall = {
     store.dispatch(markCallDismissed(system.callSid));
     callLogger.debug(`arqos unadopted: ${system.answered ? 'ended' : 'declined'}`, system.callSid);
     // The user made it, so it is theirs at any stage.
-    if (system.outgoing) {
-      await requestQuietly('terminate', system);
+    if (system.outgoing || outboundEnd.isPlacedHere(system.callSid)) {
+      const { callSid, inboxId, accountId, conversationDisplayId } = system;
+      await outboundEnd.terminate(
+        { callSid, inboxId, accountId, conversationDisplayId },
+        store.getState,
+      );
       return;
     }
     if (system.answered) {

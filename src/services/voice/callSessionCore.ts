@@ -5,7 +5,7 @@ import {
   arqosSystemCall,
   isArqosSystemCall,
 } from '@/store/call/arqosSystemCall';
-import { endLostOutboundCall } from '@/store/call/arqosOutboundActions';
+import { endLostOutboundCall, resetOutboundCalls } from '@/store/call/arqosOutboundActions';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -348,6 +348,7 @@ const install = () => {
     signedIn = nowSignedIn;
     if (wasSignedIn !== nowSignedIn) setNativeSignedIn(nowSignedIn);
     if (wasSignedIn && !nowSignedIn) {
+      resetOutboundCalls();
       releaseAllMedia();
       store.dispatch(callActions.cancelPlacingCall());
       closeSession(async () => releaseAllMedia()).catch(() => {});

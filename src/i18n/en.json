@@ -417,6 +417,7 @@
         "NO_ANSWER": "The customer did not answer.",
         "OUTBOUND_FAILED": "Could not call from this inbox.",
         "ENDED": "The call has ended.",
+        "PREVIOUS_ENDING": "Please wait, the previous call is still being ended.",
         "CALL_AUTHORIZED": "Call (authorized)"
       }
     },

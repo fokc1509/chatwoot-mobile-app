@@ -15,12 +15,13 @@ import {
 import { showToast as toast } from '@/utils/toastUtils';
 
 import nativeModule from '../../../../modules/chatwoot-calls/src/ChatwootCallsModule';
+import { arqosCallActions } from '../arqosCallActions';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync } from '../arqosCallSync';
 import { arqosOutboundActions } from '../arqosOutboundActions';
 import { selectArqosCallPermission } from '../arqosPermissionSlice';
 import { callActions } from '../callActions';
-import { addCall, clearActiveCall, clearLocalCall, setSystemUuid } from '../callSlice';
+import { addCall, clearActiveCall, clearLocalCall, removeCall, setSystemUuid } from '../callSlice';
 import { CallService } from '../callService';
 
 jest.mock('@/store', () => {
@@ -231,8 +232,9 @@ beforeEach(() => {
 });
 afterEach(async () => {
   // Lets every lookup run out, so that none reaches the next test.
-  await wait(3_000);
-  await wait(3_000);
+  await wait(5_000);
+  await wait(10_000);
+  await wait(30_000);
   await wait(60_000);
   detachSystem();
   detachSystem = () => {};
@@ -534,9 +536,9 @@ describe('a connect without a response', () => {
     await flush();
     expect(service.callState).toHaveBeenCalledWith(42, 1);
     expect(service.terminate).not.toHaveBeenCalled();
-    await wait(3_000);
+    await wait(5_000);
     expectTerminated();
-    await wait(10_000);
+    await wait(60_000);
     expect(service.callState).toHaveBeenCalledTimes(2);
   });
 
@@ -556,26 +558,174 @@ describe('a connect without a response', () => {
     service.connect.mockRejectedValueOnce(new Error('timeout'));
     service.callState.mockResolvedValue(state);
     await start();
-    await wait(0);
-    await wait(3_000);
-    await wait(3_000);
-    await wait(3_000);
-    expect(service.callState).toHaveBeenCalledTimes(3);
+    await flush();
+    await wait(5_000);
+    await wait(10_000);
+    await wait(30_000);
+    await wait(60_000);
+    expect(service.callState).toHaveBeenCalledTimes(4);
     expect(service.terminate).not.toHaveBeenCalled();
   });
 
-  it('finishes the lookup before the next call to the same contact', async () => {
+  it('still finds a call that the server placed late, 45 seconds after the failure', async () => {
     service.connect.mockRejectedValueOnce(new Error('timeout'));
     await start();
-    service.callState.mockResolvedValueOnce(PLACED);
-    service.connect.mockResolvedValueOnce({ ...RINGING, callId: 'wacid.2' });
-    const second = start();
     await flush();
-    expect(service.connect).toHaveBeenCalledTimes(1);
-    await wait(3_000);
-    await expect(second).resolves.toBe('ringing');
+    await wait(5_000);
+    await wait(10_000);
+    service.callState.mockResolvedValue(PLACED);
+    await wait(29_999);
+    expect(service.terminate).not.toHaveBeenCalled();
+    await wait(1);
     expectTerminated();
-    expect(calls().calls.map(call => call.callSid)).toEqual(['wacid.2']);
+  });
+
+  it('is busy, with a notice, for the same contact until the lookup is over', async () => {
+    service.connect.mockRejectedValueOnce(new Error('timeout'));
+    await start();
+    showToast.mockClear();
+    engine.createOffer.mockClear();
+    await expect(start()).resolves.toBe('busy');
+    expect(showToast.mock.calls).toEqual([[text('PREVIOUS_ENDING')]]);
+    expect(engine.createOffer).not.toHaveBeenCalled();
+    expect(calls().placingCall).toBeNull();
+    service.callState.mockResolvedValueOnce(PLACED);
+    await wait(5_000);
+    expectTerminated();
+    await expect(start()).resolves.toBe('ringing');
+  });
+
+  it('does not hold back a call to another contact', async () => {
+    service.connect.mockRejectedValueOnce(new Error('timeout'));
+    await start();
+    await expect(start({ conversationDisplayId: 43 })).resolves.toBe('ringing');
+  });
+
+  it('never ends the retry of a cancelled call whose connect fails meanwhile', async () => {
+    const first = deferred<ArqosConnectResult>();
+    service.connect.mockReturnValueOnce(first.promise);
+    const cancelled = start();
+    await flush();
+    await run(callActions.cancelPlacingCall());
+    const retry = start();
+    await flush();
+    first.reject(new Error('timeout'));
+    await expect(cancelled).resolves.toBe('cancelled');
+    await expect(retry).resolves.toBe('busy');
+    expect(service.connect).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.calls).toEqual([[text('PREVIOUS_ENDING')]]);
+    expectIdle();
+  });
+});
+
+describe('an end that the server did not confirm', () => {
+  const noResponse = new Error('Network Error');
+
+  it.each([
+    ['no response', noResponse],
+    ['500', httpError(500)],
+    ['502', httpError(502)],
+  ])('(%s) is repeated for as long as the call still rings', async (_, error) => {
+    service.terminate.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+    service.callState.mockResolvedValue(PLACED);
+    await start();
+    await run(callActions.rejectIncomingCall(SID));
+    expectIdle();
+    await flush();
+    expect(service.terminate).toHaveBeenCalledTimes(2);
+    await wait(5_000);
+    expect(service.terminate.mock.calls).toEqual(Array(3).fill([7, SID, 1]));
+    await wait(60_000);
+    expect(service.terminate).toHaveBeenCalledTimes(3);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is over', { ...PLACED, call_status: 'completed' }, 1],
+    ['shows another call', { ...PLACED, call_sid: 'wacid.other' }, 4],
+  ])('sends nothing more when the conversation %s', async (_, state, lookups) => {
+    service.terminate.mockRejectedValueOnce(noResponse);
+    service.callState.mockResolvedValue(state);
+    await start();
+    await run(callActions.rejectIncomingCall(SID));
+    await flush();
+    await wait(5_000);
+    await wait(10_000);
+    await wait(30_000);
+    expect(service.callState).toHaveBeenCalledTimes(lookups);
+    expectTerminated();
+  });
+
+  it('is not repeated after a refusal', async () => {
+    service.terminate.mockRejectedValueOnce(httpError(404));
+    await start();
+    await run(callActions.rejectIncomingCall(SID));
+    await wait(60_000);
+    expect(service.callState).not.toHaveBeenCalled();
+  });
+
+  it('is repeated for a call whose id arrived after the user gave up', async () => {
+    const response = deferred<ArqosConnectResult>();
+    service.connect.mockReturnValueOnce(response.promise);
+    service.terminate.mockRejectedValueOnce(noResponse);
+    service.callState.mockResolvedValue(PLACED);
+    start();
+    await flush();
+    await run(callActions.cancelPlacingCall());
+    response.resolve(RINGING);
+    await flush();
+    expect(service.terminate).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds the next call to the contact back, also while its request is open', async () => {
+    await start();
+    const ending = deferred();
+    service.terminate.mockReturnValueOnce(ending.promise);
+    run(callActions.rejectIncomingCall(SID));
+    await flush();
+    service.connect.mockClear();
+    const next = start();
+    await flush();
+    expect(service.connect).not.toHaveBeenCalled();
+    ending.reject(noResponse);
+    await expect(next).resolves.toBe('busy');
+    expect(service.connect).not.toHaveBeenCalled();
+  });
+});
+
+describe('a call that the server placed through another provider', () => {
+  const other: ArqosConnectResult = { kind: 'other_provider', callId: SID, inboxId: 7 };
+
+  it('is ended at once, with a notice', async () => {
+    service.connect.mockResolvedValueOnce(other);
+    await expect(start()).resolves.toBe('failed');
+    expectTerminated();
+    expectIdle();
+    expect(showToast.mock.calls).toEqual([[text('OUTBOUND_FAILED')]]);
+  });
+});
+
+describe('a logout', () => {
+  it('stops the lookup, and leaves nothing for the next session', async () => {
+    service.connect.mockRejectedValueOnce(new Error('timeout'));
+    await start();
+    await flush();
+    expect(service.callState).toHaveBeenCalledTimes(1);
+    store.dispatch({ type: 'auth/logout' });
+    // Until the session is closed, every call is refused.
+    await flush();
+    store.dispatch({ type: 'test/reset' });
+    await expect(start()).resolves.toBe('ringing');
+    await wait(5_000);
+    expect(service.callState).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the limit and the audio handler of the call', async () => {
+    await start();
+    const before = jest.getTimerCount();
+    store.dispatch({ type: 'auth/logout' });
+    expect(jest.getTimerCount()).toBeLessThan(before);
+    expect(setWebrtcConnectedHandler).toHaveBeenLastCalledWith(null);
   });
 });
 
@@ -773,6 +923,9 @@ describe('every way to end it here sends terminate, never pass', () => {
     await run(callActions.joinCall('wacid.in'));
     connectAudio();
     expectTerminated();
+    expect(service.terminate.mock.invocationCallOrder[0]).toBeLessThan(
+      service.preAccept.mock.invocationCallOrder[0],
+    );
     expect(calls()).toMatchObject({ localCallSid: 'wacid.in' });
     expect(calls().calls).toEqual([
       expect.objectContaining({ callSid: 'wacid.in', isActive: true }),
@@ -863,15 +1016,10 @@ describe('every way to end it here sends terminate, never pass', () => {
     expect(service.terminate).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['in the store', true],
-    ['lost by the app', false],
-  ])('the Android notification, for a call %s', async (_, known) => {
-    if (known) await start();
-    service.callState.mockResolvedValueOnce(PLACED);
+  const pendingAction = (name: string) =>
     native.takePendingCallAction.mockReturnValueOnce(
       JSON.stringify({
-        action: 'end',
+        action: name,
         callSid: SID,
         provider: 'whatsapp',
         inboxId: 7,
@@ -880,10 +1028,71 @@ describe('every way to end it here sends terminate, never pass', () => {
         conversationDisplayId: 42,
       }),
     );
+
+  it.each([
+    ['in the store', true],
+    ['lost by the app', false],
+  ])('the Android notification, for a call %s', async (_, known) => {
+    if (known) await start();
+    service.callState.mockResolvedValueOnce(PLACED);
+    pendingAction('end');
     await applyPendingCallAction();
     await flush();
     expectTerminated();
     expect(calls().calls).toEqual([]);
+  });
+
+  it.each([
+    ['in the store', true],
+    ['that already left it', false],
+  ])('a queued Android decline, for a call %s', async (_, known) => {
+    await start();
+    if (!known) {
+      run(removeCall(SID));
+      run(clearLocalCall(SID));
+    }
+    pendingAction('decline');
+    await applyPendingCallAction();
+    await flush();
+    expectTerminated();
+    expect(calls().calls).toEqual([]);
+  });
+
+  it.each([[SID], [undefined]])('the end event of Android (call: %p)', async callSid => {
+    await start();
+    const listener = native.addListener.mock.calls.find(
+      ([event]) => event === 'onNativeCallAction',
+    )![1];
+    listener({ action: 'end', callSid });
+    await flush();
+    expectTerminated();
+    expectIdle();
+  });
+
+  it('the system screen, for a call of an unknown inbox that left the store', async () => {
+    const callKit = attachIos();
+    await start();
+    run(removeCall(SID));
+    run(clearLocalCall(SID));
+    callKit({ ...reported, accountId: 2, type: 'end' });
+    await flush();
+    expectTerminated();
+  });
+
+  it('but an unknown call that cannot be told from an upstream one is left alone', async () => {
+    const callKit = attachIos();
+    callKit({ ...reported, callSid: 'unknown', accountId: 2, type: 'end' });
+    await flush();
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+
+  it('and the end of an inbound turn does not touch it', async () => {
+    await start();
+    // Without the audio of this device, only its direction protects it.
+    run(clearLocalCall(SID));
+    await run(arqosCallActions.expire(SID));
+    expect(calls().calls).toHaveLength(1);
+    await run(callActions.rejectIncomingCall(SID));
   });
 });
 

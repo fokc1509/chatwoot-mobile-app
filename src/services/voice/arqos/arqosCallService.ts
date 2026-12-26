@@ -79,7 +79,8 @@ export class ArqosCallService {
       return { kind: 'permission_required', inboxId: data.inbox_id };
     }
     if (!data.call_id) throw new Error('The server returned no call id');
-    return { kind: 'ringing', callId: data.call_id, inboxId: data.inbox_id };
+    const kind = data.provider === 'meta' ? 'ringing' : 'other_provider';
+    return { kind, callId: data.call_id, inboxId: data.inbox_id };
   }
 
   /** Takes the call and sends the SDP answer; 409 when it no longer rings. */

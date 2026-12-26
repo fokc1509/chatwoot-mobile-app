@@ -24,12 +24,10 @@ import { reportOutboundFailure } from '@/utils/voiceCallFeedback';
 import {
   arqosCallActions,
   findOutboundCall,
-  isOutboundRinging,
-  lookUpCallState,
-  requestQuietly,
   startConnecting,
   stopConnecting,
 } from './arqosCallActions';
+import { outboundEnd } from './arqosOutboundEnd';
 import {
   permissionCleared,
   permissionRequested,
@@ -133,41 +131,12 @@ export const endLostOutboundCall = (store: Store): boolean => {
   return true;
 };
 
-/**
- * For a `connect` whose outcome is unknown: the contact's phone may ring for a call whose id never
- * reached the app.
- */
-const endIfPlaced = (params: StartArqosCallParams, getState: () => RootState) =>
-  lookUpCallState(params, getState, async (state, isThisUsers) => {
-    const callSid = state.call_sid;
-    const isFound = !!callSid && isThisUsers && isOutboundRinging(state);
-    callLogger.debug(`arqos placement lookup: ${isFound ? 'ringing' : 'none'}`, callSid ?? '-');
-    if (!isFound) return false;
-    const inboxId = params.inboxId ?? state.inbox_id;
-    await requestQuietly('terminate', { ...params, callSid, inboxId });
-    return true;
-  });
-
-// By conversation: what is still open about an earlier attempt. The server only keeps the latest
-// call of a conversation, so a new one must not start before the earlier one is over.
-const unsettled = new Map<string, Promise<unknown>>();
-
-const keepUntilSettled = (key: string, work: Promise<unknown>) => {
-  const settled = work
-    .catch(() => {})
-    .then(() => {
-      if (unsettled.get(key) === settled) unsettled.delete(key);
-    });
-  unsettled.set(key, settled);
-};
-
 const place = async (
   params: StartArqosCallParams,
   { dispatch, getState }: Store,
 ): Promise<StartArqosCallResult> => {
   const { accountId, conversationDisplayId, inboxId, caller } = params;
   const target = { accountId, conversationDisplayId };
-  const key = `${accountId}:${conversationDisplayId}`;
   const userId = selectUserId(getState());
   const isSameUser = () => selectUserId(getState()) === userId;
   const log = (step: string, callSid = '-') => callLogger.debug(`arqos outbound: ${step}`, callSid);
@@ -191,11 +160,12 @@ const place = async (
   const releaseMedia = () => callEngine.hangup('whatsapp', media).catch(() => {});
 
   const ring = async (callSid: string, callInboxId: number): Promise<StartArqosCallResult> => {
+    outboundEnd.remember(callSid, { ...target, inboxId: callInboxId });
     const call = arqosOutboundCall({ ...target, callId: callSid, inboxId: callInboxId, caller });
     if (isCancelled()) {
       log('cancelled', callSid);
       await releaseMedia();
-      if (isSameUser()) await requestQuietly('terminate', call);
+      if (isSameUser()) await outboundEnd.terminate(call, getState);
       return 'cancelled';
     }
     if (selectDismissedCallSids(getState()).includes(callSid)) {
@@ -239,7 +209,9 @@ const place = async (
     } catch (error) {
       const kind = classifyArqosConnectError(error);
       log(`refused: ${kind} (${getHttpStatus(error)})`);
-      if (kind === 'unsettled') keepUntilSettled(key, endIfPlaced(params, getState));
+      if (kind === 'unsettled' && isSameUser()) {
+        outboundEnd.lookUp({ ...target, inboxId }, getState);
+      }
       await releaseMedia();
       if (isCancelled()) return 'cancelled';
       if (kind === 'forbidden') {
@@ -250,6 +222,17 @@ const place = async (
       return 'failed';
     }
     if (result.kind === 'ringing') return ring(result.callId, result.inboxId);
+    if (result.kind === 'other_provider') {
+      const { callId: callSid, inboxId: callInboxId } = result;
+      log('placed through another provider', callSid);
+      await releaseMedia();
+      if (isSameUser()) {
+        await outboundEnd.terminate({ ...target, callSid, inboxId: callInboxId }, getState);
+      }
+      if (isCancelled()) return 'cancelled';
+      notify(`${TEXTS}.OUTBOUND_FAILED`);
+      return 'failed';
+    }
     log('permission required');
     await releaseMedia();
     // The contact got the request even if the user gave up.
@@ -270,24 +253,39 @@ const place = async (
       reportOutboundFailure(error, `${TEXTS}.OUTBOUND_FAILED`);
       return 'failed';
     }
-    await unsettled.get(key);
+    await outboundEnd.requestsSettled(target);
     if (isCancelled()) {
       await releaseMedia();
       return 'cancelled';
     }
+    if (outboundEnd.isLookingUp(target)) {
+      await releaseMedia();
+      notify(`${TEXTS}.PREVIOUS_ENDING`);
+      return 'busy';
+    }
     const connecting = connect(sdpOffer);
-    keepUntilSettled(key, connecting);
+    outboundEnd.trackRequest(target, connecting);
     return await connecting;
   } finally {
     if (!isCancelled()) dispatch(setPlacingCall(null));
   }
 };
 
+/** On logout: nothing of this session's calls may reach the next one. */
+export const resetOutboundCalls = () => {
+  outboundEnd.reset();
+  if (!placed) return;
+  stopConnecting(placed.callSid);
+  placed = null;
+  setWebrtcConnectedHandler(null);
+};
+
 /** Calls that the user makes through the Arqos server. */
 export const arqosOutboundActions = {
   /**
-   * Calls the contact of a conversation. Shows its own notices, except for `busy`. Ending it before
-   * it rings is upstream's `cancelPlacingCall`; from then on, any end of the call itself.
+   * Calls the contact of a conversation. Shows its own notices, except when another call is in
+   * progress. Ending it before it rings is upstream's `cancelPlacingCall`; from then on, any end
+   * of the call itself.
    */
   start: createAsyncThunk<StartArqosCallResult, StartArqosCallParams, { state: RootState }>(
     'calls/arqosStart',
@@ -300,6 +298,10 @@ export const arqosOutboundActions = {
         selectIsJoining(state) ||
         isSessionClosing()
       ) {
+        return 'busy';
+      }
+      if (outboundEnd.isLookingUp(params)) {
+        notify(`${TEXTS}.PREVIOUS_ENDING`);
         return 'busy';
       }
       const placement = place(params, { dispatch: dispatch as AppDispatch, getState });
