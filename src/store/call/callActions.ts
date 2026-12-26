@@ -14,6 +14,7 @@ import {
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import type { VoiceCallProvider } from '@/types';
 
+import { arqosCallActions } from './arqosCallActions';
 import { callMediaActions } from './callMediaActions';
 import { callSyncActions } from './callSyncActions';
 import { CallService } from './callService';
@@ -79,7 +80,7 @@ const cancelledAttempts = new Set<number>();
 const findCall = (state: RootState, callSid: string) =>
   selectCalls(state).find(call => call.callSid === callSid);
 
-const keepAudioChoices = async (getState: () => RootState) => {
+export const keepAudioChoices = async (getState: () => RootState) => {
   await callEngine.setMuted(selectIsMuted(getState())).catch(() => {});
   if (selectIsSpeakerOn(getState())) await callEngine.setSpeaker(true).catch(() => {});
   if (selectIsOnHold(getState())) await callEngine.setHold(true).catch(() => {});
@@ -94,6 +95,7 @@ export const callActions = {
     'calls/rejectIncomingCall',
     async (callSid, { getState, dispatch }) => {
       const call = findCall(getState(), callSid);
+      if (call?.backend === 'arqos') return dispatch(arqosCallActions.pass(callSid)).unwrap();
       let declined = false;
       const ownsMedia = !!call && selectLocalCallSid(getState()) === callSid;
       if (ownsMedia) {
@@ -294,6 +296,9 @@ export const callActions = {
   joinCall: createAsyncThunk<JoinCallResult, string, { state: RootState }>(
     'calls/joinCall',
     async (callSid, { getState, dispatch }) => {
+      if (findCall(getState(), callSid)?.backend === 'arqos') {
+        return dispatch(arqosCallActions.join(callSid)).unwrap();
+      }
       if (selectIsJoining(getState())) return { status: 'locked' };
       if (isSessionClosing()) return { status: 'already_ended' };
       const found = findCall(getState(), callSid);
@@ -436,6 +441,7 @@ export const callActions = {
     async (_, { getState, dispatch }) => {
       const call = selectActiveCall(getState());
       if (!call) return;
+      if (call.backend === 'arqos') return dispatch(arqosCallActions.end(call.callSid)).unwrap();
       dispatch(markCallDismissed(call.callSid));
       dispatch(clearActiveCall());
       dispatch(clearLocalCall(call.callSid));

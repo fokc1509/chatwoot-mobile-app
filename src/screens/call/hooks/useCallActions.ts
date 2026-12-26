@@ -16,7 +16,8 @@ export const useCallActions = (call: LiveCall, isJoining: boolean) => {
     hapticSelection?.();
     try {
       const { status } = await systemCall.answer(store, call);
-      toastJoinOutcome(status);
+      // Arqos calls show their own notices.
+      if (call.backend !== 'arqos') toastJoinOutcome(status);
     } catch (error) {
       reportAnswerFailure(error);
     }

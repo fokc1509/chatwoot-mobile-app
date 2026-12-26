@@ -403,6 +403,12 @@
       "TRANSCRIPT_SHOW_MORE": "Show more",
       "TRANSCRIPT_SHOW_LESS": "Show less"
     },
+    "CALLS": {
+      "ARQOS": {
+        "GONE": "This call was already answered or passed to another agent.",
+        "CONNECT_FAILED": "Could not connect the call."
+      }
+    },
     "VOICE_WIDGET": {
       "INCOMING_CALL": "Incoming call",
       "UNKNOWN_CALLER": "Unknown caller",

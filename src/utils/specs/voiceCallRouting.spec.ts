@@ -249,6 +249,15 @@ describe('callsHiddenByConversationUpdate', () => {
     expect(hidden).toEqual([]);
   });
 
+  it('keeps an Arqos call: its queue rings agents other than the assignee', () => {
+    const hidden = callsHiddenByConversationUpdate(
+      { id: 37, meta: { assignee: { id: OTHER_AGENT_ID } } } as never,
+      [{ ...calls[0], backend: 'arqos' as const }],
+      AGENT_ID,
+    );
+    expect(hidden).toEqual([]);
+  });
+
   it('hides nothing when the conversation is assigned to me or unassigned', () => {
     expect(
       callsHiddenByConversationUpdate(

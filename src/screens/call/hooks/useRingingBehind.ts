@@ -39,7 +39,8 @@ export const useRingingBehind = ({ call, isJoining }: Options) => {
       beginCallSwitch();
       try {
         const { status } = await systemCall.answer(store, target);
-        toastJoinOutcome(status);
+        // Arqos calls show their own notices.
+        if (target.backend !== 'arqos') toastJoinOutcome(status);
         return status === 'joined' || status === 'requested';
       } catch (error) {
         reportAnswerFailure(error);

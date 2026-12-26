@@ -403,6 +403,12 @@
       "TRANSCRIPT_SHOW_MORE": "Mostrar mais",
       "TRANSCRIPT_SHOW_LESS": "Mostrar menos"
     },
+    "CALLS": {
+      "ARQOS": {
+        "GONE": "Esta ligação já foi atendida ou passou para outro corretor.",
+        "CONNECT_FAILED": "Não foi possível conectar a ligação."
+      }
+    },
     "VOICE_WIDGET": {
       "INCOMING_CALL": "Recebendo ligação",
       "UNKNOWN_CALLER": "Número desconhecido",

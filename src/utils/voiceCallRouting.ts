@@ -153,6 +153,8 @@ export const callsHiddenByConversationUpdate = (
   return calls
     .filter(
       call =>
+        // The Arqos queue rings agents other than the assignee.
+        call.backend !== 'arqos' &&
         call.callSid !== localCallSid &&
         call.conversationId === conversation.id &&
         !shouldShowCall({

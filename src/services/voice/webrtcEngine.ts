@@ -60,6 +60,13 @@ export const setWebrtcConnectionLostHandler = (handler: (() => void) | null) => 
   onConnectionLost = handler;
 };
 
+let onConnected: (() => void) | null = null;
+
+/** Called when a session connects for the first time, not when it recovers. */
+export const setWebrtcConnectedHandler = (handler: (() => void) | null) => {
+  onConnected = handler;
+};
+
 let onMicrophoneGranted: (() => void) | null = null;
 
 export const setMicrophoneGrantedHandler = (handler: (() => void) | null) => {
@@ -182,10 +189,15 @@ const openSession = async (iceServers?: IceServer[]): Promise<Session> => {
     };
     // Transient WebRTC failures can recover.
     let lostTimer: ReturnType<typeof setTimeout> | null = null;
+    let hasConnected = false;
     pc.onconnectionstatechange = () => {
       if (__DEV__) console.log(`[call] connection: ${pc.connectionState}`);
       if (session?.pc !== pc) return;
       const state = pc.connectionState;
+      if (state === 'connected' && !hasConnected) {
+        hasConnected = true;
+        onConnected?.();
+      }
       if (state === 'connected' || state === 'connecting') {
         if (lostTimer) clearTimeout(lostTimer);
         lostTimer = null;
@@ -287,6 +299,8 @@ export const webrtcEngine = {
     if (Platform.OS === 'ios' || usesInCallManager())
       inCallManager().setForceSpeakerphoneOn(enabled);
   },
+
+  hasConnectionFailed: () => session?.pc.connectionState === 'failed',
 
   // Android can overwrite initial route requests.
   ensureAudioRoute(speakerOn: boolean) {
