@@ -70,13 +70,13 @@ export const passQuietly = async (call: CallTarget) => {
   await requestQuietly('pass', { ...call, inboxId });
 };
 
-// Answers of the gateway, not of the server.
-const GATEWAY_ERRORS = [502, 503, 504];
-
-/** The claim failed without telling whether the server gave the call to this user. */
+/**
+ * The claim failed without telling whether the server gave the call to this user. Any 5xx but 500
+ * comes from a gateway (Cloudflare has its own, 520 to 530); 500 is the server's own refusal.
+ */
 const isClaimUnsettled = (error: unknown) => {
   const status = getHttpStatus(error);
-  return status === undefined ? !isCanceledError(error) : GATEWAY_ERRORS.includes(status);
+  return status === undefined ? !isCanceledError(error) : status > 500 && status < 600;
 };
 
 /**

@@ -487,6 +487,9 @@ describe('a claim without a response', () => {
     [502, 1],
     [503, 1],
     [504, 1],
+    [520, 1],
+    [524, 1],
+    [530, 1],
     [500, 0],
   ])('after a %i makes %i lookups', async (status, lookups) => {
     service.preAccept.mockReset().mockRejectedValueOnce(httpError(status));
