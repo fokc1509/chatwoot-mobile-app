@@ -25,6 +25,26 @@ describe('callFromPush', () => {
     });
   });
 
+  it('reads the extra fields of an Arqos push, which arrive as text', () => {
+    expect(
+      callFromPush({
+        type: 'voice_call.incoming',
+        call_id: 'wacid.2',
+        provider: 'whatsapp',
+        backend: 'arqos',
+        conversation_display_id: '812',
+        ring_seconds: '15',
+      }),
+    ).toMatchObject({ backend: 'arqos', conversationDisplayId: 812, ringSeconds: 15 });
+  });
+
+  it('adds none of the Arqos fields to an upstream push', () => {
+    const call = callFromPush({ call_id: 'wacid.3', provider: 'whatsapp' });
+    expect(call?.backend).toBeUndefined();
+    expect(call?.conversationDisplayId).toBeUndefined();
+    expect(call?.ringSeconds).toBeUndefined();
+  });
+
   it('keeps the call when the caller cannot be read', () => {
     expect(callFromPush({ call_id: 'CA1', provider: 'twilio', caller: '{' })?.caller).toBeNull();
   });

@@ -24,6 +24,10 @@ export type SystemCall = {
   conversationId?: number;
   inboxId?: number;
   accountId?: number;
+  // Set by the push of an Arqos call.
+  backend?: string;
+  ringSeconds?: number;
+  conversationDisplayId?: number;
 };
 
 export type SystemCallReport = {
@@ -57,6 +61,9 @@ export type CallKitActionEvent =
       conversationId?: number;
       inboxId?: number;
       accountId?: number;
+      backend?: string;
+      ringSeconds?: number;
+      conversationDisplayId?: number;
     }
   | { type: 'ended'; uuid: string; callSid: string }
   | { type: 'start'; uuid: string; callSid: string }

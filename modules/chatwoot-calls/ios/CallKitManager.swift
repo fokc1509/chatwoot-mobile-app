@@ -21,6 +21,9 @@ final class CallKitManager: NSObject {
     var answered: Bool
     var ringTimer: Timer?
     var callerName: String? = nil
+    var backend: String? = nil
+    var ringSeconds: Int? = nil
+    var conversationDisplayId: Int? = nil
 
     var payload: [String: Any] {
       var result: [String: Any] = [
@@ -37,6 +40,9 @@ final class CallKitManager: NSObject {
       if let inboxId { result["inboxId"] = inboxId }
       if let accountId { result["accountId"] = accountId }
       if let callerName { result["callerName"] = callerName }
+      if let backend { result["backend"] = backend }
+      if let ringSeconds { result["ringSeconds"] = ringSeconds }
+      if let conversationDisplayId { result["conversationDisplayId"] = conversationDisplayId }
       return result
     }
   }
@@ -70,7 +76,7 @@ final class CallKitManager: NSObject {
   }
   private var holdRequestedHere: Set<UUID> = []
 
-  // Match the server's unanswered-ring deadline.
+  // Match the server's unanswered-ring deadline; a push can carry its own.
   private static let ringTimeout: TimeInterval = 60
 
   private override init() {
@@ -148,11 +154,17 @@ final class CallKitManager: NSObject {
   func reportIncomingCall(
     callSid: String, provider providerName: String, displayName: String, handle: String,
     conversationId: Int?, inboxId: Int?, accountId: Int?, callerName: String? = nil,
-    callId: Int? = nil, completion: @escaping (UUID, Error?) -> Void
+    callId: Int? = nil, backend: String? = nil, ringSeconds: Int? = nil,
+    conversationDisplayId: Int? = nil, completion: @escaping (UUID, Error?) -> Void
   ) -> UUID {
     if var existing = call(forSid: callSid) {
       if existing.accountId == nil, let accountId { existing.accountId = accountId }
       if existing.callId == nil, let callId { existing.callId = callId }
+      if existing.backend == nil, let backend { existing.backend = backend }
+      if existing.ringSeconds == nil, let ringSeconds { existing.ringSeconds = ringSeconds }
+      if existing.conversationDisplayId == nil, let conversationDisplayId {
+        existing.conversationDisplayId = conversationDisplayId
+      }
       calls[existing.uuid] = existing
       completion(existing.uuid, nil)
       return existing.uuid
@@ -163,7 +175,11 @@ final class CallKitManager: NSObject {
       inboxId: inboxId, accountId: accountId, displayName: displayName, handle: handle,
       outgoing: false, answered: false, ringTimer: nil, callerName: callerName)
     if tracked.callId == nil { tracked.callId = callId }
-    let timeout = Self.ringTimeout
+    tracked.backend = backend
+    tracked.ringSeconds = ringSeconds
+    tracked.conversationDisplayId = conversationDisplayId
+    var timeout = Self.ringTimeout
+    if let ringSeconds, ringSeconds > 0 { timeout = TimeInterval(ringSeconds) }
     tracked.ringTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
       self?.endCall(uuid: uuid, reason: .unanswered)
     }
@@ -288,7 +304,7 @@ final class CallKitManager: NSObject {
     let providerName = dictionary["provider"] as? String ?? "whatsapp"
     // PushKit requires reporting while signed out.
     let caller = signedIn ? dictionary["caller"] as? [String: Any] ?? [:] : [:]
-    let callerName = caller["name"] as? String ?? (signedIn ? "Unknown caller" : "Chatwoot")
+    let callerName = caller["name"] as? String ?? (signedIn ? "Contato desconhecido" : "Arqos Atendimento")
     let inboxName = signedIn ? dictionary["inbox_name"] as? String ?? "" : ""
     let displayName = inboxName.isEmpty ? callerName : "\(callerName) · \(inboxName)"
     let handle = caller["phone"] as? String ?? callerName
@@ -311,7 +327,10 @@ final class CallKitManager: NSObject {
       conversationId: Self.intValue(dictionary["conversation_id"]),
       inboxId: Self.intValue(dictionary["inbox_id"]),
       accountId: Self.intValue(dictionary["account_id"]),
-      callerName: caller["name"] as? String
+      callerName: caller["name"] as? String,
+      backend: dictionary["backend"] as? String,
+      ringSeconds: Self.intValue(dictionary["ring_seconds"]),
+      conversationDisplayId: Self.intValue(dictionary["conversation_display_id"])
     ) { [weak self] reported, error in
       guard let self else { return completion() }
       if error == nil {

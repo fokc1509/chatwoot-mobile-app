@@ -69,7 +69,7 @@ object CallNotification {
   fun show(context: Context, data: Map<String, String>) {
     val callSid = data["call_id"] ?: return
     val caller = runCatching { JSONObject(data["caller"] ?: "{}") }.getOrNull()
-    val name = caller?.optString("name").takeUnless { it.isNullOrBlank() } ?: "Unknown caller"
+    val name = caller?.optString("name").takeUnless { it.isNullOrBlank() } ?: "Contato desconhecido"
     val inboxName = data["inbox_name"].orEmpty()
 
     CallNotificationChannel.ensure(context)
@@ -125,7 +125,7 @@ object CallNotification {
 
   fun showDeferred(context: Context): Boolean {
     val now = android.os.SystemClock.elapsedRealtime()
-    val live = deferred.values.filter { now - it.second < RING_TIMEOUT_MS }.map { it.first }
+    val live = deferred.values.filter { now - it.second < ringTimeoutMs(it.first) }.map { it.first }
     deferred.clear()
     live.forEach { runCatching { show(context, it) } }
     return live.isNotEmpty()
@@ -158,10 +158,15 @@ object CallNotification {
     return System.currentTimeMillis() - stored.optLong(callSid) <= CANCELLED_MEMORY_MS
   }
 
+  // A push can carry its own ring time.
+  private fun ringTimeoutMs(data: Map<String, String>?): Long =
+    data?.get("ring_seconds")?.toLongOrNull()?.takeIf { it > 0 }?.let { it * 1000 } ?: RING_TIMEOUT_MS
+
   fun ringRemainingMs(callSid: String): Long {
-    val started = ringStarted[callSid] ?: return RING_TIMEOUT_MS
+    val timeout = ringTimeoutMs(remembered[callSid])
+    val started = ringStarted[callSid] ?: return timeout
     val elapsed = android.os.SystemClock.elapsedRealtime() - started
-    return (RING_TIMEOUT_MS - elapsed).coerceAtLeast(1L)
+    return (timeout - elapsed).coerceAtLeast(1L)
   }
 
   fun forgetRing(callSid: String) {
@@ -222,12 +227,12 @@ object CallNotification {
       // CallStyle requires foreground or full-screen delivery.
       builder
         .setLargeIcon(photo)
-        .addAction(0, "Decline", decline)
-        .addAction(0, "Answer", answer)
+        .addAction(0, "Recusar", decline)
+        .addAction(0, "Atender", answer)
     }
     builder
       .setContentTitle(name)
-      .setContentText(if (inboxName.isEmpty()) "Incoming call" else "Incoming call · $inboxName")
+      .setContentText(if (inboxName.isEmpty()) "Recebendo ligação" else "Recebendo ligação · $inboxName")
     return builder.build()
   }
 
@@ -256,7 +261,8 @@ object CallNotification {
     return CallDetails(
       data["provider"], data["conversation_id"], data["inbox_id"],
       caller?.optString("name"), caller?.optString("phone"), caller?.optString("avatar"),
-      data["account_id"]
+      data["account_id"],
+      data["backend"], data["ring_seconds"], data["conversation_display_id"]
     )
   }
 
@@ -291,7 +297,10 @@ object CallNotification {
     val callerName: String? = null,
     val callerPhone: String? = null,
     val callerAvatar: String? = null,
-    val accountId: String? = null
+    val accountId: String? = null,
+    val backend: String? = null,
+    val ringSeconds: String? = null,
+    val conversationDisplayId: String? = null
   )
 
   fun storePendingAction(
@@ -310,6 +319,9 @@ object CallNotification {
         details.conversationId?.toIntOrNull()?.let { put("conversationId", it) }
         details.inboxId?.toIntOrNull()?.let { put("inboxId", it) }
         details.accountId?.toIntOrNull()?.let { put("accountId", it) }
+        details.backend?.let { put("backend", it) }
+        details.ringSeconds?.toIntOrNull()?.let { put("ringSeconds", it) }
+        details.conversationDisplayId?.toIntOrNull()?.let { put("conversationDisplayId", it) }
         val caller = JSONObject()
         details.callerName?.takeIf { it.isNotBlank() }?.let { caller.put("name", it) }
         details.callerPhone?.takeIf { it.isNotBlank() }?.let { caller.put("phone", it) }
@@ -383,6 +395,9 @@ object CallNotification {
       putExtra(IncomingCallActivity.EXTRA_CONVERSATION_ID, data["conversation_id"])
       putExtra(IncomingCallActivity.EXTRA_INBOX_ID, data["inbox_id"])
       putExtra(IncomingCallActivity.EXTRA_ACCOUNT_ID, data["account_id"])
+      putExtra(IncomingCallActivity.EXTRA_BACKEND, data["backend"])
+      putExtra(IncomingCallActivity.EXTRA_RING_SECONDS, data["ring_seconds"])
+      putExtra(IncomingCallActivity.EXTRA_CONVERSATION_DISPLAY_ID, data["conversation_display_id"])
       putExtra(IncomingCallActivity.EXTRA_INBOX_NAME, data["inbox_name"])
       val caller = runCatching { JSONObject(data["caller"] ?: "{}") }.getOrNull()
       putExtra(IncomingCallActivity.EXTRA_CALLER_NAME, caller?.optString("name"))
@@ -412,7 +427,7 @@ object CallNotificationChannel {
 
   private fun ringingChannel() = android.app.NotificationChannel(
     CallNotification.CHANNEL_ID,
-    "Calls",
+    "Ligações",
     android.app.NotificationManager.IMPORTANCE_HIGH
   ).apply {
     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
@@ -428,7 +443,7 @@ object CallNotificationChannel {
 
   private fun silentChannel() = android.app.NotificationChannel(
     CallNotification.SILENT_CHANNEL_ID,
-    "Calls in progress",
+    "Ligações em andamento",
     android.app.NotificationManager.IMPORTANCE_HIGH
   ).apply {
     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC

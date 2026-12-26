@@ -17,6 +17,9 @@ export type CallPushPayload = {
   account_id?: string;
   inbox_name?: string;
   caller?: string;
+  backend?: string;
+  conversation_display_id?: string;
+  ring_seconds?: string;
   // Terminal call status, supplied on cancellation.
   reason?: string;
 };
@@ -29,6 +32,9 @@ export type PendingCallAction = {
   conversationId?: number;
   inboxId?: number;
   accountId?: number;
+  backend?: string;
+  ringSeconds?: number;
+  conversationDisplayId?: number;
   caller?: { name?: string; phone?: string; avatar?: string };
 };
 
@@ -40,7 +46,9 @@ export const isCallCancelPush = (data?: Record<string, unknown>) =>
 
 const toNumber = (value?: string) => (value ? Number(value) || undefined : undefined);
 
-export const callFromPush = (data: CallPushPayload): LiveCallInput | null => {
+export type PushedCall = LiveCallInput & { ringSeconds?: number };
+
+export const callFromPush = (data: CallPushPayload): PushedCall | null => {
   if (!data.call_id) return null;
   let caller: { name?: string; phone?: string; avatar?: string } | null = null;
   try {
@@ -55,6 +63,9 @@ export const callFromPush = (data: CallPushPayload): LiveCallInput | null => {
     conversationId: toNumber(data.conversation_id),
     inboxId: toNumber(data.inbox_id),
     accountId: toNumber(data.account_id),
+    backend: data.backend === 'arqos' ? 'arqos' : undefined,
+    conversationDisplayId: toNumber(data.conversation_display_id),
+    ringSeconds: toNumber(data.ring_seconds),
     callDirection: 'inbound',
     caller: caller
       ? {

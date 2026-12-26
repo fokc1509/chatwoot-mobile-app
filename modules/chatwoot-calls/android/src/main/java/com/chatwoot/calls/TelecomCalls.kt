@@ -98,7 +98,7 @@ object TelecomCalls {
       }
     }
     val attributes = CallAttributesCompat(
-      displayName.ifBlank { "Call" },
+      displayName.ifBlank { "Ligação" },
       Uri.fromParts("tel", handle.ifBlank { callSid }, null),
       if (outgoing) CallAttributesCompat.DIRECTION_OUTGOING else CallAttributesCompat.DIRECTION_INCOMING,
       CallAttributesCompat.CALL_TYPE_AUDIO_CALL,

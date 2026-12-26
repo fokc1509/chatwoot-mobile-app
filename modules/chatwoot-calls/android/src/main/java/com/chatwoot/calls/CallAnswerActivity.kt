@@ -36,7 +36,10 @@ class CallAnswerActivity : Activity() {
       intent.getStringExtra(IncomingCallActivity.EXTRA_CALLER_NAME),
       intent.getStringExtra(IncomingCallActivity.EXTRA_CALLER_PHONE),
       intent.getStringExtra(IncomingCallActivity.EXTRA_CALLER_AVATAR),
-      intent.getStringExtra(IncomingCallActivity.EXTRA_ACCOUNT_ID)
+      intent.getStringExtra(IncomingCallActivity.EXTRA_ACCOUNT_ID),
+      intent.getStringExtra(IncomingCallActivity.EXTRA_BACKEND),
+      intent.getStringExtra(IncomingCallActivity.EXTRA_RING_SECONDS),
+      intent.getStringExtra(IncomingCallActivity.EXTRA_CONVERSATION_DISPLAY_ID)
     )
     CallNotification.forgetRing(callSid)
     CallNotification.storePendingAction(

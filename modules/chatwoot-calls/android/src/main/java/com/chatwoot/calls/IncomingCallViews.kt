@@ -46,11 +46,11 @@ internal class IncomingCallViews(private val context: Context) {
       clipChildren = false
       clipToPadding = false
     }
-    val state = text("Incoming call", 17f, STATE, medium = true)
+    val state = text("Recebendo ligação", 17f, STATE, medium = true)
     stateLabel = state
     centre.addView(state, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(24) })
     centre.addView(avatarWithSonar(callerName), LinearLayout.LayoutParams(dp(132), dp(132)))
-    centre.addView(text(callerName.ifEmpty { "Unknown caller" }, 30f, INK, bold = true), params(dp(26)))
+    centre.addView(text(callerName.ifEmpty { "Contato desconhecido" }, 30f, INK, bold = true), params(dp(26)))
     if (callerPhone.isNotEmpty()) centre.addView(text(callerPhone, 17f, MUTED), params(dp(6)))
     if (inboxName.isNotEmpty()) {
       centre.addView(
@@ -83,11 +83,11 @@ internal class IncomingCallViews(private val context: Context) {
       gravity = Gravity.CENTER
     }
     tray.addView(
-      wideButton("Decline", DECLINE, R.drawable.cw_call_decline, onDecline),
+      wideButton("Recusar", DECLINE, R.drawable.cw_call_decline, onDecline),
       LinearLayout.LayoutParams(0, dp(44)).apply { weight = 1f; marginEnd = dp(16) }
     )
     tray.addView(
-      wideButton("Answer", ANSWER, R.drawable.cw_call_answer, onAnswer),
+      wideButton("Atender", ANSWER, R.drawable.cw_call_answer, onAnswer),
       LinearLayout.LayoutParams(0, dp(44)).apply { weight = 1f }
     )
     replaceTray(tray)
@@ -107,7 +107,7 @@ internal class IncomingCallViews(private val context: Context) {
       gravity = Gravity.CENTER
     }
     val mute = callButton(
-      if (muted) "Unmute" else "Mute",
+      if (muted) "Ativar" else "Mudo",
       TOGGLE,
       if (muted) R.drawable.cw_call_mic_off else R.drawable.cw_call_mic,
       GLYPH_OFF,
@@ -115,15 +115,15 @@ internal class IncomingCallViews(private val context: Context) {
       onMute
     )
     val speaker = callButton(
-      "Speaker",
+      "Viva-voz",
       if (speakerOn) TOGGLE_ON else TOGGLE,
       R.drawable.cw_call_speaker,
       if (speakerOn) GLYPH_ON else GLYPH_OFF,
       enabled,
       onSpeaker
     )
-    val hold = callButton("Hold", null, R.drawable.cw_call_hold, GLYPH_DISABLED, false) {}
-    val end = callButton("End call", DECLINE, R.drawable.cw_call_decline, WHITE, onPress = onEnd)
+    val hold = callButton("Espera", null, R.drawable.cw_call_hold, GLYPH_DISABLED, false) {}
+    val end = callButton("Encerrar", DECLINE, R.drawable.cw_call_decline, WHITE, onPress = onEnd)
     val columns = listOf(mute, speaker, hold, end)
     columns.forEachIndexed { index, column ->
       tray.addView(column, LinearLayout.LayoutParams(dp(60), WRAP))
@@ -329,7 +329,7 @@ internal class IncomingCallViews(private val context: Context) {
 
   companion object {
     const val BACKGROUND = "#F4F4F6"
-    private const val TITLE = "Chatwoot Audio"
+    private const val TITLE = "Arqos Atendimento"
     private const val WASH = "#420880E7"
     private const val SURFACE = "#FFFFFF"
     private const val WHITE = "#FFFFFF"

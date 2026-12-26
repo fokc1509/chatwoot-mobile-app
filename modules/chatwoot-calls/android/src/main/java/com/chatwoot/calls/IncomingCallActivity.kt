@@ -89,7 +89,10 @@ class IncomingCallActivity : AppCompatActivity(), com.facebook.react.modules.cor
       callerName,
       callerPhone,
       callerAvatar,
-      intent.getStringExtra(EXTRA_ACCOUNT_ID)
+      intent.getStringExtra(EXTRA_ACCOUNT_ID),
+      intent.getStringExtra(EXTRA_BACKEND),
+      intent.getStringExtra(EXTRA_RING_SECONDS),
+      intent.getStringExtra(EXTRA_CONVERSATION_DISPLAY_ID)
     )
     val inboxName = intent.getStringExtra(EXTRA_INBOX_NAME).orEmpty()
 
@@ -161,7 +164,7 @@ class IncomingCallActivity : AppCompatActivity(), com.facebook.react.modules.cor
     CallNotification.forgetRing(callSid)
     phase = Phase.CONNECTING
     answeredAt = SystemClock.elapsedRealtime()
-    views.stateLabel?.text = "Connecting…"
+    views.stateLabel?.text = "Conectando…"
     showInCallTray(enabled = false)
     CallNotification.storePendingAction(this, "answer", callSid, callId, callDetails)
     CallNotification.cancel(this, callSid)
@@ -336,6 +339,9 @@ class IncomingCallActivity : AppCompatActivity(), com.facebook.react.modules.cor
     const val EXTRA_CONVERSATION_ID = "conversationId"
     const val EXTRA_INBOX_ID = "inboxId"
     const val EXTRA_ACCOUNT_ID = "accountId"
+    const val EXTRA_BACKEND = "backend"
+    const val EXTRA_RING_SECONDS = "ringSeconds"
+    const val EXTRA_CONVERSATION_DISPLAY_ID = "conversationDisplayId"
     const val EXTRA_ANSWER = "answer"
 
     fun applyState(state: String, callSid: String?) {
@@ -415,6 +421,9 @@ class IncomingCallActivity : AppCompatActivity(), com.facebook.react.modules.cor
         putExtra(EXTRA_CONVERSATION_ID, data["conversation_id"])
         putExtra(EXTRA_INBOX_ID, data["inbox_id"])
         putExtra(EXTRA_ACCOUNT_ID, data["account_id"])
+        putExtra(EXTRA_BACKEND, data["backend"])
+        putExtra(EXTRA_RING_SECONDS, data["ring_seconds"])
+        putExtra(EXTRA_CONVERSATION_DISPLAY_ID, data["conversation_display_id"])
       }
     }
   }

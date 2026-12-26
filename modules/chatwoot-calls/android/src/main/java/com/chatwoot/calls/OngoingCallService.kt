@@ -17,7 +17,7 @@ class OngoingCallService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val name = intent?.getStringExtra(EXTRA_NAME).takeUnless { it.isNullOrBlank() } ?: "Call"
+    val name = intent?.getStringExtra(EXTRA_NAME).takeUnless { it.isNullOrBlank() } ?: "Ligação"
     val handle = intent?.getStringExtra(EXTRA_HANDLE).orEmpty()
     val inboxName = intent?.getStringExtra(EXTRA_INBOX_NAME).orEmpty()
     val avatar = intent?.getStringExtra(EXTRA_AVATAR)
@@ -64,7 +64,7 @@ class OngoingCallService : Service() {
       .apply { photo?.let { setIcon(IconCompat.createWithBitmap(it)) } }
       .build()
     val details = listOf(inboxName, handle).filter { it.isNotEmpty() }.joinToString(" · ")
-    val text = if (calling) listOf("Calling…", details).filter { it.isNotEmpty() }.joinToString(" · ") else details
+    val text = if (calling) listOf("Ligando…", details).filter { it.isNotEmpty() }.joinToString(" · ") else details
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.drawable.cw_notification_logo)
       .setColor(CallNotification.ACCENT)
@@ -76,7 +76,7 @@ class OngoingCallService : Service() {
       .setContentIntent(openCallIntent(this))
       .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUpIntent(this, callSid)))
       .setContentTitle(name)
-      .setContentText(text.ifEmpty { "Call in progress" })
+      .setContentText(text.ifEmpty { "Ligação em andamento" })
       .build()
   }
 
@@ -159,7 +159,7 @@ class OngoingCallService : Service() {
       manager.createNotificationChannel(
         android.app.NotificationChannel(
           CHANNEL_ID,
-          "Ongoing calls",
+          "Ligação em andamento",
           android.app.NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
           setSound(null, null)
