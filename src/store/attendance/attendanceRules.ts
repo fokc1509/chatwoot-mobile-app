@@ -20,6 +20,11 @@ export const isCommercialInbox = (inbox: Inbox | null | undefined): boolean => {
   return inbox?.customButtonLabels?.enabled === true;
 };
 
+// Port of the server's `Comercial.comercial?` (app/services/comercial.rb), which decides whether
+// labels drive the attendance. Unlike isCommercialInbox it ignores the buttons and the legacy flag.
+export const hasCommercialAutomations = (inbox: Inbox | null | undefined): boolean =>
+  inbox?.automacoesComerciais?.enabled === true;
+
 // Conversation of the corretor's line (ResolveAction.vue isLinhaCorretor; the server's
 // Followups::PreReserva.linha_corretor? refuses a visit outside it).
 export const LINHA_CORRETOR_LABEL = 'fup-corretor';

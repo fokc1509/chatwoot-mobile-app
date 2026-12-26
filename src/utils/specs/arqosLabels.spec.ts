@@ -40,7 +40,7 @@ describe('bulkSelectableLabels', () => {
 
 describe('touchesCommercialInbox', () => {
   const inboxes = [
-    { id: 1, automacoesComerciais: { enabled: true, botoes: { enabled: true } } },
+    { id: 1, automacoesComerciais: { enabled: true, botoes: { enabled: false } } },
     { id: 2 },
   ] as unknown as Inbox[];
 

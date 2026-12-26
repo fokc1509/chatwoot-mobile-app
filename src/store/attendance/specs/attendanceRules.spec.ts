@@ -14,6 +14,7 @@ import {
   buildRetomarBody,
   buildSwitchToIaBody,
   canDirectDiscard,
+  hasCommercialAutomations,
   isCommercialInbox,
   resolveOptionFlow,
 } from '../attendanceRules';
@@ -65,6 +66,32 @@ describe('isCommercialInbox', () => {
     expect(isCommercialInbox(inboxWith({}))).toBe(false);
     expect(isCommercialInbox(undefined)).toBe(false);
     expect(isCommercialInbox(null)).toBe(false);
+  });
+});
+
+describe('hasCommercialAutomations', () => {
+  it('needs only automacoesComerciais.enabled, whatever the buttons', () => {
+    expect(hasCommercialAutomations(inboxWith({ automacoesComerciais: { enabled: true } }))).toBe(
+      true,
+    );
+    expect(
+      hasCommercialAutomations(
+        inboxWith({ automacoesComerciais: { enabled: true, botoes: { enabled: false } } }),
+      ),
+    ).toBe(true);
+  });
+
+  it('is false when disabled, absent or only on the legacy flag', () => {
+    expect(
+      hasCommercialAutomations(
+        inboxWith({ automacoesComerciais: { enabled: false, botoes: { enabled: true } } }),
+      ),
+    ).toBe(false);
+    expect(hasCommercialAutomations(inboxWith({ customButtonLabels: { enabled: true } }))).toBe(
+      false,
+    );
+    expect(hasCommercialAutomations(undefined)).toBe(false);
+    expect(hasCommercialAutomations(null)).toBe(false);
   });
 });
 

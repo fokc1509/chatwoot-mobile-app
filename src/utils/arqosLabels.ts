@@ -1,5 +1,5 @@
 import { ARQOS_BULK_HIDDEN_LABELS } from '@/constants/arqos';
-import { isCommercialInbox } from '@/store/attendance/attendanceRules';
+import { hasCommercialAutomations } from '@/store/attendance/attendanceRules';
 import type { Inbox } from '@/types/Inbox';
 
 /**
@@ -9,7 +9,7 @@ import type { Inbox } from '@/types/Inbox';
 export const touchesCommercialInbox = (inboxIds: number[], inboxes: Inbox[]): boolean =>
   inboxIds.some(id => {
     const inbox = inboxes.find(item => item.id === id);
-    return !inbox || isCommercialInbox(inbox);
+    return !inbox || hasCommercialAutomations(inbox);
   });
 
 /**
