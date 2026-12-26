@@ -75,6 +75,7 @@ export type PlacingCall = {
   provider?: VoiceCallProvider;
   accountId?: number;
   caller?: CallerSnapshot | null;
+  backend?: 'arqos';
 };
 
 export type VoiceCallIncomingEvent = {

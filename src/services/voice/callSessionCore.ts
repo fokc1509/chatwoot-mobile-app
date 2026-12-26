@@ -5,6 +5,7 @@ import {
   arqosSystemCall,
   isArqosSystemCall,
 } from '@/store/call/arqosSystemCall';
+import { endLostOutboundCall } from '@/store/call/arqosOutboundActions';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -215,6 +216,7 @@ const install = () => {
     const state = store.getState();
     const localCallSid = selectLocalCallSid(state);
     const active = selectActiveCall(state);
+    if (!active && endLostOutboundCall(store)) return;
     if (!active || !localCallSid || active.callSid !== localCallSid) return;
     if (active.provider !== VOICE_CALL_PROVIDERS.WHATSAPP) return;
     callLogger.reportFailure(

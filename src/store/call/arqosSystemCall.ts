@@ -9,7 +9,13 @@ import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { showToast } from '@/utils/toastUtils';
 
-import { arqosCallActions, endIfClaimed, passQuietly } from './arqosCallActions';
+import {
+  arqosCallActions,
+  endIfClaimed,
+  findOutboundCall,
+  passQuietly,
+  requestQuietly,
+} from './arqosCallActions';
 import { isArqosPlaceholder } from './arqosCallEvents';
 import { arqosCallLookup, type ArqosLookupResult } from './arqosCallLookup';
 import { isInSelectedAccount } from './arqosCallSelectors';
@@ -51,7 +57,7 @@ const callerOf = ({ caller, callerName, displayName, handle }: SystemReportedCal
  */
 export const isArqosSystemCall = (state: RootState, system: SystemReportedCall): boolean => {
   if (system.backend === 'arqos') return true;
-  if (system.callId || system.outgoing) return false;
+  if (system.callId) return false;
   if (system.provider !== VOICE_CALL_PROVIDERS.WHATSAPP) return false;
   // Upstream's own events may have given the call its id.
   if (selectCalls(state).some(call => call.callSid === system.callSid && call.callId)) return false;
@@ -84,6 +90,18 @@ export const arqosSystemCall = {
    */
   async adopt(store: Store, system: SystemReportedCall): Promise<ArqosLookupResult> {
     const { callSid, uuid } = system;
+    if (system.outgoing) {
+      const placed = findOutboundCall(store.getState(), callSid);
+      if (placed) {
+        if (uuid && !placed.systemUuid)
+          store.dispatch(setSystemUuid({ callSid, systemUuid: uuid }));
+        return 'ready';
+      }
+      // JavaScript restarted, which lost the audio of a call the user had made.
+      if (uuid) endSystemCall(uuid, 'failed');
+      await arqosSystemCall.closeUnadopted(store, system);
+      return 'gone';
+    }
     if (selectDismissedCallSids(store.getState()).includes(callSid)) {
       callLogger.debug('arqos adopt: already over', callSid);
       if (uuid) endSystemCall(uuid, system.answered ? 'answered_elsewhere' : 'unanswered');
@@ -130,8 +148,18 @@ export const arqosSystemCall = {
 
   /** The user declined, or hung up, a call that is not in the store. */
   async closeUnadopted(store: Store, system: SystemReportedCall): Promise<void> {
+    // Android may queue the end of a call that is still here.
+    if (findOutboundCall(store.getState(), system.callSid)) {
+      await store.dispatch(arqosCallActions.end(system.callSid));
+      return;
+    }
     store.dispatch(markCallDismissed(system.callSid));
     callLogger.debug(`arqos unadopted: ${system.answered ? 'ended' : 'declined'}`, system.callSid);
+    // The user made it, so it is theirs at any stage.
+    if (system.outgoing) {
+      await requestQuietly('terminate', system);
+      return;
+    }
     if (system.answered) {
       await endIfClaimed(system, store.getState);
       return;

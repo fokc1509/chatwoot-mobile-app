@@ -6,6 +6,8 @@ import { pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall } from '@/services/voice/systemCall';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { store } from '@/store';
+import { arqosOutboundActions } from '@/store/call/arqosOutboundActions';
+import { selectArqosCallPermission } from '@/store/call/arqosPermissionSlice';
 import { callActions } from '@/store/call/callActions';
 import { setSystemUuid } from '@/store/call/callSlice';
 
@@ -36,10 +38,15 @@ jest.mock('@/store', () => {
   /* eslint-disable @typescript-eslint/no-require-imports */
   const { configureStore, combineReducers } = require('@reduxjs/toolkit');
   const calls = require('@/store/call/callSlice').default;
+  const arqosPermissions = require('@/store/call/arqosPermissionSlice').default;
   /* eslint-enable @typescript-eslint/no-require-imports */
   // The user is offline: the Arqos server rings an offline assignee anyway.
   const user = { id: 1, account_id: 1, accounts: [{ id: 1, availability: 'offline' }] };
-  const reducer = combineReducers({ calls, auth: (state = { user }) => state });
+  const reducer = combineReducers({
+    calls,
+    arqosPermissions,
+    auth: (state = { user }) => state,
+  });
   return {
     store: configureStore({
       reducer: (state: unknown, action: { type: string }) =>
@@ -60,6 +67,7 @@ jest.mock('react-native-incall-manager', () => ({
 }));
 jest.mock('@/services/voice/arqos/arqosCallService', () => ({
   ArqosCallService: {
+    connect: jest.fn(async () => ({ kind: 'ringing', callId: 'wacid.out', inboxId: 7 })),
     preAccept: jest.fn(async () => {}),
     accept: jest.fn(async () => {}),
     pass: jest.fn(async () => {}),
@@ -281,4 +289,32 @@ test('a lost connection ends the call on the server', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('an answer to a call made here reaches its audio, and one from elsewhere does not', async () => {
+  const applyAnswer = jest.spyOn(webrtcEngine, 'applyAnswer').mockResolvedValue(undefined);
+  await store
+    .dispatch(arqosOutboundActions.start({ accountId: 1, conversationDisplayId: 42, inboxId: 7 }))
+    .unwrap();
+  send('whatsapp_call.answer', { call_id: 'wacid.web', sdp: 'v=0 other' });
+  send('whatsapp_call.answer', { call_id: 'wacid.out', sdp: 'v=0 answer' });
+  expect(applyAnswer.mock.calls).toEqual([['v=0 answer']]);
+  applyAnswer.mockRestore();
+  send('whatsapp_call.terminated', { call_id: 'wacid.out' });
+  await settle();
+  expect(calls()).toMatchObject({ calls: [], localCallSid: null });
+  expect((await lastTrack()).stop).toHaveBeenCalled();
+});
+
+test('an answer to a permission request reaches the store', async () => {
+  (ArqosCallService.connect as jest.Mock).mockResolvedValueOnce({
+    kind: 'permission_required',
+    inboxId: 7,
+  });
+  await store
+    .dispatch(arqosOutboundActions.start({ accountId: 1, conversationDisplayId: 42, inboxId: 7 }))
+    .unwrap();
+  expect((await lastTrack()).stop).toHaveBeenCalled();
+  send('whatsapp_call.permission_update', { inbox_id: 7, status: 'APPROVED' });
+  expect(selectArqosCallPermission(store.getState(), 1, 42)).toBe('approved');
 });

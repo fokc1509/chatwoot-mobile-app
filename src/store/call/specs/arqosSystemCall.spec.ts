@@ -262,10 +262,14 @@ describe('isArqosSystemCall', () => {
   it.each([
     ['with a numeric id', { callId: 9 }],
     ['of Twilio', { provider: 'twilio' as const }],
-    ['made by the user', { outgoing: true }],
+    ['made by the user through upstream', { outgoing: true, callId: 9 }],
     ['of another account', { accountId: 2 }],
   ])('leaves to upstream a call %s', (_, overrides) => {
     expect(is(overrides)).toBe(false);
+  });
+
+  it('recognizes a call made by the user, which the system reports without the mark', () => {
+    expect(is({ outgoing: true })).toBe(true);
   });
 
   it('leaves to upstream a call that the store knows by its id', () => {

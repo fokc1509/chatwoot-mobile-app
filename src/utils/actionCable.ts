@@ -102,6 +102,8 @@ class ActionCableConnector extends BaseActionCableConnector {
       'whatsapp_call.withdrawn': data => arqosCallHandlers.withdrawn(store, data),
       'whatsapp_call.terminated': data =>
         arqosCallHandlers.terminated(store, data, this.hangupIfLocal),
+      'whatsapp_call.answer': data => arqosCallHandlers.answer(store, data),
+      'whatsapp_call.permission_update': data => arqosCallHandlers.permissionUpdate(store, data),
 
       // TODO: Handle all these events later
       // 'conversation.contact_changed': this.onConversationContactChange,

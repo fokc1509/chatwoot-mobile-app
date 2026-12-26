@@ -1,15 +1,20 @@
 import type {
+  ArqosAnswerEvent,
   ArqosIncomingEvent,
+  ArqosPermissionUpdateEvent,
   ArqosTerminatedEvent,
   ArqosWithdrawnEvent,
 } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
 import { systemEndReason } from '@/services/voice/systemCall';
+import i18n from '@/i18n';
 import type { AppDispatch, RootState } from '@/store';
+import { showToast } from '@/utils/toastUtils';
 
-import { stopConnecting } from './arqosCallActions';
+import { findOutboundCall, stopConnecting } from './arqosCallActions';
 import { arqosCallEvents } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
+import { applyOutboundAnswer, applyPermissionUpdate } from './arqosOutboundActions';
 import { endedByServer } from './arqosSystemEnd';
 import { addCall, dismissCall, markCallDismissed, removeCall } from './callSlice';
 
@@ -57,8 +62,19 @@ export const arqosCallHandlers = {
     const { callSid } = decision;
     endedByServer(store, callSid, systemEndReason(store, callSid, event.status));
     stopConnecting(callSid);
+    if (findOutboundCall(store.getState(), callSid)?.isActive === false) {
+      showToast({ message: i18n.t('CONVERSATION.CALLS.ARQOS.ENDED') });
+    }
     if (decision.action === 'end-local') hangupIfLocal(callSid);
     store.dispatch(removeCall(callSid));
     arqosCallLookup.settle(callSid);
+  },
+
+  answer(store: Store, event: ArqosAnswerEvent) {
+    applyOutboundAnswer(store, event);
+  },
+
+  permissionUpdate(store: Store, event: ArqosPermissionUpdateEvent) {
+    applyPermissionUpdate(store, event);
   },
 };

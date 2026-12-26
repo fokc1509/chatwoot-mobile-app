@@ -25,7 +25,7 @@ export const isBeingAnswered = (state: RootState, callSid: string) =>
 
 /** Reported by the phone's push; its offer is still to come from the server. */
 export const isArqosPlaceholder = (call: LiveCall | undefined) =>
-  call?.backend === 'arqos' && !call.sdpOffer && !call.isActive;
+  call?.backend === 'arqos' && call.callDirection === 'inbound' && !call.sdpOffer && !call.isActive;
 
 const isTaken = (state: RootState, call: LiveCall) =>
   call.isActive || isBeingAnswered(state, call.callSid);

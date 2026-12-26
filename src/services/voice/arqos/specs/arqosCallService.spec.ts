@@ -103,9 +103,14 @@ describe('ArqosCallService', () => {
 
   it('callState() reads the call kept in the conversation', async () => {
     const attributes = { call_sid: 'c1', call_status: 'in-progress', call_agent_id: 1 };
-    get.mockResolvedValueOnce({ data: { id: 42, additional_attributes: attributes } });
+    get.mockResolvedValueOnce({
+      data: { id: 42, inbox_id: 7, additional_attributes: attributes },
+    });
 
-    await expect(ArqosCallService.callState(42, 5)).resolves.toEqual(attributes);
+    await expect(ArqosCallService.callState(42, 5)).resolves.toEqual({
+      ...attributes,
+      inbox_id: 7,
+    });
 
     expect(get).toHaveBeenCalledWith('conversations/42', {
       ...OPT_OUT,

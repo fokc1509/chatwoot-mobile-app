@@ -3,6 +3,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import i18n from '@/i18n';
 import { classifyArqosCallError, isUnsettledRequest } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import type { ArqosCallState } from '@/services/voice/arqos/arqosCallTypes';
 import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
 import { callLogger } from '@/services/voice/callLogger';
@@ -40,14 +41,20 @@ import type { LiveCall } from './callTypes';
 // A timer may fire slightly before the deadline it was set for.
 const DEADLINE_TOLERANCE_MS = 250;
 
-const CLAIM_LOOKUP_TRIES = 3;
-const CLAIM_LOOKUP_INTERVAL_MS = 3_000;
+const LOOKUP_TRIES = 3;
+const LOOKUP_INTERVAL_MS = 3_000;
 const CONNECT_TIMEOUT_MS = 20_000;
 
 const CONNECT_FAILED = 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED';
 
 const findArqosCall = (state: RootState, callSid: string) =>
   selectCalls(state).find(call => call.callSid === callSid && call.backend === 'arqos');
+
+/** A call made by the user. */
+export const findOutboundCall = (state: RootState, callSid: string) => {
+  const call = findArqosCall(state, callSid);
+  return call?.callDirection === 'outbound' ? call : undefined;
+};
 
 const notify = (key: string) => showToast({ message: i18n.t(key) });
 
@@ -56,7 +63,7 @@ type CallTarget = Pick<LiveCall, 'callSid' | 'inboxId' | 'accountId' | 'conversa
 type CallRequest = 'accept' | 'pass' | 'terminate';
 
 // The call is over, or goes on, whatever the server answers: nothing to tell the user.
-const requestQuietly = async (request: CallRequest, call: CallTarget) => {
+export const requestQuietly = async (request: CallRequest, call: CallTarget) => {
   if (!call.inboxId) return;
   try {
     await ArqosCallService[request](call.inboxId, call.callSid, call.accountId);
@@ -72,53 +79,78 @@ export const passQuietly = async (call: CallTarget) => {
   await requestQuietly('pass', { ...call, inboxId });
 };
 
+/** The server still rings the contact for a call made by a user. */
+export const isOutboundRinging = (state: ArqosCallState) =>
+  state.call_direction === 'outbound' && state.call_status === 'ringing';
+
 /**
- * For a claim whose outcome is unknown: the server may have given the call to this user, and then
- * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
+ * For a request whose outcome is unknown: reads the call kept in the conversation until `settle`
+ * returns true, at most three times. Stops when the user signs out.
  */
-export const endIfClaimed = async (call: CallTarget, getState: () => RootState) => {
-  const { conversationDisplayId, callSid, accountId } = call;
+export const lookUpCallState = async (
+  { conversationDisplayId, accountId }: Pick<CallTarget, 'conversationDisplayId' | 'accountId'>,
+  getState: () => RootState,
+  settle: (state: ArqosCallState, isThisUsers: boolean) => Promise<boolean>,
+) => {
   const userId = selectUserId(getState());
   if (!conversationDisplayId || !userId) return;
-  for (let attempt = 1; attempt <= CLAIM_LOOKUP_TRIES; attempt += 1) {
+  for (let attempt = 1; attempt <= LOOKUP_TRIES; attempt += 1) {
     /* eslint-disable no-await-in-loop */
-    if (attempt > 1) await new Promise(resolve => setTimeout(resolve, CLAIM_LOOKUP_INTERVAL_MS));
+    if (attempt > 1) await new Promise(resolve => setTimeout(resolve, LOOKUP_INTERVAL_MS));
     if (selectUserId(getState()) !== userId) return;
     try {
       const state = await ArqosCallService.callState(conversationDisplayId, accountId);
-      const isMine = state.call_sid === callSid && Number(state.call_agent_id) === userId;
-      callLogger.debug(`arqos claim lookup: ${isMine ? state.call_status : 'not mine'}`, callSid);
-      if (isMine && state.call_status === 'in-progress') {
-        await requestQuietly('terminate', call);
-        return;
-      }
-      // Still ringing here: the claim may be on its way.
-      if (!isMine || state.call_status !== 'ringing') return;
+      if (await settle(state, Number(state.call_agent_id) === userId)) return;
     } catch (error) {
-      callLogger.debug(`arqos claim lookup: failed (${getHttpStatus(error)})`, callSid);
+      callLogger.debug(`arqos call lookup: failed (${getHttpStatus(error)})`, '-');
     }
     /* eslint-enable no-await-in-loop */
   }
 };
 
-// The claimed call whose audio has not connected yet.
+/**
+ * For a claim whose outcome is unknown: the server may have given the call to this user, and then
+ * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
+ */
+export const endIfClaimed = (call: CallTarget, getState: () => RootState) =>
+  lookUpCallState(call, getState, async (state, isThisUsers) => {
+    const isMine = state.call_sid === call.callSid && isThisUsers;
+    callLogger.debug(
+      `arqos claim lookup: ${isMine ? state.call_status : 'not mine'}`,
+      call.callSid,
+    );
+    // A call made by the user is theirs while it rings too.
+    if (isMine && (state.call_status === 'in-progress' || isOutboundRinging(state))) {
+      await requestQuietly('terminate', call);
+      return true;
+    }
+    // Still ringing here: the claim may be on its way.
+    return !isMine || state.call_status !== 'ringing';
+  });
+
+// The call whose audio has not connected yet: a claimed one, or one this user made.
 let connecting: { callSid: string; timer: ReturnType<typeof setTimeout> } | null = null;
 
 const isConnecting = (callSid: string) => connecting?.callSid === callSid;
 
-/** Drops the limit on the time a claimed call has to connect. */
+/** Drops the limit on the time a call has to connect. */
 export const stopConnecting = (callSid: string) => {
   if (!connecting || !isConnecting(callSid)) return;
   clearTimeout(connecting.timer);
   connecting = null;
 };
 
-const startConnecting = (callSid: string, onTimeout: () => void) => {
+/** Sets that limit, in place of an earlier one. */
+export const startConnecting = (
+  callSid: string,
+  onTimeout: () => void,
+  limitMs = CONNECT_TIMEOUT_MS,
+) => {
   if (connecting) stopConnecting(connecting.callSid);
   const timer = setTimeout(() => {
     stopConnecting(callSid);
     onTimeout();
-  }, CONNECT_TIMEOUT_MS);
+  }, limitMs);
   connecting = { callSid, timer };
 };
 
@@ -134,7 +166,8 @@ export const arqosCallActions = {
       if (selectIsJoining(getState())) return { status: 'locked' };
       if (isSessionClosing()) return { status: 'already_ended' };
       const found = findArqosCall(getState(), callSid);
-      if (!found) return { status: 'already_ended' };
+      // There is nothing to answer in a call made by the user.
+      if (!found || found.callDirection === 'outbound') return { status: 'already_ended' };
       const withAccount = (entry: LiveCall) => ({
         ...entry,
         accountId: entry.accountId ?? selectCurrentUserAccountId(getState()) ?? undefined,
@@ -317,12 +350,20 @@ export const arqosCallActions = {
     },
   ),
 
-  /** Hands the turn to the next agent. It is over for this user even if the request fails. */
+  /**
+   * Hands the turn to the next agent. It is over for this user even if the request fails. Upstream
+   * also rejects calls made by the user through here: those end, since a `pass` would make the
+   * server run the inbound queue for them.
+   */
   pass: createAsyncThunk<void, string, { state: RootState }>(
     'calls/arqosPass',
     async (callSid, { getState, dispatch }) => {
       const call = findArqosCall(getState(), callSid);
       if (!call) return;
+      if (call.callDirection === 'outbound') {
+        await dispatch(arqosCallActions.end(callSid)).unwrap();
+        return;
+      }
       if (selectLocalCallSid(getState()) === callSid) {
         await callEngine.hangup('whatsapp').catch(() => {});
         dispatch(clearLocalCall(callSid));
@@ -333,20 +374,27 @@ export const arqosCallActions = {
     },
   ),
 
-  /** Ends the active call; with a `callSid`, only when that is the active one. */
+  /**
+   * Ends the active call; with a `callSid`, only when that is the active one or a call made by the
+   * user, which can end at any stage.
+   */
   end: createAsyncThunk<void, string | undefined, { state: RootState }>(
     'calls/arqosEnd',
     async (callSid, { getState, dispatch }) => {
-      const call = selectActiveCall(getState());
-      if (call?.backend !== 'arqos' || (callSid && call.callSid !== callSid)) return;
+      const active = selectActiveCall(getState());
+      const call =
+        callSid && active?.callSid !== callSid ? findOutboundCall(getState(), callSid) : active;
+      if (call?.backend !== 'arqos') return;
+      const ownsMedia = call.isActive || selectLocalCallSid(getState()) === call.callSid;
       // Upstream ends a lost connection through here, without a notice.
       if (isConnecting(call.callSid) && webrtcEngine.hasConnectionFailed()) notify(CONNECT_FAILED);
       stopConnecting(call.callSid);
       const ending = requestQuietly('terminate', call);
-      dispatch(markCallDismissed(call.callSid));
-      dispatch(clearActiveCall());
+      if (call.isActive) dispatch(markCallDismissed(call.callSid));
+      else dispatch(dismissCall(call.callSid));
+      if (ownsMedia) dispatch(clearActiveCall());
       dispatch(clearLocalCall(call.callSid));
-      await callEngine.hangup('whatsapp').catch(() => {});
+      if (ownsMedia) await callEngine.hangup('whatsapp').catch(() => {});
       await ending;
     },
   ),

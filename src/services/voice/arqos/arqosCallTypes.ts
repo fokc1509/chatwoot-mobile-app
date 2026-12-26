@@ -72,6 +72,8 @@ export type ArqosCallState = {
   // ringing, in-progress, or a final status.
   call_status?: string | null;
   call_agent_id?: number | null;
+  // Of the conversation, not one of its attributes.
+  inbox_id?: number;
 };
 
 /** Item of `GET whatsapp_calls/pending`; `ring_seconds` is the time left. */

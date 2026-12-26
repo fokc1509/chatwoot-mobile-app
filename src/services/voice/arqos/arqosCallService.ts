@@ -53,11 +53,15 @@ export class ArqosCallService {
 
   /** The latest call of a conversation, by its display id. */
   static async callState(displayId: number, accountId?: number): Promise<ArqosCallState> {
-    const response = await apiService.get<{ additional_attributes?: ArqosCallState | null }>(
-      `conversations/${displayId}`,
-      { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
-    );
-    return response.data.additional_attributes ?? {};
+    const { data } = await apiService.get<{
+      inbox_id?: number;
+      additional_attributes?: ArqosCallState | null;
+    }>(`conversations/${displayId}`, {
+      ...OPT_OUT,
+      timeout: TIMEOUT_MS,
+      ...(accountId ? { accountId } : {}),
+    });
+    return { ...data.additional_attributes, inbox_id: data.inbox_id };
   }
 
   /** Calls the contact of a conversation (its display id) with this device's SDP offer. */

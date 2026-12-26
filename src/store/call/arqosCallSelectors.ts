@@ -15,9 +15,12 @@ export const selectHasArqosMetaInbox = createSelector(selectAllInboxes, inboxes 
   inboxes.some(hasArqosMetaCalling),
 );
 
-/** An Arqos call rings and the user is not answering it. */
+/** An Arqos call rings for the user, who is not answering it. */
 export const isArqosCallRinging = (state: RootState, call: LiveCall) =>
-  call.backend === 'arqos' && !call.isActive && !isBeingAnswered(state, call.callSid);
+  call.backend === 'arqos' &&
+  call.callDirection === 'inbound' &&
+  !call.isActive &&
+  !isBeingAnswered(state, call.callSid);
 
 export const selectHasRingingArqosCall = (state: RootState) =>
   selectCalls(state).some(call => isArqosCallRinging(state, call));
