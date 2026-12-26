@@ -13,6 +13,8 @@ repositório (`~/dev/cw-mobileapp`) na máquina Linux, salvo quando indicado "no
 As duas variantes podem ficar instaladas juntas no mesmo aparelho. A variante é escolhida pela
 variável `APP_VARIANT` (`development` → dev; qualquer outro valor → produção).
 
+Os perfis `development` e `preview` geram a **mesma** variante (dev): no aparelho, instalar um substitui o outro.
+
 Os builds são feitos na nuvem pelo **EAS** (serviço da Expo). Nada de Android Studio ou Xcode
 na máquina Linux, e não há emulador Android aqui (a máquina não tem KVM): os testes são no
 celular Android, no simulador iOS do Mac e, depois do registro do aparelho na conta Apple, no iPhone.
@@ -52,9 +54,10 @@ O que os builds novos trazem de nativo:
   ligações. A loja do Google pode pedir declarações sobre elas (a conferir na publicação).
 - **iPhone em segundo plano:** áudio e VoIP, além dos avisos comuns.
 
-**Ligações nas inboxes da Arqos:** a etapa 1 (atender ligações da Meta com o app aberto) está implementada no ramo
-`feat/arqos-ligacoes-meta` e aguarda o [teste no aparelho](#ligações-pela-meta-teste-no-aparelho). Fazer ligação, tocar
-com o app fechado e a wzz ainda não funcionam. O que falta está em
+**Ligações nas inboxes da Arqos (26/12/2026):** a etapa 1 (atender ligações da Meta com o app aberto) passou no
+[teste no iPhone](#ligações-pela-meta-teste-no-aparelho). Na etapa 2 (tocar com o app fechado), a parte do app está
+implementada no ramo `feat/arqos-ligacoes-push`; faltam a publicação do servidor, um build novo e o
+[teste no aparelho](#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho). Fazer ligação e a wzz ainda não funcionam. O que falta está em
 [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
 
 **O que mudou no comportamento**
@@ -228,7 +231,7 @@ Instalação:
     de download na página do build);
   - `npx eas-cli@latest build:run --platform ios --latest` também funciona, mas só dentro de uma
     cópia do repositório no Mac, depois de `pnpm install` e logado na mesma conta Expo.
-- **iPhone** (exige a conta Apple, no Developer Program, ativa; nenhum build para iPhone físico foi feito ainda):
+- **iPhone** (exige a conta Apple, no Developer Program, ativa):
   1. `npx eas-cli@latest device:create` → escolha o link/QR, abra no iPhone e instale o perfil
      (Ajustes → _Perfil baixado_). Faça o mesmo para cada iPhone de testador.
   2. Gere o build `development` (ou `preview`) para iOS. Na primeira vez a CLI pede login na
@@ -273,9 +276,21 @@ caso, use `--tunnel`.
 
 ## Ligações pela Meta: teste no aparelho
 
-Este é o primeiro teste em aparelho da etapa 1: atender no iPhone, com o app **aberto**, a ligação de WhatsApp que chega
-ao número oficial. Até aqui só os testes automáticos rodaram. O teste usa a **produção**, com corretores de verdade
-trabalhando; siga a preparação antes da primeira ligação.
+Este é o roteiro da etapa 1: atender no iPhone, com o app **aberto**, a ligação de WhatsApp que chega ao número oficial.
+O teste usa a **produção**, com corretores de verdade trabalhando; siga a preparação antes da primeira ligação.
+
+**Resultado em 26/12/2026, no iPhone: todos os itens passaram.**
+
+- Tocou no celular e na web; atender no app parou a web, e atender na web parou o app.
+- O som passou nos dois sentidos, com conexão quase imediata.
+- Desligar funcionou dos dois lados, e o iPhone parou de tocar quando o cliente desistiu.
+- Recusar e deixar tocar funcionaram.
+- Com o app fechado não tocou, como esperado: isso é a
+  [etapa 2](#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho).
+- **Achado no servidor, já passado à equipe dele:** quando a fila acaba sem ninguém atender e a inbox não tem mensagem de
+  não atendida, a ligação não é encerrada para quem ligou, que continua ouvindo chamar.
+
+O roteiro fica aqui para repetir o teste quando for preciso.
 
 ### O que você precisa
 
@@ -441,12 +456,229 @@ Se nenhum corretor atender, o servidor pode mandar na sua conversa de teste a me
 **Se algo falhar, envie:** o número do teste, a **hora da ligação**, o que a tela mostrava (de preferência uma foto) e
 se o iPhone estava no Wi-Fi ou no 4G/5G. Com a hora dá para procurar a ligação nos registros.
 
+## Ligações pela Meta com o app fechado: teste no aparelho
+
+Este é o roteiro da etapa 2: o iPhone toca, atende e recusa a ligação de WhatsApp com o app **fechado** ou o celular
+**bloqueado**. O servidor manda um aviso de ligação pela Apple, e o iPhone abre a própria tela de ligação.
+
+Nada disso rodou em aparelho ainda. A parte nativa (a que fala com o sistema do iPhone) só foi lida e conferida: a
+primeira compilação será a do build abaixo e pode dar erro. Se der, envie o link do build e pare aqui.
+
+O teste usa a **produção**, com corretores de verdade trabalhando.
+
+### Antes de testar, nesta ordem
+
+1. **Servidor pronto.** Espere a equipe do servidor avisar que a versão com o aviso de ligação está publicada. Até lá,
+   o iPhone não toca com o app fechado.
+2. **Chave da Apple no servidor.** Cadastre na configuração do servidor os três valores da chave da Apple, como a equipe
+   do servidor orientar. Se a chave ainda não existe, crie-a pelo passo 6 da
+   [seção 2](#2-firebase-notificações-push). A chave precisa valer para o ambiente de **produção** da Apple, mesmo neste teste com o app
+   "(dev)". Não mande os valores por mensagem nem os grave no repositório.
+3. **App novo.** O app instalado hoje não serve, porque a parte nativa mudou. Na máquina Linux, na pasta do projeto e no
+   ramo `feat/arqos-ligacoes-push`, gere o build:
+
+   ```bash
+   pnpm exec eas build --profile preview --platform ios
+   ```
+
+   Abra o link do build no iPhone e instale.
+   **O que deve acontecer:** o app novo **toma o lugar** do "Arqos Atendimento (dev)" que está no celular; não ficam os
+   dois. Os perfis `preview` e `development` usam o mesmo nome e o mesmo identificador. O app novo já traz o código
+   dentro: abre sem o Metro e em qualquer rede, mas não recebe mudanças ao vivo. Para voltar ao desenvolvimento ao vivo,
+   instale de novo um build `development`; para ele também tocar fechado, precisa ser um build novo.
+
+4. **Abrir o app uma vez.** Entre com o seu usuário, se o app pedir, e aceite o **microfone** e as **notificações**.
+   Espere uns 10 segundos com o app aberto.
+   **O que deve acontecer:** as suas conversas aparecem. Nesse tempo o app registra o iPhone para receber ligações; não
+   aparece nenhum aviso disso. Sem este passo o celular não toca. Não saia da conta depois.
+5. **Uma ligação com o app aberto.** Siga a segurança abaixo, ligue, atenda, confira o som e desligue.
+   **O que deve acontecer:** funciona como na etapa 1 e aparece uma ligação só. Se falhar, não siga adiante.
+
+### Segurança: vale para todas as ligações
+
+Valem os mesmos cuidados da etapa 1 ([a ligação pode tocar para corretores](#cuidado-a-ligação-pode-tocar-para-corretores)):
+
+- Use **outro celular**, com um número seu, para ligar. Teste fora do horário de pico.
+- Antes de **cada** ligação, confirme que a conversa do teste está aberta e atribuída a **você**. Confira no painel web e
+  depois **feche o painel**; conferir pelo app o abriria e estragaria o teste.
+- A ligação toca primeiro para o responsável pela conversa. Sem responsável, ou se ele não atender na vez, ela segue
+  para um corretor do time por vez ou para o agente padrão, conforme a inbox.
+- Se o iPhone não tocar, ou você não atender, **em 10 segundos** desde que o outro celular começou a chamar, desligue no
+  outro celular. Os testes 2.8 e 2.9 são a exceção.
+- **Se algo travar, desligue no outro celular.** Isso encerra a ligação para todos.
+- Se um corretor atender, diga que é um teste e desligue.
+- Se o seu usuário for administrador, atender depois que a vez passou ainda pode funcionar e tirar a ligação do corretor
+  que estava tocando.
+- Deixe desligados o modo Foco e o Não Perturbe, e o volume alto. Espere uns 10 segundos entre as ligações.
+
+### O que é normal ver
+
+- Toca a **tela de ligação do próprio iPhone**, com o nome do contato e o da inbox.
+- O toque dura a vez: 15 segundos, ou 10 se você já estiver em outra ligação. Depois para sozinho.
+- Atender conecta a ligação do app e o som. Com o celular bloqueado, você pode continuar vendo só a tela do iPhone; a tela
+  do app aparece quando você desbloqueia e abre o app.
+- **Recusar passa a ligação ao próximo.** Nunca desliga na cara do cliente, se houver outro corretor disponível.
+- Se a ligação já não estiver disponível quando você atender, a tela fecha e o app mostra "Esta ligação já foi atendida ou
+  passou para outro corretor." Com o celular bloqueado, talvez você não veja a mensagem.
+- Se o app não conseguir abrir depois que você atender, a tela de ligação fecha sozinha em até 45 segundos. Não espere:
+  desligue no outro celular, porque a vez pode ter passado a outro corretor.
+
+**Pequenos defeitos possíveis.** Anote, mas não contam como falha:
+
+- a tela de ligação piscar rapidamente quando a ligação acaba ainda tocando, com o app aberto;
+- uma ligação a mais nos Recentes do iPhone.
+
+O nome e o número do cliente ficam nos Recentes do aplicativo Telefone. Isso é esperado.
+
+### Testes
+
+Faça na ordem e anote a **hora de cada ligação**. Os que passam a ligação a outros corretores ficaram por último.
+
+**Como medir o tempo:** nos testes 2.1 a 2.4, conte os segundos entre o **toque em atender** e o **começo do som**. A
+ligação precisa conectar antes de acabar a vez de 15 segundos, que começa a contar no servidor, um pouco antes de o
+iPhone tocar. Por isso, atenda logo.
+
+**Teste 2.1 — App em segundo plano**
+
+1. Abra o app e vá para a tela de início, sem fechá-lo. Espere uns 30 segundos.
+2. Do outro celular, ligue pelo WhatsApp para o número oficial.
+   **O que deve acontecer:** o iPhone toca em poucos segundos, com a tela de ligação do sistema.
+3. Atenda logo e conte os segundos até ouvir.
+   **O que deve acontecer:** a ligação conecta dentro da vez.
+4. Fale em um aparelho e escute no outro; depois troque.
+   **O que deve acontecer:** o som passa nos **dois sentidos**.
+5. Desligue pelo iPhone.
+   **O que deve acontecer:** a ligação termina nos dois aparelhos.
+
+**Teste 2.2 — App fechado**
+
+1. Feche o app por completo: abra a lista de apps recentes e arraste-o para cima.
+2. Repita os passos 2 a 5 do teste 2.1, com o iPhone desbloqueado.
+   **O que deve acontecer:** igual ao teste 2.1. O tempo até ouvir pode ser maior, porque o app precisa abrir.
+
+**Teste 2.3 — Celular bloqueado**
+
+1. Feche o app por completo, bloqueie o iPhone e espere uns 30 segundos.
+2. Ligue e atenda **pela tela bloqueada**, sem desbloquear antes. Conte os segundos até ouvir.
+   **O que deve acontecer:** toca, conecta dentro da vez e o som passa nos **dois sentidos**.
+3. Desta vez, desligue **no outro celular**.
+   **O que deve acontecer:** a ligação termina também no iPhone, em poucos segundos.
+4. Se falhar, repita com o app só em segundo plano e o iPhone bloqueado, e anote a diferença.
+
+**Teste 2.4 — Depois de reiniciar o iPhone**
+
+1. Reinicie o iPhone. Desbloqueie com a senha uma vez, **não abra o app** e bloqueie de novo. Espere um minuto.
+2. Ligue, atenda e conte os segundos até ouvir. Confira o som nos dois sentidos e desligue.
+   **O que deve acontecer:** igual ao teste 2.3.
+
+**Teste 2.5 — O cliente desiste**
+
+1. Com o app fechado e o iPhone bloqueado, ligue. Com o iPhone ainda tocando, desligue no outro celular.
+   **O que deve acontecer:** o iPhone para de tocar em poucos segundos e nenhuma tela de ligação fica presa.
+
+**Teste 2.6 — Atender no computador**
+
+1. Abra o painel web com o seu usuário. No iPhone, feche o app e bloqueie a tela.
+2. Ligue. Quando os dois tocarem, atenda **no computador**.
+   **O que deve acontecer:** o iPhone para de tocar em poucos segundos, e a ligação continua normal no computador.
+3. Desligue e feche o painel web.
+
+**Teste 2.7 — Segunda ligação durante a primeira**
+
+Precisa de um terceiro celular, com outro número seu. Antes, mande dele uma mensagem ao número oficial e atribua essa
+conversa também a você. Sem ele, pule e anote "não testado".
+
+1. Com o app fechado e o iPhone bloqueado, ligue do segundo celular e atenda.
+2. Com essa ligação em curso, ligue do terceiro. A vez agora dura só 10 segundos.
+   **O que deve acontecer:** o iPhone avisa da segunda ligação sem derrubar a primeira.
+3. Atenda a segunda logo, escolhendo encerrar a primeira, e não a opção de espera. Se não der tempo, desligue no terceiro
+   celular.
+   **O que deve acontecer:** a primeira termina e a segunda conecta, com som nos dois sentidos.
+4. Desligue tudo.
+
+**Teste 2.8 — Recusar pela tela bloqueada**
+
+Aqui a ligação **vai para o próximo corretor**, se houver um disponível. Fique com o outro celular na mão.
+
+1. Com o app fechado e o iPhone bloqueado, ligue. Recuse na tela do iPhone; se não aparecer um botão de recusar, aperte
+   duas vezes o botão lateral.
+   **O que deve acontecer:** o iPhone para de tocar na hora. O outro celular **continua chamando** se houver outro
+   corretor na vez. Sem ninguém disponível e com mensagem de não atendida configurada, a ligação é recusada e o cliente
+   recebe a mensagem automática.
+2. Desligue logo no outro celular.
+
+**Teste 2.9 — Deixar tocar até o fim**
+
+Também **vai para o próximo corretor**. Confira de novo se a conversa está atribuída a você: o teste 2.8 pode tê-la
+deixado pendente e sem responsável.
+
+1. Com o app fechado e o iPhone bloqueado, ligue, não toque em nada e conte os segundos de toque.
+   **O que deve acontecer:** o iPhone para de tocar sozinho em uns 15 segundos.
+2. Desligue logo no outro celular. Ao terminar, confira a situação da conversa do teste.
+
+**A conferir à parte: corretores do time.** O responsável pela conversa toca mesmo sem estar online. Já um corretor **do
+time** só é chamado se o servidor o considerar **online**. Falta conferir se isso continua valendo com o app fechado.
+Não teste ligando sem responsável, porque tocaria para a equipe: peça à equipe do servidor para consultar a situação de
+um corretor que esteja com o app e o painel fechados.
+
+### Anote o resultado da etapa 2
+
+| Teste | O que conferir                                          | Passou? | Hora | Segundos até ouvir | O que apareceu |
+| ----- | ------------------------------------------------------- | ------- | ---- | ------------------ | -------------- |
+| —     | App novo instalado, microfone e notificações aceitos    |         |      | —                  |                |
+| —     | App aberto: funciona como na etapa 1, uma ligação só    |         |      |                    |                |
+| 2.1   | Segundo plano: toca                                     |         |      | —                  |                |
+| 2.1   | Segundo plano: atende, som nos dois sentidos            |         |      |                    |                |
+| 2.1   | Desligar pelo iPhone encerra nos dois                   |         |      | —                  |                |
+| 2.2   | App fechado: toca                                       |         |      | —                  |                |
+| 2.2   | App fechado: atende, som nos dois sentidos              |         |      |                    |                |
+| 2.3   | Bloqueado: toca                                         |         |      | —                  |                |
+| 2.3   | Bloqueado: atende, som nos dois sentidos                |         |      |                    |                |
+| 2.3   | Desligar no outro celular encerra nos dois              |         |      | —                  |                |
+| 2.4   | Depois de reiniciar, sem abrir o app: toca              |         |      | —                  |                |
+| 2.4   | Depois de reiniciar: atende, som nos dois sentidos      |         |      |                    |                |
+| 2.5   | O cliente desiste: o iPhone para de tocar               |         |      | —                  |                |
+| 2.6   | Atender no computador: o iPhone para de tocar           |         |      | —                  |                |
+| 2.7   | Segunda ligação                                         |         |      |                    |                |
+| 2.8   | Recusar bloqueado: para na hora e passa adiante         |         |      | —                  |                |
+| 2.9   | Para sozinho no fim da vez (anote os segundos)          |         |      | —                  |                |
+| —     | Tela piscando ou ligação a mais nos Recentes (observar) |         |      | —                  |                |
+
+**Se algo falhar:** este app não mostra registros internos. Anote a **hora exata da ligação**, porque é com ela que se
+procura a ligação nos registros do servidor. Envie também o número do teste, o que a tela mostrava (de preferência uma
+foto) e se o iPhone estava no Wi-Fi ou no 4G/5G.
+
+**Se não tocar em nenhum teste:** abra o app, confira se você está na sua conta, espere uns 10 segundos, feche-o e tente
+uma vez mais. Se continuar, pare e avise; pode ser o registro do aparelho ou a chave no servidor.
+
+### Android (depois)
+
+Só depois de o iPhone passar. O Android não usa a chave da Apple, mas também precisa da versão nova do servidor e de um
+build novo:
+
+```bash
+pnpm exec eas build --profile preview --platform android
+```
+
+1. Instale o app, que também toma o lugar do "(dev)" instalado. Abra uma vez, entre na conta e aceite microfone e
+   notificações. Espere uns 10 segundos.
+   **O que deve acontecer:** as suas conversas aparecem.
+2. Repita os testes 2.1 a 2.9, com os mesmos cuidados. Feche o app arrastando-o na lista de recentes; não use "Forçar
+   parada", que impede qualquer aviso até o app ser aberto de novo.
+   **O que deve acontecer:** toca com a tela de ligação do app, em português, e o resto é igual ao iPhone.
+3. Observe o que é próprio do Android:
+   - com o celular bloqueado, aparece a tela cheia ou só uma notificação? No Android 14 ou mais novo, a tela cheia
+     depende de uma permissão nos ajustes do celular;
+   - depois de horas parado, ainda toca? Alguns fabricantes limitam apps em segundo plano para poupar bateria;
+   - o texto "Ativar som", no botão de mudo, aparece inteiro?
+4. Anote o resultado em uma cópia da mesma tabela, com a marca e a versão do Android.
+
 ## Onde fica cada coisa
 
-| O quê                                              | Onde                                                          |
-| -------------------------------------------------- | ------------------------------------------------------------- |
-| Usuário Expo, project ID                           | Constantes `EAS_OWNER` / `EAS_PROJECT_ID` no `app.config.ts`  |
-| `google-services.json`, `GoogleService-Info.plist` | Pasta fora do repositório + variáveis do EAS (tipo arquivo)   |
-| Conta de serviço do Firebase (JSON)                | Somente no servidor cw-arqos (`ARQOS_FIREBASE_*`)             |
-| Chave APNs `.p8`                                   | Firebase (Cloud Messaging); guarde o original em local seguro |
-| Certificados/perfis Apple                          | Gerenciados pelo EAS (`npx eas-cli@latest credentials`)       |
+| O quê                                              | Onde                                                                                                           |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Usuário Expo, project ID                           | Constantes `EAS_OWNER` / `EAS_PROJECT_ID` no `app.config.ts`                                                   |
+| `google-services.json`, `GoogleService-Info.plist` | Pasta fora do repositório + variáveis do EAS (tipo arquivo)                                                    |
+| Conta de serviço do Firebase (JSON)                | Somente no servidor cw-arqos (`ARQOS_FIREBASE_*`)                                                              |
+| Chave APNs `.p8`                                   | Firebase (Cloud Messaging) e servidor cw-arqos (ligações com o app fechado); guarde o original em local seguro |
+| Certificados/perfis Apple                          | Gerenciados pelo EAS (`npx eas-cli@latest credentials`)                                                        |
