@@ -2,7 +2,12 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 
 import { VOICE_CALL_PROVIDERS } from '@/constants';
 import i18n from '@/i18n';
-import { classifyArqosConnectError } from '@/services/voice/arqos/arqosCallErrors';
+import {
+  classifyArqosConnectError,
+  classifyArqosRtcError,
+  isUnsettledRequest,
+  serverErrorText,
+} from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type {
   ArqosAnswerEvent,
@@ -36,6 +41,7 @@ import {
   permissionUpdated,
   selectArqosCallPermission,
 } from './arqosPermissionSlice';
+import { createWzzOffer, outboundMedia } from './arqosWzzOutbound';
 import { keepAudioChoices } from './callActions';
 import {
   selectDismissedCallSids,
@@ -45,8 +51,16 @@ import {
   selectLocalCallSid,
   selectPlacingCall,
 } from './callSelectors';
-import { addCall, markLocalCall, setCallActive, setPlacingCall } from './callSlice';
-import type { CallerSnapshot } from './callTypes';
+import {
+  addCall,
+  clearActiveCall,
+  clearLocalCall,
+  dismissCall,
+  markLocalCall,
+  setCallActive,
+  setPlacingCall,
+} from './callSlice';
+import type { CallerSnapshot, LiveCall } from './callTypes';
 import { holdEarlyAccept, holdEarlyAnswer, takeEarlyOutboundEvents } from './earlyOutboundEvents';
 
 type Store = { dispatch: AppDispatch; getState: () => RootState };
@@ -71,6 +85,8 @@ export type StartArqosCallResult =
 const RING_LIMIT_MS = 60_000;
 // The server sends the pickup event once: with the socket down at that moment, it is lost.
 const PICKUP_CHECK_INTERVAL_MS = 4_000;
+// From the offer to the converter until its audio connects.
+const WZZ_AUDIO_LIMIT_MS = 20_000;
 
 const TEXTS = 'CONVERSATION.CALLS.ARQOS';
 const notify = (key: string) => showToast({ message: i18n.t(key) });
@@ -99,6 +115,17 @@ const endWithNotice = ({ dispatch }: Pick<Store, 'dispatch'>, callSid: string, k
 
 const failToConnect = (store: Store, callSid: string) => {
   if (isStillPlaced(store.getState(), callSid)) endWithNotice(store, callSid, 'CONNECT_FAILED');
+};
+
+/** The server says that the call is over: there is nothing left to end there. */
+const closeEnded = ({ dispatch, getState }: Store, callSid: string) => {
+  if (!isStillPlaced(getState(), callSid)) return;
+  stopConnecting(callSid);
+  notify(`${TEXTS}.ENDED`);
+  dispatch(dismissCall(callSid));
+  dispatch(clearActiveCall());
+  dispatch(clearLocalCall(callSid));
+  callEngine.hangup('whatsapp').catch(() => {});
 };
 
 /** Once the contact picked up and the audio is connected, in either order. */
@@ -132,18 +159,34 @@ export const applyOutboundPickup = (
   activateWhenReady(store, callSid);
 };
 
+type PickupState = 'picked up' | 'not yet' | 'ended';
+
+const requestPickupState = async (call: LiveCall): Promise<PickupState> => {
+  const { callSid, conversationDisplayId, inboxId, accountId } = call;
+  if (call.media === 'wzz') {
+    if (!inboxId) return 'not yet';
+    const state = await ArqosCallService.rtcStatus(inboxId, callSid, accountId);
+    if (state === 'ended') return 'ended';
+    return state === 'active' ? 'picked up' : 'not yet';
+  }
+  if (!conversationDisplayId) return 'not yet';
+  const state = await ArqosCallService.callState(conversationDisplayId, accountId);
+  const isInProgress = state.call_sid === callSid && state.call_status === 'in-progress';
+  return isInProgress ? 'picked up' : 'not yet';
+};
+
 /** Asks the server whether the contact of the call that rings here picked up. Never rejects. */
 export const checkOutboundPickup = async (store: Store): Promise<void> => {
   const current = placed;
   const call = current && findOutboundCall(store.getState(), current.callSid);
   if (!current?.hasPickupEvent || current.isPickedUp || !call?.conversationDisplayId) return;
-  const { callSid, conversationDisplayId, accountId } = call;
+  const { callSid } = call;
   const ask = async () => {
     try {
-      const state = await ArqosCallService.callState(conversationDisplayId, accountId);
-      const isInProgress = state.call_sid === callSid && state.call_status === 'in-progress';
-      callLogger.debug(`arqos pickup check: ${isInProgress ? 'picked up' : 'not yet'}`, callSid);
-      if (isInProgress && isStillPlaced(store.getState(), callSid)) {
+      const state = await requestPickupState(call);
+      callLogger.debug(`arqos pickup check: ${state}`, callSid);
+      if (state === 'ended') closeEnded(store, callSid);
+      if (state === 'picked up' && isStillPlaced(store.getState(), callSid)) {
         applyOutboundPickup(store, { call_id: callSid });
       }
     } catch (error) {
@@ -180,7 +223,10 @@ const endUnanswered = async (store: Store, callSid: string) => {
   endWithNotice(store, callSid, 'NO_ANSWER');
 };
 
-/** Meta's answer: the audio may connect. Kept when it overtakes the response of `connect`. */
+/**
+ * The SDP answer, from Meta or the converter: the audio may connect. Kept when it overtakes the
+ * response of `connect`.
+ */
 export const applyOutboundAnswer = (
   store: Store,
   { call_id: callSid, sdp }: Pick<ArqosAnswerEvent, 'call_id' | 'sdp'>,
@@ -201,6 +247,38 @@ export const applyOutboundAnswer = (
   // Without the pickup event, the limit on the audio replaces the one on the ringing.
   if (!placed.hasPickupEvent) stopConnecting(callSid, 'ring');
   callEngine.whatsapp.applyAnswer(fixAnswerSetup(sdp)).catch(fail);
+};
+
+/**
+ * Connects this device to the converter. The contact's phone already rings, so a failure ends the
+ * call. Never rejects.
+ */
+const sendWzzOffer = async (
+  store: Store,
+  { callSid, inboxId, accountId }: { callSid: string; inboxId: number; accountId: number },
+  sdpOffer: string,
+) => {
+  const isWanted = () => isStillPlaced(store.getState(), callSid);
+  if (!isWanted()) return;
+  const deadline = Date.now() + WZZ_AUDIO_LIMIT_MS;
+  startConnecting(callSid, () => failToConnect(store, callSid), WZZ_AUDIO_LIMIT_MS);
+  try {
+    const sdp = await ArqosCallService.rtcOffer(
+      inboxId,
+      callSid,
+      sdpOffer,
+      accountId,
+      deadline,
+      isWanted,
+    );
+    if (isWanted()) applyOutboundAnswer(store, { call_id: callSid, sdp });
+  } catch (error) {
+    const status = getHttpStatus(error);
+    // Never the error itself, which carries the SDP.
+    callLogger.debug(`arqos rtc_offer: failed (${status})`, callSid);
+    if (status === 409) closeEnded(store, callSid);
+    else failToConnect(store, callSid);
+  }
 };
 
 /** The contact allowed or refused to be called. The user calls again on their own. */
@@ -250,17 +328,32 @@ const place = async (
   // Ended by the user, by an answered call or by a logout; all of them clear it.
   const isCancelled = () => selectPlacingCall(getState()) !== placing;
 
-  const offering = callEngine.whatsapp.createOffer();
-  const media = callEngine.session();
-  const releaseMedia = () => callEngine.hangup('whatsapp', media).catch(() => {});
+  // Not awaited for Meta, whose offer is created at once.
+  const finding = outboundMedia(params, { dispatch, getState });
+  // The engine session with the audio, once there is one.
+  let media: number | undefined;
+  const releaseMedia = async () => {
+    if (media !== undefined) await callEngine.hangup('whatsapp', media).catch(() => {});
+  };
+  // Set when the audio goes through the converter.
+  let wzzInboxId: number | undefined;
+  const isWzz = () => wzzInboxId !== undefined;
 
   const ring = async ({
     callId: callSid,
     inboxId: callInboxId,
-    hasPickupEvent = false,
+    hasPickupEvent: tellsPickup = false,
   }: Extract<ArqosConnectResult, { kind: 'ringing' }>): Promise<StartArqosCallResult> => {
+    // The converter connects before the contact picks up, so its audio never counts as the pickup.
+    const hasPickupEvent = isWzz() || tellsPickup;
     outboundEnd.remember(callSid, { ...target, inboxId: callInboxId });
-    const call = arqosOutboundCall({ ...target, callId: callSid, inboxId: callInboxId, caller });
+    const call = arqosOutboundCall({
+      ...target,
+      callId: callSid,
+      inboxId: callInboxId,
+      caller,
+      ...(isWzz() ? { media: 'wzz' as const } : {}),
+    });
     if (isCancelled()) {
       log('cancelled', callSid);
       await releaseMedia();
@@ -311,12 +404,16 @@ const place = async (
   const connect = async (sdpOffer: string): Promise<StartArqosCallResult> => {
     let result: ArqosConnectResult;
     try {
-      result = await ArqosCallService.connect(conversationDisplayId, sdpOffer, accountId);
+      result = isWzz()
+        ? await ArqosCallService.connectRtc(conversationDisplayId, accountId)
+        : await ArqosCallService.connect(conversationDisplayId, sdpOffer, accountId);
     } catch (error) {
-      const kind = classifyArqosConnectError(error);
+      const kind = isWzz() ? classifyArqosRtcError(error) : classifyArqosConnectError(error);
       log(`refused: ${kind} (${getHttpStatus(error)})`);
-      if (kind === 'unsettled' && isSameUser()) {
-        outboundEnd.lookUp({ ...target, inboxId }, getState);
+      // Also for what `classifyArqosRtcError` does not count, such as a canceled request: the
+      // contact's phone may ring all the same.
+      if (isUnsettledRequest(error) && isSameUser()) {
+        outboundEnd.lookUp({ ...target, inboxId: wzzInboxId ?? inboxId }, getState);
       }
       await releaseMedia();
       if (isCancelled()) return 'cancelled';
@@ -324,10 +421,24 @@ const place = async (
         notify('ERRORS.NOT_ALLOWED');
         return 'forbidden';
       }
-      if (kind !== 'session') notify(`${TEXTS}.OUTBOUND_FAILED`);
+      const reason = isWzz() ? serverErrorText(error) : undefined;
+      if (reason) showToast({ message: reason });
+      else if (kind !== 'session') notify(`${TEXTS}.OUTBOUND_FAILED`);
       return 'failed';
     }
-    if (result.kind === 'ringing') return ring(result);
+    if (result.kind === 'ringing') {
+      const outcome = await ring(result);
+      if (isWzz() && outcome === 'ringing') {
+        const { callId: callSid, inboxId: callInboxId } = result;
+        // Not awaited: the call is in the store, where it can end on its own.
+        sendWzzOffer(
+          { dispatch, getState },
+          { callSid, inboxId: callInboxId, accountId },
+          sdpOffer,
+        );
+      }
+      return outcome;
+    }
     if (result.kind === 'other_provider') {
       const { callId: callSid, inboxId: callInboxId } = result;
       log('placed through another provider', callSid);
@@ -341,6 +452,12 @@ const place = async (
     }
     log('permission required');
     await releaseMedia();
+    // Only Meta has such a permission.
+    if (isWzz()) {
+      if (isCancelled()) return 'cancelled';
+      notify(`${TEXTS}.OUTBOUND_FAILED`);
+      return 'failed';
+    }
     // The contact got the request even if the user gave up.
     if (isSameUser()) dispatch(permissionRequested(target));
     if (isCancelled()) return 'cancelled';
@@ -349,9 +466,26 @@ const place = async (
   };
 
   try {
+    const found = finding instanceof Promise ? await finding : finding;
+    if (isCancelled()) return 'cancelled';
+    if (found.kind === 'unavailable') {
+      log('the app cannot call through this inbox');
+      notify(`${TEXTS}.OUTBOUND_FAILED`);
+      return 'failed';
+    }
+    if (found.kind === 'wzz') wzzInboxId = found.inboxId;
     let sdpOffer: string;
     try {
-      sdpOffer = await offering;
+      const ownMedia = (session: number) => {
+        media = session;
+      };
+      if (found.kind === 'wzz') {
+        sdpOffer = await createWzzOffer(found.inboxId, accountId, { isCancelled, ownMedia });
+      } else {
+        const offering = callEngine.whatsapp.createOffer();
+        ownMedia(callEngine.session());
+        sdpOffer = await offering;
+      }
     } catch (error) {
       log(`audio failed: ${(error as Error)?.name}`);
       await releaseMedia();

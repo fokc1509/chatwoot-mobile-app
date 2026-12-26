@@ -12,6 +12,8 @@ type OutboundCall = {
   conversationDisplayId: number;
   inboxId: number;
   caller?: CallerSnapshot | null;
+  // Absent for Meta.
+  media?: 'wzz';
 };
 
 /** The store's entry for a call this user made. */

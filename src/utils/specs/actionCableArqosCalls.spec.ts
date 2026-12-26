@@ -50,6 +50,7 @@ jest.mock('@/store', () => {
     arqosPermissions,
     arqosConverters,
     auth: (state = { user }) => state,
+    inboxes: (state = { ids: [], entities: {} }) => state,
   });
   return {
     store: configureStore({
