@@ -1,4 +1,5 @@
 import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
+import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
 import type { ArqosCallState, ArqosPendingCall } from './arqosCallTypes';
 
@@ -17,7 +18,10 @@ const postCallAction = async (
   body: { call_id: string; sdp?: string },
   accountId?: number,
 ): Promise<void> => {
-  await apiService.post(`inboxes/${inboxId}/whatsapp_calls/${action}`, body, {
+  // Tells the server not to send this device the push that stops the others from ringing.
+  const deviceId = await getSubscriptionDeviceId().catch(() => undefined);
+  const data = deviceId ? { ...body, device_id: deviceId } : body;
+  await apiService.post(`inboxes/${inboxId}/whatsapp_calls/${action}`, data, {
     ...OPT_OUT,
     timeout: action === 'pre_accept' ? PRE_ACCEPT_TIMEOUT_MS : TIMEOUT_MS,
     ...(accountId ? { accountId } : {}),

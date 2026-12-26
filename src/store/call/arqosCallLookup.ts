@@ -9,7 +9,7 @@ import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { isExpiredSession } from '@/utils/unauthorized';
 
-import { arqosCallEvents, isArqosPlaceholder } from './arqosCallEvents';
+import { arqosCallEvents, isArqosPlaceholder, isBeingAnswered } from './arqosCallEvents';
 import { isInSelectedAccount } from './arqosCallSelectors';
 import { selectCalls } from './callSelectors';
 import { addCall, dismissCall } from './callSlice';
@@ -79,7 +79,8 @@ const lookUp = async (api: Api, callSid: string): Promise<ArqosLookupResult> => 
   const waiting = findCall(getState(), callSid);
   if (waiting && isArqosPlaceholder(waiting)) {
     // Before the removal, so that the system does not show it as ended by the contact.
-    if (waiting.systemUuid) endSystemCall(waiting.systemUuid, 'answered_elsewhere');
+    const reason = isBeingAnswered(getState(), callSid) ? 'answered_elsewhere' : 'unanswered';
+    if (waiting.systemUuid) endSystemCall(waiting.systemUuid, reason);
     dispatch(dismissCall(callSid));
   }
   const result = resultNow(api, callSid);

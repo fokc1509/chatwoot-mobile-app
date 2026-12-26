@@ -1,11 +1,17 @@
 import { apiService } from '@/services/APIService';
 
+import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
+
 import { ArqosCallService } from '../arqosCallService';
 
 jest.mock('@/services/APIService', () => ({
   apiService: { get: jest.fn(), post: jest.fn() },
 }));
 
+jest.mock('@/utils/subscriptionDeviceId', () => ({ getSubscriptionDeviceId: jest.fn() }));
+
+const DEVICE = 'br.com.arqos.atendimento:device-1';
+const readDeviceId = getSubscriptionDeviceId as jest.Mock;
 const get = apiService.get as jest.Mock;
 const post = apiService.post as jest.Mock;
 const OPT_OUT = { skipGlobalErrorHandler: true };
@@ -14,6 +20,7 @@ describe('ArqosCallService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     post.mockResolvedValue({ data: '' });
+    readDeviceId.mockReset().mockResolvedValue(DEVICE);
   });
 
   it('pending() returns the calls as the server sends them', async () => {
@@ -43,19 +50,39 @@ describe('ArqosCallService', () => {
 
     expect(post).toHaveBeenCalledWith(
       'inboxes/7/whatsapp_calls/pre_accept',
-      { call_id: 'c1', sdp: 'v=0 answer' },
+      { call_id: 'c1', sdp: 'v=0 answer', device_id: DEVICE },
       { ...OPT_OUT, timeout: 10_000 },
     );
   });
 
-  it.each(['accept', 'pass', 'terminate'] as const)('%s() posts the call id', async action => {
-    await expect(ArqosCallService[action](7, 'c1')).resolves.toBeUndefined();
+  it.each(['accept', 'pass', 'terminate'] as const)(
+    '%s() posts the call id and the device',
+    async action => {
+      await expect(ArqosCallService[action](7, 'c1')).resolves.toBeUndefined();
 
-    expect(post).toHaveBeenCalledWith(
-      `inboxes/7/whatsapp_calls/${action}`,
-      { call_id: 'c1' },
-      { ...OPT_OUT, timeout: 8_000 },
-    );
+      expect(post).toHaveBeenCalledWith(
+        `inboxes/7/whatsapp_calls/${action}`,
+        { call_id: 'c1', device_id: DEVICE },
+        { ...OPT_OUT, timeout: 8_000 },
+      );
+    },
+  );
+
+  it.each(['preAccept', 'accept', 'pass', 'terminate'] as const)(
+    '%s() goes without the device when its id cannot be read',
+    async action => {
+      readDeviceId.mockRejectedValueOnce(new Error('unavailable'));
+      await ArqosCallService[action](7, 'c1', 'sdp' as never);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][1]).not.toHaveProperty('device_id');
+    },
+  );
+
+  it('does not name the device when it only reads', async () => {
+    get.mockResolvedValue({ data: { calls: [] } });
+    await ArqosCallService.pending(5);
+    await ArqosCallService.callState(42, 5);
+    expect(readDeviceId).not.toHaveBeenCalled();
   });
 
   it('addresses the account of the call when it is given', async () => {

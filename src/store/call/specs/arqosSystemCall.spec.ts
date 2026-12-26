@@ -8,7 +8,7 @@ import type { CallKitActionEvent, SystemCall } from '@/services/voice/chatwootCa
 import { applyPendingCallAction, attachCallSessionCore } from '@/services/voice/callSessionCore';
 import { pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall } from '@/services/voice/systemCall';
-import { webrtcEngine } from '@/services/voice/webrtcEngine';
+import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
 import type { PendingCallAction } from '@/utils/callNotifications';
 import { showToast as toast } from '@/utils/toastUtils';
 
@@ -327,12 +327,16 @@ describe('a ringing call reported by the system', () => {
     expect(calls().calls).toHaveLength(1);
   });
 
-  it('ends silently when the server no longer lists it', async () => {
+  it.each([
+    ['nothing', []],
+    ['only another call', [listed({ call_id: 'another' })]],
+  ])('ends as missed when the turn passed and the server lists %s', async (_, items) => {
+    service.pending.mockResolvedValueOnce(items);
     attachIos([system()]);
     await flush();
     expect(calls().calls).toEqual([]);
     expect(calls().dismissedCallSids).toEqual([SID]);
-    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
+    expect(native.callKitEndCall.mock.calls).toEqual([['uuid', 'unanswered']]);
     expect(showToast).not.toHaveBeenCalled();
     expectNothingSent();
     arqosCallHandlers.incoming(store, listed());
@@ -370,7 +374,7 @@ describe('a ringing call reported by the system', () => {
     store.dispatch(markCallDismissed(SID));
     attachIos([system()]);
     expect(calls().calls).toEqual([]);
-    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
+    expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'unanswered');
     expect(service.pending).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -541,6 +545,57 @@ describe('answering on iOS', () => {
     expect(native.callKitEndCall).toHaveBeenCalledWith('uuid', 'answered_elsewhere');
     expect(showToast.mock.calls).toEqual([[GONE]]);
     expectNothingSent();
+  });
+});
+
+// The server also withdraws the call from the device that answered it.
+describe('a withdrawal of the call this device answers', () => {
+  afterEach(expectNoUpstream);
+  const withdraw = () =>
+    arqosCallHandlers.withdrawn(store, { call_id: SID, conversation_id: 42, account_id: 1 });
+
+  it('changes nothing from the tap to the end', async () => {
+    const request = holdPending();
+    const { callKit } = attachIos([system()]);
+    let finishAnswer!: (sdp: string) => void;
+    (webrtcEngine.createAnswer as jest.Mock).mockImplementationOnce(
+      () => new Promise(resolve => (finishAnswer = resolve)),
+    );
+    let finishClaim!: () => void;
+    service.preAccept.mockImplementationOnce(() => new Promise(resolve => (finishClaim = resolve)));
+    const withdrawnIsIgnored = async () => {
+      const before = calls();
+      withdraw();
+      await flush();
+      expect(calls()).toEqual(before);
+      expect(before.calls).toHaveLength(1);
+    };
+
+    callKit({ type: 'answer', uuid: 'uuid', callSid: SID });
+    await flush();
+    await withdrawnIsIgnored();
+    await request.resolve([listed()]);
+    await withdrawnIsIgnored();
+    finishAnswer('v=0 answer');
+    await flush();
+    await withdrawnIsIgnored();
+    finishClaim();
+    await flush();
+    expect(calls().calls[0].isActive).toBe(true);
+    await withdrawnIsIgnored();
+    (setWebrtcConnectedHandler as jest.Mock).mock.calls.pop()![0]();
+    await flush();
+    expect(service.accept).toHaveBeenCalledTimes(1);
+    await withdrawnIsIgnored();
+    expect(native.callKitEndCall).not.toHaveBeenCalled();
+    expect(webrtcEngine.hangup).not.toHaveBeenCalled();
+
+    callKit(endEvent({ answered: true }));
+    withdraw();
+    await flush();
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+    expect(service.pass).not.toHaveBeenCalled();
+    expect(calls().calls).toEqual([]);
   });
 });
 
@@ -765,6 +820,27 @@ describe('calls that JavaScript hands to the native side', () => {
         ring_seconds: '8',
       },
     ]);
+  });
+
+  it('gives back enough to end a claimed socket call after JavaScript restarted', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    arqosCallHandlers.incoming(store, listed());
+    await systemCall.reportRinging(store, calls().calls[0]);
+    const reported = native.callKitReportIncoming.mock.calls[0][0];
+    store.dispatch({ type: 'test/reset' });
+    // As after a restart: neither the call nor the inboxes are known.
+    store.dispatch({ type: 'test/inboxes', state: { ids: [], entities: {} } });
+    service.callState.mockResolvedValueOnce({
+      call_sid: SID,
+      call_status: 'in-progress',
+      call_agent_id: 1,
+    });
+    const { callKit } = attachIos();
+    callKit({ ...reported, type: 'end', uuid: 'uuid', answered: true, outgoing: false });
+    await flush();
+    expect(service.callState).toHaveBeenCalledWith(42, 1);
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+    expectNoUpstream();
   });
 
   it('remembers an upstream call on Android as before', () => {

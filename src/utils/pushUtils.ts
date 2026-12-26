@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { NOTIFICATION_TYPES } from '@/constants';
 import { Notification } from '@/types/Notification';
 import type { PushPayload } from '@/store/settings/settingsTypes';
+import { toSubscriptionDeviceId } from './subscriptionDeviceId';
 
 let notifee: typeof import('@notifee/react-native').default | undefined;
 
@@ -112,7 +113,7 @@ export function buildPushPayload({
       brandName,
       buildNumber,
       push_token: fcmToken,
-      device_id: `${appId}:${deviceId}`,
+      device_id: toSubscriptionDeviceId(appId, deviceId),
       app_id: appId,
     },
   };

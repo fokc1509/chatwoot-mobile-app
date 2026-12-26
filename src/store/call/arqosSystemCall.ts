@@ -86,7 +86,7 @@ export const arqosSystemCall = {
     const { callSid, uuid } = system;
     if (selectDismissedCallSids(store.getState()).includes(callSid)) {
       callLogger.debug('arqos adopt: already over', callSid);
-      if (uuid) endSystemCall(uuid, 'answered_elsewhere');
+      if (uuid) endSystemCall(uuid, system.answered ? 'answered_elsewhere' : 'unanswered');
       else endRingingNativeCall(callSid);
       if (system.answered) showToast({ message: i18n.t('CONVERSATION.CALLS.ARQOS.GONE') });
       return 'gone';

@@ -26,6 +26,7 @@ import { checkValidUrl, extractDomain, handleApiError, buildWebSocketUrl } from 
 import { showToast } from '@/utils/toastUtils';
 import { buildPushPayload } from '@/utils/pushUtils';
 import { getAppIdentity } from '@/utils/appIdentity';
+import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { isUnactionablePushError } from '@/utils/sentryUtils';
 
 const createSettingsThunk = <TResponse, TPayload>(
@@ -138,15 +139,13 @@ export const settingsActions = {
       if (!isSystemCallUiAvailable()) return { voipToken: null };
       const voipToken = getVoipToken() ?? null;
       if (!voipToken) return { voipToken: null };
-      const { appId } = getAppIdentity();
       const payload: VoipPushPayload = {
         subscription_type: 'apns_voip',
         subscription_attributes: {
           devicePlatform: getSystemName(),
           push_token: voipToken,
-          // As in buildPushPayload: the app variants on one phone share its id.
-          device_id: `${appId}:${await getUniqueId()}`,
-          app_id: appId,
+          device_id: await getSubscriptionDeviceId(),
+          app_id: getAppIdentity().appId,
         },
       };
       await SettingsService.saveVoipToken(payload);
