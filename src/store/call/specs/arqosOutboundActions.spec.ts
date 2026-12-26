@@ -623,6 +623,8 @@ describe('an end that the server did not confirm', () => {
 
   it.each([
     ['no response', noResponse],
+    ['408', httpError(408)],
+    ['429', httpError(429)],
     ['500', httpError(500)],
     ['502', httpError(502)],
   ])('(%s) is repeated for as long as the call still rings', async (_, error) => {

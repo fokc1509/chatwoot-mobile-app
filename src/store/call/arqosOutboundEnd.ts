@@ -41,7 +41,7 @@ export const isOutboundOpen = (state: ArqosCallState) =>
   state.call_direction === 'outbound' &&
   (state.call_status === 'ringing' || state.call_status === 'in-progress');
 
-/** False when the contact's phone may still ring: no response, or a failure at the server. */
+/** False when the contact's phone may still ring: no response, a timeout, a rate limit or a server failure. */
 const sendTerminate = async ({ callSid, inboxId, accountId }: Target): Promise<boolean> => {
   if (!callSid || !inboxId) return false;
   try {
@@ -51,7 +51,7 @@ const sendTerminate = async ({ callSid, inboxId, accountId }: Target): Promise<b
   } catch (error) {
     const status = getHttpStatus(error);
     callLogger.debug(`arqos terminate: failed (${status})`, callSid);
-    return status !== undefined && status < 500;
+    return status !== undefined && status < 500 && status !== 408 && status !== 429;
   }
 };
 
