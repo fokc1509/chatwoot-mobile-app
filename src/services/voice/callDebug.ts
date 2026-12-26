@@ -1,0 +1,28 @@
+import type { CallStats } from '@/services/voice/callStats';
+import type { OfferOptions } from '@/services/voice/webrtcEngine';
+import { getAppIdentity } from '@/utils/appIdentity';
+
+let relayForced = false;
+let lastStats: CallStats | null = null;
+
+/** The app variant, not `__DEV__`: preview builds have the tools too. */
+export const isCallDebugAvailable = () => getAppIdentity().isDev;
+
+/** In memory only: off at every start of the app. */
+export const setRelayForced = (forced: boolean) => {
+  if (isCallDebugAvailable()) relayForced = forced;
+};
+
+export const isRelayForced = () => isCallDebugAvailable() && relayForced;
+
+/** The options of every offer to the ZuckZap converter. */
+export const wzzOfferOptions = (): OfferOptions => ({
+  requireRelay: true,
+  ...(isRelayForced() && { iceTransportPolicy: 'relay' as const }),
+});
+
+export const setLastCallStats = (stats: CallStats) => {
+  if (isCallDebugAvailable()) lastStats = stats;
+};
+
+export const getLastCallStats = (): CallStats | null => (isCallDebugAvailable() ? lastStats : null);

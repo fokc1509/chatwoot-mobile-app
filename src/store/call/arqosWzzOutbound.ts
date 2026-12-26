@@ -1,5 +1,6 @@
 import { hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import { wzzOfferOptions } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
@@ -76,7 +77,7 @@ export const createWzzOffer = async (
   const config = await ArqosCallService.rtcConfig(inboxId, accountId);
   if (!config.enabled) throw new Error('The inbox has no converter');
   if (isCancelled?.()) throw new Error('The call was given up');
-  const offering = callEngine.whatsapp.createOffer(config.iceServers, { requireRelay: true });
+  const offering = callEngine.whatsapp.createOffer(config.iceServers, wzzOfferOptions());
   ownMedia?.(callEngine.session());
   return offering;
 };

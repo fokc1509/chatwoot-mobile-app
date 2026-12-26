@@ -6,6 +6,7 @@ import {
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosRtcState } from '@/services/voice/arqos/arqosCallTypes';
 import { fixAnswerSetup } from '@/services/voice/arqos/arqosOutbound';
+import { wzzOfferOptions } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
 import { callLogger } from '@/services/voice/callLogger';
@@ -223,7 +224,7 @@ export const answerWzzCall = async (
     onConnected: () => void,
   ): Promise<boolean> => {
     step = 'offer';
-    const offering = callEngine.whatsapp.createOffer(iceServers, { requireRelay: true });
+    const offering = callEngine.whatsapp.createOffer(iceServers, wzzOfferOptions());
     const offered = callEngine.session();
     session = offered;
     context.ownMedia(offered);

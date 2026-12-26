@@ -513,6 +513,15 @@
     "SUBMIT": "Enviar",
     "SET_LANGUAGE": "Configurar Idioma",
     "DEBUG_ACTIONS": "Ações de Depuração",
+    "CALL_DEBUG": {
+      "TITLE": "Diagnóstico de ligação",
+      "FORCE_RELAY": "Forçar retransmissão (relay)",
+      "RTT": "Tempo de ida e volta",
+      "LOSS": "Perda",
+      "JITTER": "Variação (jitter)",
+      "ROUTE": "Rota",
+      "NO_DATA": "Nenhuma ligação medida ainda."
+    },
     "APPEARANCE": "Aparência",
     "APPEARANCE_SYSTEM": "Sistema",
     "APPEARANCE_LIGHT": "Claro",

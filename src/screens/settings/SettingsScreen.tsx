@@ -65,6 +65,7 @@ import {
 } from '@/utils';
 import { HeaderSpacer, ScrollEdgeHeader, useScrollEdge } from '@/components-next/side-toolbar';
 import { SettingsHeader } from './SettingsHeader';
+import { CallDebug } from './components/CallDebug';
 import { DebugActions } from './components/DebugActions';
 import { WorkPausedNote } from './components/WorkPausedNote';
 import { useWorkPreferences } from './hooks/useWorkPreferences';
@@ -95,6 +96,7 @@ import { showToast } from '@/utils/toastUtils';
 import { PaneHeader } from '@/navigation/split/PaneHeader';
 import { PageHeader } from '@/navigation/split/PageHeader';
 import { SwipeBackPage } from '@/navigation/split/SwipeBackPage';
+import { isCallDebugAvailable } from '@/services/voice/callDebug';
 import { getVoipToken } from '@/services/voice/chatwootCalls';
 import { callActions } from '@/store/call/callActions';
 
@@ -480,9 +482,10 @@ const SettingsScreen = () => {
           accounts={accounts}
         />
       </Sheet>
-      <Sheet ref={debugActionsSheetRef} detents={[0.36]}>
+      <Sheet ref={debugActionsSheetRef} detents={[isCallDebugAvailable() ? 0.75 : 0.36]}>
         <BottomSheetHeader headerText={i18n.t('SETTINGS.DEBUG_ACTIONS')} />
         <DebugActions />
+        <CallDebug />
       </Sheet>
       {!!process.env.EXPO_PUBLIC_CHATWOOT_WEBSITE_TOKEN &&
         !!process.env.EXPO_PUBLIC_CHATWOOT_BASE_URL &&

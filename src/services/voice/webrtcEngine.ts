@@ -337,6 +337,12 @@ export const webrtcEngine = {
     setTimeout(apply, 800);
   },
 
+  /** Carries addresses: pass it through `toCallStats` before showing or logging it. */
+  async rawStats(): Promise<Map<string, Record<string, unknown>> | null> {
+    if (!session) return null;
+    return (await session.pc.getStats()) as Map<string, Record<string, unknown>>;
+  },
+
   async connectionReport() {
     if (!session) return null;
     const stats = await session.pc.getStats();

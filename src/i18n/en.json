@@ -513,6 +513,15 @@
     "SUBMIT": "Submit",
     "SET_LANGUAGE": "Set Language",
     "DEBUG_ACTIONS": "Debug Actions",
+    "CALL_DEBUG": {
+      "TITLE": "Call diagnostics",
+      "FORCE_RELAY": "Force relay",
+      "RTT": "Round-trip time",
+      "LOSS": "Loss",
+      "JITTER": "Jitter",
+      "ROUTE": "Route",
+      "NO_DATA": "No call measured yet."
+    },
     "APPEARANCE": "Appearance",
     "APPEARANCE_SYSTEM": "System",
     "APPEARANCE_LIGHT": "Light",
