@@ -19,7 +19,7 @@ import {
   selectTemplatesLoading,
 } from '@/store/meta-template/metaTemplateSelectors';
 import type { MetaTemplate } from '@/store/meta-template/metaTemplateTypes';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { FilterSelect } from './components/FilterSelect';
@@ -29,13 +29,17 @@ import { reconcileFilter } from './metaTemplateViewModel';
 
 type Props = NativeStackScreenProps<TabBarExcludedScreenParamList, 'MetaTemplatePicker'>;
 
-const EmptyState = ({ text }: { text: string }) => (
-  <View style={tailwind.style('flex-1 items-center justify-center px-8 py-16')}>
-    <Text style={tailwind.style('text-sm text-center text-gray-800')}>{text}</Text>
-  </View>
-);
+const EmptyState = ({ text }: { text: string }) => {
+  const tailwind = useTailwind();
+  return (
+    <View style={tailwind.style('flex-1 items-center justify-center px-8 py-16')}>
+      <Text style={tailwind.style('text-sm text-center text-gray-800')}>{text}</Text>
+    </View>
+  );
+};
 
 const MetaTemplatePickerScreen = ({ navigation, route }: Props) => {
+  const tailwind = useTailwind();
   const { conversationId, inboxId } = route.params;
   const dispatch = useAppDispatch();
 
@@ -158,6 +162,7 @@ const MetaTemplatePickerScreen = ({ navigation, route }: Props) => {
               onChangeText={setSearch}
               onClear={() => setSearch('')}
               autoCorrect={false}
+              keyboardAppearance={tailwind.isDark ? 'dark' : 'light'}
               autoCapitalize="none"
             />
           </View>

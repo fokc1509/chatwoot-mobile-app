@@ -8,7 +8,7 @@ import {
   type WabaMediaItem,
 } from '@/store/meta-template/metaTemplateMedia';
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 
 interface MediaLibraryProps {
   /** Template type (3rd part of the name) = library folder. */
@@ -29,6 +29,7 @@ export const MediaLibrary = ({
   onSelect,
   disabled,
 }: MediaLibraryProps) => {
+  const tailwind = useTailwind();
   const [items, setItems] = useState<WabaMediaItem[]>([]);
   const [status, setStatus] = useState<Status>('loading');
 
@@ -107,7 +108,10 @@ export const MediaLibrary = ({
               />
             ) : (
               <View
-                style={tailwind.style('w-full h-[72px] bg-gray-900 items-center justify-center')}>
+                style={tailwind.style(
+                  'w-full h-[72px] items-center justify-center',
+                  tailwind.isDark ? 'bg-gray-400' : 'bg-gray-900',
+                )}>
                 <Text style={tailwind.style('text-lg text-white')}>▶</Text>
               </View>
             )}

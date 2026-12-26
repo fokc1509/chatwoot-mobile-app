@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import type { MetaTemplate } from '@/store/meta-template/metaTemplateTypes';
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { describeTemplate, formatTemplateBody } from '../metaTemplateViewModel';
 
 const MEDIA_HEADERS = ['IMAGE', 'VIDEO', 'DOCUMENT'];
@@ -14,6 +14,7 @@ interface TemplateCardProps {
 }
 
 export const TemplateCard = ({ template, onPress }: TemplateCardProps) => {
+  const tailwind = useTailwind();
   const { title, tags } = describeTemplate(template);
   const badge =
     template.header_format && MEDIA_HEADERS.includes(template.header_format)

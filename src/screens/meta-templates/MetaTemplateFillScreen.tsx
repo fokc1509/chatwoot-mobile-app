@@ -37,7 +37,7 @@ import {
   parseHeader,
   parseTemplateVariables,
 } from '@/store/meta-template/metaTemplateVariables';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { FieldInput } from './components/FieldInput';
@@ -55,12 +55,15 @@ import {
 
 type Props = NativeStackScreenProps<TabBarExcludedScreenParamList, 'MetaTemplateFill'>;
 
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <View style={tailwind.style('px-4 pt-4 gap-3')}>
-    <Text style={tailwind.style('text-sm font-inter-medium-24 text-gray-950')}>{title}</Text>
-    {children}
-  </View>
-);
+const Section = ({ title, children }: { title: string; children: React.ReactNode }) => {
+  const tailwind = useTailwind();
+  return (
+    <View style={tailwind.style('px-4 pt-4 gap-3')}>
+      <Text style={tailwind.style('text-sm font-inter-medium-24 text-gray-950')}>{title}</Text>
+      {children}
+    </View>
+  );
+};
 
 const buttonLabel = (template: MetaTemplate, index: number) => {
   const component = (template.components || []).find(c => c.type === 'BUTTONS');
@@ -74,6 +77,7 @@ interface FillFormProps extends Props {
 }
 
 const FillForm = ({ navigation, route, template }: FillFormProps) => {
+  const tailwind = useTailwind();
   const { conversationId, inboxId } = route.params;
   const dispatch = useAppDispatch();
 
@@ -372,6 +376,7 @@ const FillForm = ({ navigation, route, template }: FillFormProps) => {
 };
 
 const MetaTemplateFillScreen = (props: Props) => {
+  const tailwind = useTailwind();
   const { inboxId, templateId } = props.route.params;
   const templates = useAppSelector(selectTemplates(inboxId));
   const template = templates.find(t => String(t.id) === String(templateId));

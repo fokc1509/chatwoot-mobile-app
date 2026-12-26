@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import type { TemplateVariable } from '@/store/meta-template/metaTemplateTypes';
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import type { VariableInputMode } from '../metaTemplateViewModel';
 import { FieldInput } from './FieldInput';
 import { OptionChip } from './OptionChip';
@@ -24,6 +24,7 @@ const placeholderFor = (variable: TemplateVariable) =>
 
 /** `name`: contact name or another value (web smart name variable). */
 const NameField = ({ variable, value, onChange, contactName, editable }: VariableFieldProps) => {
+  const tailwind = useTailwind();
   const [custom, setCustom] = useState(!contactName || (value !== '' && value !== contactName));
   return (
     <View style={tailwind.style('gap-2')}>
@@ -79,6 +80,7 @@ const SelectField = ({
   empreendimentos,
   editable,
 }: VariableFieldProps) => {
+  const tailwind = useTailwind();
   const [open, setOpen] = useState(false);
   const [other, setOther] = useState(value !== '' && !empreendimentos.includes(value));
   const selected = other ? OTHER : value || null;
@@ -99,7 +101,7 @@ const SelectField = ({
           numberOfLines={1}
           style={tailwind.style(
             'flex-1 text-base',
-            value || other ? 'text-gray-950' : 'text-gray-600',
+            value || other ? 'text-gray-950' : tailwind.isDark ? 'text-gray-700' : 'text-gray-600',
           )}>
           {label}
         </Text>
@@ -137,6 +139,7 @@ const SelectField = ({
 };
 
 export const VariableField = (props: VariableFieldProps) => {
+  const tailwind = useTailwind();
   const { variable, mode, value, onChange, editable } = props;
   let field: React.ReactNode;
   if (mode === 'name') field = <NameField {...props} />;

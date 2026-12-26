@@ -3,7 +3,7 @@ import { Pressable, Text } from 'react-native';
 
 import { ALL_FILTER } from '@/store/meta-template/metaTemplateNormalize';
 import I18n from '@/i18n';
-import { tailwind } from '@/theme';
+import { useTailwind } from '@/theme/useTailwind';
 import { OptionSheet } from './OptionSheet';
 
 interface FilterSelectProps {
@@ -18,6 +18,7 @@ const display = (value: string) =>
 
 /** Dropdown-like pill: tapping opens a bottom list with "Todos" + the options. */
 export const FilterSelect = ({ label, value, options, onChange }: FilterSelectProps) => {
+  const tailwind = useTailwind();
   const [open, setOpen] = useState(false);
   const active = value !== ALL_FILTER;
 
@@ -33,7 +34,7 @@ export const FilterSelect = ({ label, value, options, onChange }: FilterSelectPr
           numberOfLines={1}
           style={tailwind.style(
             'text-cxs font-inter-medium-24',
-            active ? 'text-white' : 'text-gray-900',
+            active ? (tailwind.isDark ? 'text-gray-50' : 'text-white') : 'text-gray-900',
           )}>
           {`${label}: ${display(value)} ▾`}
         </Text>
