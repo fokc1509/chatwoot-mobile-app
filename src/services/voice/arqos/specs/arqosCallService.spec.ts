@@ -10,6 +10,9 @@ jest.mock('@/services/APIService', () => ({
 
 jest.mock('@/utils/subscriptionDeviceId', () => ({ getSubscriptionDeviceId: jest.fn() }));
 
+let mockUuids = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => `offer-${++mockUuids}`) }));
+
 const DEVICE = 'br.com.arqos.atendimento:device-1';
 const readDeviceId = getSubscriptionDeviceId as jest.Mock;
 const get = apiService.get as jest.Mock;
@@ -187,6 +190,279 @@ describe('ArqosCallService', () => {
       const error = { response: { status: 500 } };
       post.mockRejectedValueOnce(error);
       await expect(connect()).rejects.toBe(error);
+    });
+  });
+
+  describe('rtcConfig()', () => {
+    const NOW = 1_800_000_000_000;
+    const MINUTE = 60_000;
+    const ICE = [{ urls: ['turn:turn.example:3478'], username: 'user', credential: 'secret' }];
+    const enabled = (expiresInMs = 120 * MINUTE) => ({
+      data: { enabled: true, ice_servers: ICE, expires_at: (Date.now() + expiresInMs) / 1000 },
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: NOW });
+      ArqosCallService.resetRtcConfig();
+      get.mockReset().mockImplementation(async () => enabled());
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    it('asks the inbox, with 8 seconds and the account, and maps the servers', async () => {
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toEqual({
+        enabled: true,
+        iceServers: ICE,
+      });
+      expect(get.mock.calls).toEqual([
+        ['inboxes/7/whatsapp_calls/rtc_config', { ...OPT_OUT, timeout: 8_000, accountId: 5 }],
+      ]);
+    });
+
+    it('goes to the selected account when none is given', async () => {
+      await ArqosCallService.rtcConfig(7);
+      expect(get.mock.calls[0][1]).toEqual({ ...OPT_OUT, timeout: 8_000 });
+    });
+
+    it('shares one request between concurrent callers', async () => {
+      const [first, second] = await Promise.all([
+        ArqosCallService.rtcConfig(7, 5),
+        ArqosCallService.rtcConfig(7, 5),
+      ]);
+      expect(second).toEqual(first);
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again 5 minutes before the credentials expire', async () => {
+      await ArqosCallService.rtcConfig(7, 5);
+      jest.setSystemTime(NOW + 115 * MINUTE - 1);
+      await ArqosCallService.rtcConfig(7, 5);
+      expect(get).toHaveBeenCalledTimes(1);
+
+      jest.setSystemTime(NOW + 115 * MINUTE);
+      await ArqosCallService.rtcConfig(7, 5);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a disabled converter for 5 minutes', async () => {
+      get.mockResolvedValue({ data: { enabled: false } });
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toEqual({ enabled: false });
+      jest.setSystemTime(NOW + 5 * MINUTE - 1);
+      await ArqosCallService.rtcConfig(7, 5);
+      expect(get).toHaveBeenCalledTimes(1);
+
+      jest.setSystemTime(NOW + 5 * MINUTE);
+      await ArqosCallService.rtcConfig(7, 5);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again for another account or inbox', async () => {
+      await ArqosCallService.rtcConfig(7, 5);
+      await ArqosCallService.rtcConfig(7, 6);
+      await ArqosCallService.rtcConfig(8, 5);
+      expect(get).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks again after resetRtcConfig()', async () => {
+      await ArqosCallService.rtcConfig(7, 5);
+      ArqosCallService.resetRtcConfig();
+      await ArqosCallService.rtcConfig(7, 5);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not keep an answer that arrives after resetRtcConfig()', async () => {
+      let answer: (value: unknown) => void = () => {};
+      get.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const early = ArqosCallService.rtcConfig(7, 5);
+      ArqosCallService.resetRtcConfig();
+      answer(enabled());
+      await early;
+      await ArqosCallService.rtcConfig(7, 5);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not keep a failure', async () => {
+      const error = { response: { status: 502 } };
+      get.mockRejectedValueOnce(error);
+      await expect(ArqosCallService.rtcConfig(7, 5)).rejects.toBe(error);
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toMatchObject({ enabled: true });
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['an empty list', { enabled: true, ice_servers: [], expires_at: NOW }],
+      ['no list', { enabled: true, expires_at: NOW }],
+      ['an unknown body', ''],
+    ])('rejects %s and does not keep it', async (_name, data) => {
+      get.mockResolvedValueOnce({ data });
+      await expect(ArqosCallService.rtcConfig(7, 5)).rejects.toThrow();
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toMatchObject({ enabled: true });
+    });
+  });
+
+  describe('rtcOffer()', () => {
+    const httpError = (status: number) => ({ response: { status } });
+    const timeout = () => Object.assign(new Error('timeout'), { code: 'ECONNABORTED' });
+    const answer = async (_url: string, body: { call_id: string; offer_id: string }) => ({
+      data: { call_id: body.call_id, sdp: 'v=0 answer', offer_id: body.offer_id },
+    });
+    const offer = (canRetry?: () => boolean) =>
+      ArqosCallService.rtcOffer(7, 'c1', 'v=0 offer', 5, canRetry);
+    const offerIds = () => post.mock.calls.map(call => call[1].offer_id);
+
+    beforeEach(() => {
+      post.mockReset().mockImplementation(answer);
+    });
+
+    it('posts the offer with the device and an offer id, and returns the answer', async () => {
+      await expect(offer()).resolves.toBe('v=0 answer');
+      expect(post.mock.calls).toEqual([
+        [
+          'inboxes/7/whatsapp_calls/rtc_offer',
+          {
+            call_id: 'c1',
+            sdp: 'v=0 offer',
+            device_id: DEVICE,
+            offer_id: expect.stringMatching(/^offer-\d+$/),
+          },
+          { ...OPT_OUT, timeout: 8_000, accountId: 5 },
+        ],
+      ]);
+    });
+
+    it('repeats an unsettled request with the same offer id', async () => {
+      post.mockRejectedValueOnce(httpError(502));
+      await expect(offer()).resolves.toBe('v=0 answer');
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(offerIds()[1]).toBe(offerIds()[0]);
+    });
+
+    it('gives up after two repetitions, with the last error', async () => {
+      const last = timeout();
+      post
+        .mockRejectedValueOnce(timeout())
+        .mockRejectedValueOnce(timeout())
+        .mockRejectedValueOnce(last);
+      await expect(offer()).rejects.toBe(last);
+      expect(post).toHaveBeenCalledTimes(3);
+      expect(new Set(offerIds()).size).toBe(1);
+    });
+
+    it.each([404, 409, 422, 500])('does not repeat a %i', async status => {
+      const error = httpError(status);
+      post.mockRejectedValueOnce(error);
+      await expect(offer()).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not repeat when the caller no longer wants it', async () => {
+      const error = httpError(502);
+      post.mockRejectedValueOnce(error);
+      await expect(offer(() => false)).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses a new offer id each time it is called', async () => {
+      await offer();
+      await offer();
+      expect(offerIds()[1]).not.toBe(offerIds()[0]);
+    });
+
+    it.each([
+      ['the answer to another offer', { sdp: 'v=0 answer', offer_id: 'other' }],
+      ['an answer without an offer id', { sdp: 'v=0 answer' }],
+    ])('rejects %s without repeating', async (_name, data) => {
+      post.mockResolvedValueOnce({ data });
+      await expect(offer()).rejects.toThrow();
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an answer without sdp', async () => {
+      post.mockImplementationOnce(async (_url, body) => ({ data: { offer_id: body.offer_id } }));
+      await expect(offer()).rejects.toThrow();
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing when the device id cannot be read', async () => {
+      const error = new Error('unavailable');
+      readDeviceId.mockRejectedValueOnce(error);
+      await expect(offer()).rejects.toBe(error);
+      expect(post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('acceptRtc()', () => {
+    it('posts the same body as accept()', async () => {
+      await ArqosCallService.acceptRtc(7, 'c1', 5);
+      await ArqosCallService.accept(7, 'c1', 5);
+      expect(post.mock.calls[0]).toEqual([
+        'inboxes/7/whatsapp_calls/accept',
+        { call_id: 'c1', device_id: DEVICE },
+        { ...OPT_OUT, timeout: 8_000, accountId: 5 },
+      ]);
+      expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    });
+
+    it.each([
+      [{ rtc: 'active' }, 'active'],
+      [{ rtc: 'none' }, 'none'],
+      [{ rtc: 'other' }, 'active'],
+      [{}, 'active'],
+      ['', 'active'],
+      [null, 'active'],
+    ])('reads %j as %s', async (data, expected) => {
+      post.mockResolvedValueOnce({ data });
+      await expect(ArqosCallService.acceptRtc(7, 'c1')).resolves.toBe(expected);
+    });
+
+    it('lets the caller handle a failure', async () => {
+      const error = { response: { status: 409 } };
+      post.mockRejectedValueOnce(error);
+      await expect(ArqosCallService.acceptRtc(7, 'c1')).rejects.toBe(error);
+    });
+  });
+
+  describe('connectRtc()', () => {
+    const connectRtc = () => ArqosCallService.connectRtc(42, 5);
+
+    it('places the call without an offer, with 20 seconds', async () => {
+      post.mockResolvedValueOnce({
+        status: 200,
+        data: {
+          call_id: 'c1',
+          conversation_id: 42,
+          inbox_id: 7,
+          provider: 'wzz',
+          pickup_event: true,
+        },
+      });
+      await expect(connectRtc()).resolves.toEqual({
+        kind: 'ringing',
+        callId: 'c1',
+        inboxId: 7,
+        hasPickupEvent: true,
+      });
+      expect(post.mock.calls).toEqual([
+        [
+          'conversations/42/whatsapp_calls/connect',
+          {},
+          { ...OPT_OUT, timeout: 20_000, accountId: 5 },
+        ],
+      ]);
+    });
+
+    it.each([['meta'], [undefined]])('tells a call placed through %p apart', async provider => {
+      post.mockResolvedValueOnce({ status: 200, data: { call_id: 'c1', inbox_id: 7, provider } });
+      await expect(connectRtc()).resolves.toEqual({
+        kind: 'other_provider',
+        callId: 'c1',
+        inboxId: 7,
+      });
+    });
+
+    it('rejects a success without a call id', async () => {
+      post.mockResolvedValueOnce({ status: 200, data: { inbox_id: 7, provider: 'wzz' } });
+      await expect(connectRtc()).rejects.toThrow();
     });
   });
 });

@@ -30,3 +30,26 @@ export const classifyArqosConnectError = (error: unknown): ArqosConnectErrorKind
   const kind = classifyArqosCallError(error);
   return kind === 'gone' ? 'failed' : kind;
 };
+
+export type ArqosRtcErrorKind =
+  | 'gone'
+  | 'rejected'
+  | 'forbidden'
+  | 'session'
+  | 'unsettled'
+  | 'failed';
+
+/** What a failed request of a ZuckZap call means; `rejected`: ZuckZap or the converter refused. */
+export const classifyArqosRtcError = (error: unknown): ArqosRtcErrorKind => {
+  if (getHttpStatus(error) === 422) return 'rejected';
+  if (isUnsettledRequest(error)) return 'unsettled';
+  return classifyArqosCallError(error);
+};
+
+/** The text a 422 brings to show to the user. */
+export const serverErrorText = (error: unknown): string | undefined => {
+  if (getHttpStatus(error) !== 422) return undefined;
+  const text = (error as { response?: { data?: { error?: unknown } | null } }).response?.data
+    ?.error;
+  return typeof text === 'string' ? text.trim() || undefined : undefined;
+};

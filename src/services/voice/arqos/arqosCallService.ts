@@ -1,11 +1,18 @@
+import { randomUUID } from 'expo-crypto';
+
 import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
+import { isUnsettledRequest } from './arqosCallErrors';
 import type {
   ArqosCallState,
   ArqosConnectResponse,
   ArqosConnectResult,
   ArqosPendingCall,
+  ArqosRtcConfig,
+  ArqosRtcConfigResponse,
+  ArqosRtcOfferResponse,
+  ArqosRtcState,
 } from './arqosCallTypes';
 import { ARQOS_PICKUP } from './arqosPickupContract';
 
@@ -20,20 +27,72 @@ const PRE_ACCEPT_TIMEOUT_MS = 10_000;
 // Here it may also send the contact a permission request.
 const CONNECT_TIMEOUT_MS = 20_000;
 
+const RTC_OFFER_ATTEMPTS = 3;
+// The TURN credentials must outlive the start of a call.
+const RTC_CONFIG_MARGIN_MS = 5 * 60_000;
+const RTC_DISABLED_TTL_MS = 5 * 60_000;
+
+type RtcConfigEntry = { config: Promise<ArqosRtcConfig>; validUntil: number };
+// In memory only: the TURN credentials are never stored.
+const rtcConfigs = new Map<string, RtcConfigEntry>();
+
+const requestRtcConfig = async (
+  inboxId: number,
+  accountId?: number,
+): Promise<{ config: ArqosRtcConfig; validUntil: number }> => {
+  const { data } = await apiService.get<ArqosRtcConfigResponse>(
+    `inboxes/${inboxId}/whatsapp_calls/rtc_config`,
+    { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
+  );
+  if (data?.enabled === false) {
+    return { config: { enabled: false }, validUntil: Date.now() + RTC_DISABLED_TTL_MS };
+  }
+  if (!data?.enabled || !data.ice_servers?.length) {
+    throw new Error('The server returned no ICE servers');
+  }
+  return {
+    config: { enabled: true, iceServers: data.ice_servers },
+    // Without an expiry, it is not reused.
+    validUntil: (data.expires_at ?? 0) * 1000 - RTC_CONFIG_MARGIN_MS,
+  };
+};
+
 const postCallAction = async (
   action: 'pre_accept' | 'accept' | 'pass' | 'terminate',
   inboxId: number,
   body: { call_id: string; sdp?: string },
   accountId?: number,
-): Promise<void> => {
+): Promise<unknown> => {
   // Tells the server not to send this device the push that stops the others from ringing.
   const deviceId = await getSubscriptionDeviceId().catch(() => undefined);
   const data = deviceId ? { ...body, device_id: deviceId } : body;
-  await apiService.post(`inboxes/${inboxId}/whatsapp_calls/${action}`, data, {
+  const response = await apiService.post(`inboxes/${inboxId}/whatsapp_calls/${action}`, data, {
     ...OPT_OUT,
     timeout: action === 'pre_accept' ? PRE_ACCEPT_TIMEOUT_MS : TIMEOUT_MS,
     ...(accountId ? { accountId } : {}),
   });
+  return response.data;
+};
+
+const postConnect = async (
+  conversationDisplayId: number,
+  body: { sdp?: string },
+  provider: 'meta' | 'wzz',
+  accountId: number,
+): Promise<ArqosConnectResult> => {
+  const { data, status } = await apiService.post<ArqosConnectResponse>(
+    `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
+    body,
+    { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
+  );
+  if (status === 202 || data.permission_required) {
+    return { kind: 'permission_required', inboxId: data.inbox_id };
+  }
+  if (!data.call_id) throw new Error('The server returned no call id');
+  const call = { callId: data.call_id, inboxId: data.inbox_id };
+  if (data.provider !== provider) return { kind: 'other_provider', ...call };
+  const hasPickupEvent = data[ARQOS_PICKUP.responseFlag] === true;
+  return { kind: 'ringing', ...call, ...(hasPickupEvent ? { hasPickupEvent } : {}) };
 };
 
 /**
@@ -71,19 +130,87 @@ export class ArqosCallService {
     sdp: string,
     accountId: number,
   ): Promise<ArqosConnectResult> {
-    const { data, status } = await apiService.post<ArqosConnectResponse>(
-      `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
-      { sdp },
-      { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
-    );
-    if (status === 202 || data.permission_required) {
-      return { kind: 'permission_required', inboxId: data.inbox_id };
+    return postConnect(conversationDisplayId, { sdp }, 'meta', accountId);
+  }
+
+  /** Calls the contact through ZuckZap; the offer goes later, with `rtcOffer`. */
+  static async connectRtc(
+    conversationDisplayId: number,
+    accountId: number,
+  ): Promise<ArqosConnectResult> {
+    return postConnect(conversationDisplayId, {}, 'wzz', accountId);
+  }
+
+  /** The converter of an inbox and its ICE servers, kept until close to their expiry. */
+  static async rtcConfig(inboxId: number, accountId?: number): Promise<ArqosRtcConfig> {
+    const key = `${accountId ?? 'selected'}:${inboxId}`;
+    const known = rtcConfigs.get(key);
+    if (known && Date.now() < known.validUntil) return known.config;
+
+    const request = requestRtcConfig(inboxId, accountId);
+    // While the request is open, other callers wait for it.
+    const entry: RtcConfigEntry = {
+      config: request.then(({ config }) => config),
+      validUntil: Infinity,
+    };
+    rtcConfigs.set(key, entry);
+    try {
+      entry.validUntil = (await request).validUntil;
+    } catch {
+      // After a reset, the key may already belong to a newer request.
+      if (rtcConfigs.get(key) === entry) rtcConfigs.delete(key);
     }
-    if (!data.call_id) throw new Error('The server returned no call id');
-    const call = { callId: data.call_id, inboxId: data.inbox_id };
-    if (data.provider !== 'meta') return { kind: 'other_provider', ...call };
-    const hasPickupEvent = data[ARQOS_PICKUP.responseFlag] === true;
-    return { kind: 'ringing', ...call, ...(hasPickupEvent ? { hasPickupEvent } : {}) };
+    return entry.config;
+  }
+
+  /** Forgets the converters and their credentials, as on logout. */
+  static resetRtcConfig(): void {
+    rtcConfigs.clear();
+  }
+
+  /**
+   * Sends this device's SDP offer to the converter and returns the answer. An unsettled request is
+   * repeated while `canRetry` allows it; the server knows the repetition by its `offer_id`.
+   */
+  static async rtcOffer(
+    inboxId: number,
+    callId: string,
+    sdp: string,
+    accountId?: number,
+    canRetry: () => boolean = () => true,
+  ): Promise<string> {
+    // Required here: `accept` finds the connection by the same device.
+    const deviceId = await getSubscriptionDeviceId();
+    const offerId = randomUUID();
+    const send = () =>
+      apiService.post<ArqosRtcOfferResponse>(
+        `inboxes/${inboxId}/whatsapp_calls/rtc_offer`,
+        { call_id: callId, sdp, device_id: deviceId, offer_id: offerId },
+        { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
+      );
+    const sendUntilSettled = async (attemptsLeft: number): ReturnType<typeof send> => {
+      try {
+        return await send();
+      } catch (error) {
+        if (attemptsLeft <= 1 || !isUnsettledRequest(error) || !canRetry()) throw error;
+        return sendUntilSettled(attemptsLeft - 1);
+      }
+    };
+    const { data } = await sendUntilSettled(RTC_OFFER_ATTEMPTS);
+    if (data?.offer_id !== offerId || !data.sdp) {
+      throw new Error('The server returned no answer to this offer');
+    }
+    return data.sdp;
+  }
+
+  /** `accept` of a ZuckZap call: claims it, and tells if the converter has this device's audio. */
+  static async acceptRtc(
+    inboxId: number,
+    callId: string,
+    accountId?: number,
+  ): Promise<ArqosRtcState> {
+    const data = await postCallAction('accept', inboxId, { call_id: callId }, accountId);
+    return (data as { rtc?: unknown } | null | undefined)?.rtc === 'none' ? 'none' : 'active';
   }
 
   /** Takes the call and sends the SDP answer; 409 when it no longer rings. */

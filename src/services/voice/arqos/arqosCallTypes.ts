@@ -1,3 +1,5 @@
+import type { IceServer } from '@/store/call/callTypes';
+
 import type { ARQOS_PICKUP } from './arqosPickupContract';
 
 // Call contract of the Arqos server (cw-arqos `arqos_whatsapp_calls_controller.rb`, `call_ringer.rb`).
@@ -73,6 +75,22 @@ export type ArqosConnectResult =
   // Placed without the audio of this device: the contact would hear nothing.
   | { kind: 'other_provider'; callId: string; inboxId: number }
   | { kind: 'permission_required'; inboxId: number };
+
+/** Response of `whatsapp_calls/rtc_config`; `expires_at` in epoch seconds. */
+export type ArqosRtcConfigResponse = {
+  enabled: boolean;
+  ice_servers?: IceServer[];
+  expires_at?: number;
+};
+
+/** The server's WebRTC converter for ZuckZap (`wzz`) calls of an inbox. */
+export type ArqosRtcConfig = { enabled: false } | { enabled: true; iceServers: IceServer[] };
+
+/** Response of `whatsapp_calls/rtc_offer`. */
+export type ArqosRtcOfferResponse = { call_id?: string; sdp?: string; offer_id?: string };
+
+/** Whether the converter still holds this device's connection when the call is accepted. */
+export type ArqosRtcState = 'active' | 'none';
 
 /**
  * Call data in the conversation's `additional_attributes` (`call_ringer.rb`,
