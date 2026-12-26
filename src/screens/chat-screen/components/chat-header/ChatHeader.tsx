@@ -53,6 +53,8 @@ type ChatHeaderProps = {
   slaTime?: string;
   showCallButton?: boolean;
   isCallDisabled?: boolean;
+  /** Arqos: the contact agreed to be called. */
+  isCallAuthorized?: boolean;
   onCallPress?: () => void;
   onBackPress: () => void;
   onContactDetailsPress: () => void;
@@ -85,6 +87,7 @@ export const ChatHeader = ({
   dashboardsList,
   showCallButton = false,
   isCallDisabled = false,
+  isCallAuthorized = false,
   onCallPress,
   onBackPress,
   onContactDetailsPress,
@@ -106,6 +109,10 @@ export const ChatHeader = ({
       : isResolved
         ? i18n.t('CONVERSATION.REOPEN')
         : i18n.t('CONVERSATION.OPEN');
+  const callStroke = tailwind.color(isCallAuthorized ? 'text-teal-900' : 'text-gray-950');
+  const callLabel = i18n.t(
+    isCallAuthorized ? 'CONVERSATION.CALLS.ARQOS.CALL_AUTHORIZED' : 'CONTACT_DETAILS.CALL',
+  );
   const { chatPagerView } = useRefsContext();
   const isOnActionsPage = !showDetailsRow;
   const paneMenuList = useMemo(() => dashboardsList.filter(item => !!item.url), [dashboardsList]);
@@ -168,16 +175,11 @@ export const ChatHeader = ({
           )}
           {showCallButton ? (
             <SideToolbarButton
-              icon={
-                <PhoneOutlineIcon
-                  stroke={tailwind.color('text-gray-950')}
-                  strokeWidth={TOOLBAR_STROKE}
-                />
-              }
+              icon={<PhoneOutlineIcon stroke={callStroke} strokeWidth={TOOLBAR_STROKE} />}
               iconSize={24}
               onPress={onCallPress}
               disabled={isCallDisabled}
-              accessibilityLabel={i18n.t('CONTACT_DETAILS.CALL')}
+              accessibilityLabel={callLabel}
             />
           ) : null}
           {isStatusActionHidden ? null : (
@@ -236,6 +238,8 @@ export const ChatHeader = ({
       showCallButton,
       onCallPress,
       isCallDisabled,
+      callStroke,
+      callLabel,
       isOpen,
       isDiscardAction,
       isStatusActionHidden,
@@ -362,16 +366,11 @@ export const ChatHeader = ({
             <>
               {showCallButton ? (
                 <GlassCircleButton
-                  icon={
-                    <PhoneOutlineIcon
-                      stroke={tailwind.color('text-gray-950')}
-                      strokeWidth={TOOLBAR_STROKE}
-                    />
-                  }
+                  icon={<PhoneOutlineIcon stroke={callStroke} strokeWidth={TOOLBAR_STROKE} />}
                   iconSize={22}
                   onPress={onCallPress}
                   disabled={isCallDisabled}
-                  accessibilityLabel={i18n.t('CONTACT_DETAILS.CALL')}
+                  accessibilityLabel={callLabel}
                 />
               ) : null}
               {isStatusActionHidden ? null : (
@@ -471,18 +470,14 @@ export const ChatHeader = ({
             hitSlop={8}
             disabled={isCallDisabled}
             accessibilityRole="button"
+            accessibilityLabel={callLabel}
             onPress={onCallPress}
             style={tailwind.style(
               'h-8 w-8 items-center justify-center',
               isCallDisabled ? 'opacity-40' : '',
             )}>
             <Icon
-              icon={
-                <PhoneOutlineIcon
-                  stroke={tailwind.color('text-gray-950')}
-                  strokeWidth={TOOLBAR_STROKE}
-                />
-              }
+              icon={<PhoneOutlineIcon stroke={callStroke} strokeWidth={TOOLBAR_STROKE} />}
               size={24}
             />
           </Pressable>

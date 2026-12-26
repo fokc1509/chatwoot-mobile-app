@@ -69,6 +69,8 @@ export interface ConversationAdditionalAttributes {
   };
   browserLanguage?: string;
   type?: string;
+  // Arqos: whether the contact lets the company call them.
+  callPermissionStatus?: string;
 }
 export interface ConversationMeta {
   sender: Contact;

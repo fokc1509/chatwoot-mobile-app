@@ -24,6 +24,7 @@ import { IOS_DESIGN, getChannelIcon } from '@/utils';
 import { Channel } from '@/types';
 import { useRequiredAttributes } from '@/screens/resolve-attributes/useRequiredAttributes';
 import { ATTENDANCE_MENU_FLOWS, headerStatusAction } from '@/store/attendance/attendanceMenu';
+import { useArqosCallButton } from '@/screens/call/hooks/useArqosCallButton';
 import { useAttendanceFlow } from '../attendance/AttendanceFlowHost';
 
 type ChatScreenHeaderProps = {
@@ -58,6 +59,7 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
   const { hasMissingAttributes, openResolveForm } = useRequiredAttributes();
   const voiceCallProvider = getVoiceCallProvider(inbox);
   const attendanceFlow = useAttendanceFlow();
+  const arqosCall = useArqosCallButton(conversationId);
 
   const appliedSla = conversation?.appliedSla;
 
@@ -246,9 +248,10 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
       slaEvents={slaEvents}
       statusText={slaStatusText()}
       slaTime={slaStatus?.threshold}
-      showCallButton={canCallContact}
-      isCallDisabled={hasActiveCall || hasIncomingCall || isStartingCall}
-      onCallPress={startCall}
+      showCallButton={canCallContact || arqosCall.isVisible}
+      isCallDisabled={hasActiveCall || hasIncomingCall || isStartingCall || arqosCall.isBusy}
+      isCallAuthorized={arqosCall.isApproved}
+      onCallPress={arqosCall.isVisible ? arqosCall.call : startCall}
       onBackPress={isInDetailPane && splitView ? splitView.closeConversation : handleBackPress}
       onContactDetailsPress={handleNavigationToContactDetails}
       onToggleChatStatus={toggleChatStatus}

@@ -1,0 +1,96 @@
+import type { RootState } from '@/store';
+import type { Conversation } from '@/types';
+import { transformConversation } from '@/utils/camelCaseKeys';
+
+import { selectArqosCallButton } from '../arqosCallButton';
+import type { ArqosCallPermission } from '../arqosPermissionSlice';
+import type { CallState } from '../callTypes';
+
+const META = { id: 7, callingEnabled: true, whatsappCallingConfig: { provider: 'meta' } };
+
+type Overrides = {
+  inbox?: object;
+  calls?: Partial<CallState>;
+  permissions?: Record<string, ArqosCallPermission>;
+};
+const stateWith = ({ inbox = META, calls = {}, permissions = {} }: Overrides = {}) =>
+  ({
+    auth: { user: { id: 1, account_id: 1 } },
+    inboxes: { ids: [7], entities: { 7: inbox } },
+    calls: { calls: [], placingCall: null, isJoining: false, ...calls },
+    arqosPermissions: permissions,
+  }) as unknown as RootState;
+
+/** As the server sends it. */
+const conversation = (status?: string, phone: string | null = '+550000000000'): Conversation =>
+  transformConversation({
+    id: 42,
+    inbox_id: 7,
+    additional_attributes: status ? { call_permission_status: status } : {},
+    meta: { sender: { id: 3, phone_number: phone } },
+  });
+
+const call = (isActive: boolean) => ({
+  calls: [{ callSid: 'wacid.1', callDirection: 'inbound' as const, isActive, addedAt: 1 }],
+});
+
+describe('selectArqosCallButton', () => {
+  it('offers the call for a contact with a phone in a Meta calling inbox', () => {
+    expect(selectArqosCallButton(stateWith(), conversation())).toBe('idle');
+  });
+
+  it.each([
+    ['conversation', stateWith(), undefined],
+    ['phone', stateWith(), conversation('APPROVED', null)],
+    ['inbox', stateWith({ inbox: undefined }), { ...conversation(), inboxId: 8 }],
+    [
+      'calling in the inbox',
+      stateWith({ inbox: { ...META, callingEnabled: false } }),
+      conversation(),
+    ],
+    [
+      'Meta as the provider',
+      stateWith({ inbox: { ...META, whatsappCallingConfig: { provider: 'wzz' } } }),
+      conversation(),
+    ],
+    [
+      'an Arqos inbox',
+      stateWith({ inbox: { id: 7, channelType: 'Channel::Whatsapp', voiceEnabled: true } }),
+      conversation(),
+    ],
+  ])('is hidden without %s', (_, state, target) => {
+    expect(selectArqosCallButton(state, target)).toBe('hidden');
+  });
+
+  it.each([
+    ['an active call', call(true)],
+    ['a ringing call', call(false)],
+    ['a call being placed', { placingCall: { backend: 'arqos' as const } }],
+    ['a call being answered', { isJoining: true }],
+  ])('is busy during %s, even when approved', (_, calls) => {
+    const state = stateWith({ calls, permissions: { '1:42': 'approved' } });
+    expect(selectArqosCallButton(state, conversation())).toBe('busy');
+  });
+
+  it.each([
+    ['APPROVED', 'approved'],
+    ['REQUESTED', 'waiting'],
+    ['DENIED', 'idle'],
+  ])('starts from what the conversation says: %s', (status, expected) => {
+    expect(selectArqosCallButton(stateWith(), conversation(status))).toBe(expected);
+  });
+
+  it.each([
+    ['approved', 'REQUESTED', 'approved'],
+    ['waiting', 'APPROVED', 'waiting'],
+    ['denied', 'APPROVED', 'idle'],
+  ] as const)('prefers what happened with the app open: %s over %s', (known, status, expected) => {
+    const state = stateWith({ permissions: { '1:42': known } });
+    expect(selectArqosCallButton(state, conversation(status))).toBe(expected);
+  });
+
+  it('ignores the permission of the same number in another account', () => {
+    const state = stateWith({ permissions: { '2:42': 'approved' } });
+    expect(selectArqosCallButton(state, conversation())).toBe('idle');
+  });
+});

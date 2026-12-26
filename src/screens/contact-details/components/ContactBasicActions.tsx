@@ -20,6 +20,7 @@ import {
 } from '@/store/call/callSelectors';
 import type { CallerSnapshot } from '@/store/call/callTypes';
 import { placeOutboundCall } from '@/utils/placeOutboundCall';
+import { useArqosCallButton } from '@/screens/call/hooks/useArqosCallButton';
 
 import { buildContactCallOptions, type ContactCallOption } from '../utils/contactCallOptions';
 import { ContactCallSheet } from './ContactCallSheet';
@@ -96,7 +97,8 @@ export const ContactBasicActions = (props: ContactBasicActionsProps) => {
   const hasActiveCall = useAppSelector(selectHasActiveCall);
   const hasIncomingCall = useAppSelector(selectHasIncomingCall);
   const placingCall = useAppSelector(selectPlacingCall);
-  const isCallDisabled = hasActiveCall || hasIncomingCall || !!placingCall;
+  const arqosCall = useArqosCallButton(conversation?.id);
+  const isCallDisabled = hasActiveCall || hasIncomingCall || !!placingCall || arqosCall.isBusy;
 
   const callOptions = useMemo(
     () =>
@@ -124,6 +126,11 @@ export const ContactBasicActions = (props: ContactBasicActionsProps) => {
 
   const onCallPress = () => {
     if (isCallDisabled) return;
+    // The phone's own dialer is not an option for these conversations.
+    if (arqosCall.isVisible) {
+      arqosCall.call();
+      return;
+    }
     if (callOptions.length > 1) {
       callSheetRef.current?.present();
       return;

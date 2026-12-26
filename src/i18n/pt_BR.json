@@ -416,7 +416,8 @@
         "PERMISSION_DENIED": "O cliente não autorizou a ligação.",
         "NO_ANSWER": "O cliente não atendeu.",
         "OUTBOUND_FAILED": "Não foi possível ligar por esta inbox.",
-        "ENDED": "A ligação foi encerrada."
+        "ENDED": "A ligação foi encerrada.",
+        "CALL_AUTHORIZED": "Ligar (autorizado)"
       }
     },
     "VOICE_WIDGET": {

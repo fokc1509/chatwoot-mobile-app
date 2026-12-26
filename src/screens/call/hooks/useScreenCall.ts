@@ -17,6 +17,7 @@ export const useScreenCall = (): LiveCall | null => {
             inboxId: placingCall.inboxId,
             accountId: placingCall.accountId,
             caller: placingCall.caller,
+            backend: placingCall.backend,
             callDirection: 'outbound',
             isActive: false,
             addedAt: Date.now(),

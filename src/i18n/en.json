@@ -416,7 +416,8 @@
         "PERMISSION_DENIED": "The customer did not allow the call.",
         "NO_ANSWER": "The customer did not answer.",
         "OUTBOUND_FAILED": "Could not call from this inbox.",
-        "ENDED": "The call has ended."
+        "ENDED": "The call has ended.",
+        "CALL_AUTHORIZED": "Call (authorized)"
       }
     },
     "VOICE_WIDGET": {
