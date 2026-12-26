@@ -62,7 +62,7 @@ const start = async (...args: Parameters<typeof webrtcEngine.createOffer>) => {
     error => settled({ error }),
   );
   await advance(0);
-  return { settled, pc: connections[0] };
+  return { settled, pc: connections[connections.length - 1] };
 };
 
 const expectRelayUnavailable = (settled: jest.Mock) => {
@@ -165,6 +165,31 @@ describe('an offer that requires a relay', () => {
     expect(settled).toHaveBeenCalledWith({ sdp: expect.stringContaining('typ relay') });
   });
 
+  it('sends no offer for a call hung up while gathering', async () => {
+    const { settled, pc } = await start(SERVERS, RELAY_ONLY);
+    await advance(200);
+    pc.gather(RELAY);
+    await webrtcEngine.hangup();
+    await advance(1_300);
+    expect(settled).toHaveBeenCalledTimes(1);
+    expect(settled).toHaveBeenCalledWith({ error: new Error('Superseded by a newer call') });
+    expect(pc.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a newer session open when an older offer is rejected late', async () => {
+    const older = await start(SERVERS, RELAY_ONLY);
+    await advance(1_000);
+    const newer = await start(SERVERS, RELAY_ONLY);
+    expect(older.pc.close).toHaveBeenCalledTimes(1);
+    await advance(200);
+    newer.pc.gather(RELAY);
+    await advance(4_800);
+    expect(older.settled).toHaveBeenCalledWith({ error: expect.any(Error) });
+    expect(newer.settled).toHaveBeenCalledWith({ sdp: expect.stringContaining('typ relay') });
+    expect(newer.pc.close).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['an empty list', []],
     ['no list', undefined],
@@ -196,6 +221,16 @@ describe('an offer without options', () => {
     expect(settled).not.toHaveBeenCalled();
     await advance(1);
     expect(settled).toHaveBeenCalledWith({ sdp: expect.stringContaining('typ srflx') });
+  });
+
+  it('resolves at the cap with host candidates only', async () => {
+    const { settled, pc } = await start();
+    pc.gather(HOST);
+    await advance(5_999);
+    expect(settled).not.toHaveBeenCalled();
+    await advance(1);
+    expect(settled).toHaveBeenCalledWith({ sdp: expect.stringContaining('typ host') });
+    expect(pc.close).not.toHaveBeenCalled();
   });
 
   it('uses the default server and nothing else', async () => {

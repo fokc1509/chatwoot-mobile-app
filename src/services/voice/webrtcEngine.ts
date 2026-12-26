@@ -272,6 +272,7 @@ export const webrtcEngine = {
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
       await pc.setLocalDescription(offer);
       await waitForIceGatheringComplete(pc, requireRelay);
+      if (requireRelay && session !== opened) throw new Error('Superseded by a newer call');
       if (requireRelay && !hasRelay(pc)) throw new RelayUnavailableError();
       return localSdp(pc);
     } catch (error) {
