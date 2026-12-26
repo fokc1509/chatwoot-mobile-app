@@ -170,12 +170,15 @@ export const ChatHeaderContainer = (props: ChatScreenHeaderProps) => {
       openResolveForm({ conversationId });
       return;
     }
-    await dispatch(
+    const result = await dispatch(
       conversationActions.toggleConversationStatus({
         conversationId,
         payload: { status: updatedStatus as ConversationStatus, snoozed_until: null },
       }),
     );
+
+    // Arqos: the API interceptor already told the user why.
+    if (conversationActions.toggleConversationStatus.rejected.match(result)) return;
 
     showToast({
       message: i18n.t('CONVERSATION.STATUS_CHANGE'),

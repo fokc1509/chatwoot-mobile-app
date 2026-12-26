@@ -70,12 +70,14 @@ export const UpdatePriority = () => {
   const handlePriorityPress = async (priority: ConversationPriority) => {
     hapticSelection?.();
     if (!selectedConversation?.id) return;
-    await dispatch(
+    const result = await dispatch(
       conversationActions.togglePriority({
         conversationId: selectedConversation?.id,
         priority,
       }),
     );
+    // Arqos: the API interceptor already told the user why.
+    if (conversationActions.togglePriority.rejected.match(result)) return;
     AnalyticsHelper.track(CONVERSATION_EVENTS.PRIORITY_CHANGED);
     showToast({
       message: i18n.t('CONVERSATION.PRIORITY_CHANGE'),

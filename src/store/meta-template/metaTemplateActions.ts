@@ -1,6 +1,7 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
 
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
+import { isExpiredSession } from '@/utils/unauthorized';
 import { filterVisibleTemplates, normalizeTemplateRow } from './metaTemplateNormalize';
 import { getTemplateErrorMessage, MetaTemplateService } from './metaTemplateService';
 import type { MetaInboxConfig, MetaTemplate } from './metaTemplateTypes';
@@ -18,6 +19,7 @@ export interface MetaTemplateListPayload {
 
 export interface MetaTemplateListError {
   inboxId: number;
+  /** Undefined without a response, and for an expired session: neither says anything on access. */
   status: number | undefined;
 }
 
@@ -38,7 +40,10 @@ const fetchTemplates = createAsyncThunk<
     return { inboxId, templates };
   } catch (error) {
     if (isCanceledError(error)) throw error;
-    return rejectWithValue({ inboxId, status: getHttpStatus(error) });
+    return rejectWithValue({
+      inboxId,
+      status: isExpiredSession(error) ? undefined : getHttpStatus(error),
+    });
   }
 });
 

@@ -3,10 +3,11 @@ import type { AxiosRequestConfig } from 'axios';
 import { apiService } from '@/services/APIService';
 import I18n from '@/i18n';
 import { isCanceledError } from '@/utils/httpUtils';
+import { PERMISSION_REFUSAL_ERROR } from '@/utils/unauthorized';
 import type { EmpreendimentosResponse, MetaTemplateRow } from './metaTemplateTypes';
 
-// The server answers permission denials with 401/403, which the global handler
-// could turn into a logout. Every template request handles its own errors.
+// Every template request handles its own errors; an expired session is still handled by
+// the API interceptor, which logs out.
 // Responses are returned as-is (no camelCase): variable names must stay intact.
 const OPT_OUT: AxiosRequestConfig = { skipGlobalErrorHandler: true };
 
@@ -71,6 +72,7 @@ type ErrorWithResponse = {
 // "Webhook execution failed: …" (timeouts/connection errors). Brokers get pt-BR;
 // any other server text is shown as-is.
 const TRANSLATED_ERRORS: { prefix: string; key: string }[] = [
+  { prefix: PERMISSION_REFUSAL_ERROR, key: 'ERRORS.NOT_ALLOWED' },
   { prefix: 'Webhook URL not configured', key: 'META_TEMPLATES.ERRORS.WEBHOOK_NOT_CONFIGURED' },
   { prefix: 'Webhook returned', key: 'META_TEMPLATES.ERRORS.WEBHOOK_FAILED' },
   { prefix: 'Webhook execution failed', key: 'META_TEMPLATES.ERRORS.WEBHOOK_FAILED' },

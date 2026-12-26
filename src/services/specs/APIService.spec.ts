@@ -69,12 +69,22 @@ describe('APIService response interceptor', () => {
     },
   );
 
-  it('rejects without logout or toast when skipGlobalErrorHandler is set (401)', async () => {
-    await expect(requestWith(401, { skipGlobalErrorHandler: true })).rejects.toMatchObject({
-      response: { status: 401 },
-    });
-    expect(mockDispatch).not.toHaveBeenCalled();
-    expect(showToast).not.toHaveBeenCalled();
+  describe.each([
+    ['devise errors', { errors: ['You need to sign in or sign up before continuing.'] }],
+    ['a suspended account', { error: 'Account is suspended' }],
+    ['an empty body', {}],
+  ])('401 with %s', (_name, body) => {
+    it.each([undefined, true])(
+      'logs out without a toast (skipGlobalErrorHandler: %s)',
+      async skipGlobalErrorHandler => {
+        await expect(
+          requestWith(401, { adapter: failingAdapter(401, body), skipGlobalErrorHandler }),
+        ).rejects.toMatchObject({ response: { status: 401 } });
+        expect(mockDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch).toHaveBeenCalledWith({ type: 'auth/logout' });
+        expect(showToast).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it('rejects without logout or toast when skipGlobalErrorHandler is set (500)', async () => {
@@ -82,12 +92,6 @@ describe('APIService response interceptor', () => {
       response: { status: 500 },
     });
     expect(mockDispatch).not.toHaveBeenCalled();
-    expect(showToast).not.toHaveBeenCalled();
-  });
-
-  it('still dispatches auth/logout on 401 without the flag', async () => {
-    await expect(requestWith(401)).rejects.toMatchObject({ response: { status: 401 } });
-    expect(mockDispatch).toHaveBeenCalledWith({ type: 'auth/logout' });
     expect(showToast).not.toHaveBeenCalled();
   });
 

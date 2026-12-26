@@ -40,6 +40,7 @@ import { runCallReadiness } from '@/screens/call/utils/callReadiness';
 import { RESULTS, checkNotifications, requestNotifications } from 'react-native-permissions';
 import { selectLigacaoAccess } from '@/store/ligacao/ligacaoSelectors';
 import { useLigacaoAccess } from '@/hooks/useLigacaoAccess';
+import { registerProfileRefresh } from '@/hooks/profileRefresh';
 import I18n from '@/i18n';
 import { CustomTabBar } from './CustomTabBar';
 
@@ -61,6 +62,8 @@ export const Tabs = () => {
   const hasLigacaoAccess = useAppSelector(selectLigacaoAccess);
 
   useLigacaoAccess();
+  // Arqos: role permissions come with the profile, otherwise fetched only on mount.
+  useEffect(() => registerProfileRefresh(dispatch), [dispatch]);
 
   useEffect(() => {
     // Here is the place we are loading all the data for the app first time first time or user switches account

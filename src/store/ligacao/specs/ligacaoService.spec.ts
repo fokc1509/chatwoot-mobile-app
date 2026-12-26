@@ -117,6 +117,16 @@ describe('getLigacaoErrorMessage', () => {
     expect(getLigacaoErrorMessage(error)).toBe('LIGACOES.ERRORS.NOT_ALLOWED');
   });
 
+  it('does not blame the permission when the session expired', () => {
+    const error = {
+      response: {
+        status: 401,
+        data: { errors: ['You need to sign in or sign up before continuing.'] },
+      },
+    };
+    expect(getLigacaoErrorMessage(error)).toBe('LIGACOES.ERRORS.GENERIC');
+  });
+
   it('returns the generic key for a 500 even with a message', () => {
     expect(getLigacaoErrorMessage({ response: { status: 500, data: { message: 'boom' } } })).toBe(
       'LIGACOES.ERRORS.GENERIC',

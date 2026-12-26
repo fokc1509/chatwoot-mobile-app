@@ -4,6 +4,7 @@ import { FlatList } from 'react-native';
 import BulkPickerScreen from '../BulkPickerScreen';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { selectUser } from '@/store/auth/authSelectors';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { showToast } from '@/utils/toastUtils';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { selectConversationsState } from '@/store/conversation/conversationSelectors';
@@ -17,7 +18,10 @@ jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 
 jest.mock('@/store/conversation/conversationActions', () => ({
   conversationActions: {
-    bulkAction: jest.fn((payload: unknown) => ({ type: 'bulkAction', payload })),
+    bulkAction: Object.assign(
+      jest.fn((payload: unknown) => ({ type: 'bulkAction', payload })),
+      { rejected: { match: (action?: { type: string }) => action?.type === 'rejected' } },
+    ),
   },
 }));
 
@@ -84,12 +88,21 @@ const userWith = (account: Record<string, unknown> = {}) => ({
   accounts: [{ id: 7, role: 'agent', permissions: [], ...account }],
 });
 
+const PLAIN_INBOX = { id: 1 };
+const COMMERCIAL_INBOX = {
+  id: 1,
+  automacoesComerciais: { enabled: true, botoes: { enabled: true } },
+};
+
 describe('BulkPickerScreen', () => {
+  let inboxes: unknown[] = [];
+
   const dispatch = jest.fn();
   const navigation = { goBack: jest.fn(), navigate: jest.fn() };
 
   beforeEach(() => {
     jest.useFakeTimers();
+    inboxes = [PLAIN_INBOX];
     jest.clearAllMocks();
     (useAppDispatch as unknown as jest.Mock).mockReturnValue(dispatch);
   });
@@ -116,6 +129,7 @@ describe('BulkPickerScreen', () => {
     };
 
     (useAppSelector as unknown as jest.Mock).mockImplementation((selector: unknown) => {
+      if (selector === selectAllInboxes) return inboxes;
       if (selector === selectUser) return userWith();
       if (selector === selectSelectedIds) return [10, 20];
       if (selector === selectSelectedInboxes) return [1];
@@ -181,6 +195,7 @@ describe('BulkPickerScreen', () => {
   it('assigns agent and navigates back when kind is assign', async () => {
     const agents = [{ id: 42, name: 'Agent Smith', thumbnail: null }];
     (useAppSelector as unknown as jest.Mock).mockImplementation((selector: unknown) => {
+      if (selector === selectAllInboxes) return inboxes;
       if (selector === selectUser) return userWith();
       if (selector === selectSelectedIds) return [10];
       if (selector === selectSelectedInboxes) return [1];
@@ -223,6 +238,7 @@ describe('BulkPickerScreen', () => {
   ) => {
     const user = userWith(account);
     (useAppSelector as unknown as jest.Mock).mockImplementation((selector: unknown) => {
+      if (selector === selectAllInboxes) return inboxes;
       if (selector === selectUser) return user;
       if (selector === selectSelectedIds) return [10];
       if (selector === selectSelectedInboxes) return [1];
@@ -239,13 +255,28 @@ describe('BulkPickerScreen', () => {
     return renderer.root.findByType(FlatList).props.data;
   };
 
-  it('leaves out the labels that change status or line', () => {
-    const rows = renderPicker('label', [
-      { id: 1, title: 'descartado', color: '#000' },
-      { id: 2, title: 'vip', color: '#000' },
-      { id: 3, title: 'arqos', color: '#000' },
-    ]);
-    expect(rows.map((row: { title: string }) => row.title)).toEqual(['vip']);
+  it('leaves out the status and line labels only in a commercial inbox', () => {
+    const titles = () =>
+      renderPicker('label', [
+        { id: 1, title: 'descartado', color: '#000' },
+        { id: 2, title: 'vip', color: '#000' },
+        { id: 3, title: 'arqos', color: '#000' },
+      ]).map((row: { title: string }) => row.title);
+    expect(titles()).toEqual(['descartado', 'vip', 'arqos']);
+    inboxes = [COMMERCIAL_INBOX];
+    expect(titles()).toEqual(['vip']);
+  });
+
+  it('claims no success and stays open when the assignment fails', async () => {
+    dispatch.mockResolvedValue({ type: 'rejected' });
+    const rows = renderPicker('assign', [{ id: 42, name: 'Ana' }]);
+    await act(async () => {
+      await rows[0].onPress();
+    });
+    dispatch.mockReset();
+    expect(conversationActions.bulkAction).toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
   });
 
   it.each(['label', 'assign'] as const)(

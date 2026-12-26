@@ -21,6 +21,7 @@ export const ARQOS_NOT_LEAD_LABEL = 'arqos';
  * `app/listeners/attendance_status_listener.rb`, with the vocabulary in
  * `app/services/followups/attendance_status.rb` (STATUS_BY_LABEL and TERMINAL_LABELS; `cliente`
  * and `arqos` do not change the status by themselves, but make a resolved conversation legal).
+ * `aguardando-lancamento` is a place in the broker line (`followups/aguardando_lancamento.rb`).
  */
 export const ARQOS_BULK_HIDDEN_LABELS: readonly string[] = [
   'cliente',
@@ -33,5 +34,6 @@ export const ARQOS_BULK_HIDDEN_LABELS: readonly string[] = [
   'fup-corretor',
   'blackteam',
   'remaxsf',
+  'aguardando-lancamento',
   ARQOS_NOT_LEAD_LABEL,
 ];

@@ -1,6 +1,7 @@
 import { createAction, createAsyncThunk } from '@reduxjs/toolkit';
 
 import { isCanceledError } from '@/utils/httpUtils';
+import { isExpiredSession } from '@/utils/unauthorized';
 import { getHttpStatus, getLigacaoErrorMessage, LigacaoService } from './ligacaoService';
 import type {
   LigacaoJanela,
@@ -23,6 +24,7 @@ export interface LigacaoListPayload {
 
 export interface LigacaoListError {
   accountId: number | null;
+  /** Undefined without a response, and for an expired session: neither says anything on access. */
   status: number | undefined;
 }
 
@@ -49,7 +51,10 @@ const listThunk = <Arg>(
         return { accountId, response };
       } catch (error) {
         if (isCanceledError(error)) throw error;
-        return rejectWithValue({ accountId, status: getHttpStatus(error) });
+        return rejectWithValue({
+          accountId,
+          status: isExpiredSession(error) ? undefined : getHttpStatus(error),
+        });
       }
     },
     {

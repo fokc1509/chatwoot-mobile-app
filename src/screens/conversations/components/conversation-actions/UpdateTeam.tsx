@@ -45,7 +45,8 @@ const TeamCell = (props: TeamCellProps) => {
     const result = await dispatch(
       conversationActions.assignConversation({
         conversationId: selectedConversation?.id,
-        teamId: value.id === teamId ? undefined : value.id,
+        // The server ignores a missing team; 0 takes the current one off.
+        teamId: value.id === teamId ? 0 : value.id,
       }),
     );
     // Arqos: the API interceptor already told the user why.

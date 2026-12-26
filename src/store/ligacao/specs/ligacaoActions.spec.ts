@@ -30,6 +30,8 @@ const mockedService = LigacaoService as jest.Mocked<typeof LigacaoService>;
 const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 
+const REFUSAL = { error: 'You are not authorized to do this action' };
+
 const canceledError = () => new axios.CanceledError('Ignoring response for a previous account');
 
 const setupStore = (ligacoes: Partial<LigacaoState> = {}, accountId = 1) => {
@@ -109,14 +111,25 @@ describe('ligacaoActions', () => {
       expect(state.accountId).toBe(1);
     });
 
-    it('marks the account as denied on 401 without logging out', async () => {
-      mockedService.list.mockRejectedValue(httpError(401));
+    it('marks the account as denied on a refusal 401 without logging out', async () => {
+      mockedService.list.mockRejectedValue(httpError(401, REFUSAL));
       const { store, dispatched } = setupStore({ accessByAccount: { 1: true } });
 
       await store.dispatch(ligacaoActions.checkAccess());
 
       expect(store.getState().ligacoes.accessByAccount[1]).toBe(false);
       expect(types(dispatched)).not.toContain('auth/logout');
+    });
+
+    it('keeps the last known value when the session expired', async () => {
+      mockedService.list.mockRejectedValue(
+        httpError(401, { errors: ['You need to sign in or sign up before continuing.'] }),
+      );
+      const { store } = setupStore({ accessByAccount: { 1: true } });
+
+      await store.dispatch(ligacaoActions.checkAccess());
+
+      expect(store.getState().ligacoes.accessByAccount[1]).toBe(true);
     });
 
     it.each([403, 404])('marks the account as denied on %i', async status => {
@@ -165,7 +178,7 @@ describe('ligacaoActions', () => {
     });
 
     it('only touches the current account', async () => {
-      mockedService.list.mockRejectedValue(httpError(401));
+      mockedService.list.mockRejectedValue(httpError(401, REFUSAL));
       const { store } = setupStore({ accessByAccount: { 1: true, 2: true } }, 2);
 
       await store.dispatch(ligacaoActions.checkAccess());

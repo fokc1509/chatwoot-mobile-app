@@ -51,7 +51,7 @@ export const SearchResultConversationItem = ({
     { label: i18n.t('CONVERSATION.EMAIL_HEADER.FROM'), value: contactName, show: !!contactName },
     { label: i18n.t('CONTACT_DETAILS.EMAIL'), value: contactEmail, show: !!contactEmail },
     {
-      label: i18n.t('CONVERSATION.EMAIL_HEADER.SUBJECT'),
+      label: i18n.t('SEARCH.EMAIL_SUBJECT'),
       value: emailSubject,
       show: !!emailSubject,
     },

@@ -78,13 +78,26 @@ describe('metaTemplateActions', () => {
       expect(types(dispatched)).not.toContain('auth/logout');
     });
 
-    it('marks the inbox as denied on 401 too', async () => {
-      mockedService.list.mockRejectedValue(httpError(401));
+    it('marks the inbox as denied on a refusal 401 too', async () => {
+      mockedService.list.mockRejectedValue(
+        httpError(401, { error: 'You are not authorized to do this action' }),
+      );
       const { store } = setupStore({ enabled: true });
 
       await store.dispatch(metaTemplateActions.fetchTemplates(INBOX_ID));
 
       expect(store.getState().metaTemplates.byInbox[INBOX_ID].access).toBe(false);
+    });
+
+    it('does not mark the inbox as denied when the session expired', async () => {
+      mockedService.list.mockRejectedValue(
+        httpError(401, { errors: ['You need to sign in or sign up before continuing.'] }),
+      );
+      const { store } = setupStore({ enabled: true });
+
+      await store.dispatch(metaTemplateActions.fetchTemplates(INBOX_ID));
+
+      expect(store.getState().metaTemplates.byInbox[INBOX_ID].access).toBeNull();
     });
 
     it('hides the button on 404 (Meta enabled but no credential)', async () => {

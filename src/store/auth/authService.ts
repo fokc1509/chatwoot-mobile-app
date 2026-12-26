@@ -68,7 +68,10 @@ export class AuthService {
     };
   }
   static async getProfile(): Promise<ProfileResponse> {
-    const response = await apiService.get<ProfileResponse>('profile');
+    // Arqos: also refetched on every return to the foreground, where a toast would be noise.
+    const response = await apiService.get<ProfileResponse>('profile', {
+      skipGlobalErrorHandler: true,
+    });
     return response.data;
   }
   static async resetPassword(payload: ResetPasswordPayload): Promise<ResetPasswordResponse> {

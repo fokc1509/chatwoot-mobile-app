@@ -11,13 +11,13 @@ import { Platform } from 'react-native';
 import { getStore } from '@/store/storeAccessor';
 import I18n from '@/i18n';
 import { showToast } from '@/utils/toastUtils';
-import { classifyUnauthorized } from '@/utils/unauthorized';
+import { isExpiredSession } from '@/utils/unauthorized';
 
 declare module 'axios' {
   interface AxiosRequestConfig {
     /**
-     * When true, a failed request is rejected as-is: no logout on 401 and no
-     * toast. The caller is responsible for handling the error.
+     * When true, a failed request is rejected without a toast: the caller is responsible for
+     * handling the error. An expired session still logs out.
      */
     skipGlobalErrorHandler?: boolean;
   }
@@ -139,17 +139,16 @@ class APIService {
         if (!namesItsAccount(error.config) && isForPreviousAccount(error.config?.url)) {
           return Promise.reject(new axios.CanceledError('Ignoring error for a previous account'));
         }
+        // A lost session ends here for every request, including those that handle their own errors.
+        if (isExpiredSession(error)) {
+          getStore().dispatch({ type: 'auth/logout' });
+          return Promise.reject(error);
+        }
         if (error.config?.skipGlobalErrorHandler) {
           return Promise.reject(error);
         }
-        if (
-          error.response?.status === 401 &&
-          classifyUnauthorized(error.response.data) === 'forbidden'
-        ) {
+        if (error.response?.status === 401) {
           showToast({ message: I18n.t('ERRORS.NOT_ALLOWED') });
-        } else if (error.response?.status === 401) {
-          const store = getStore();
-          store.dispatch({ type: 'auth/logout' });
         } else {
           const quiet = (error.config as AccountScopedRequestConfig | undefined)?.quietStatuses;
           if (!quiet?.includes(error.response?.status ?? -1)) {

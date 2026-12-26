@@ -405,7 +405,9 @@ export const MessageComponent = (props: MessageComponentProps) => {
   };
 
   const handleDeleteMessage = async (messageId: number) => {
-    await dispatch(conversationActions.deleteMessage({ conversationId, messageId }));
+    const result = await dispatch(conversationActions.deleteMessage({ conversationId, messageId }));
+    // Arqos: the API interceptor already told the user why.
+    if (conversationActions.deleteMessage.rejected.match(result)) return;
     showToast({ message: i18n.t('CONVERSATION.DELETE_MESSAGE_SUCCESS') });
   };
 

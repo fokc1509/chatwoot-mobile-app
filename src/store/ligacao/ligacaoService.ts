@@ -3,6 +3,7 @@ import type { AxiosRequestConfig } from 'axios';
 import { apiService } from '@/services/APIService';
 import I18n from '@/i18n';
 import { getHttpStatus } from '@/utils/httpUtils';
+import { isPermissionDenied } from '@/utils/unauthorized';
 import type {
   LigacaoJanela,
   LigacaoListResponse,
@@ -10,8 +11,8 @@ import type {
   LigacaoReservarResponse,
 } from './ligacaoTypes';
 
-// The server answers permission denials with 401, which the global handler
-// would turn into a logout. Every queue request handles its own errors.
+// Every queue request shows its own errors (a role refusal has its own text here).
+// An expired session is still handled by the API interceptor, which logs out.
 const OPT_OUT: AxiosRequestConfig = { skipGlobalErrorHandler: true };
 
 export class LigacaoService {
@@ -62,7 +63,7 @@ export { getHttpStatus };
 export const getLigacaoErrorMessage = (error: unknown): string => {
   const status = getHttpStatus(error);
   // Only the brokers' team may act on the queue; administrators outside it can just read it.
-  if (status === 401 || status === 403) {
+  if (isPermissionDenied(error)) {
     return I18n.t('LIGACOES.ERRORS.NOT_ALLOWED');
   }
   if (status === 422) {

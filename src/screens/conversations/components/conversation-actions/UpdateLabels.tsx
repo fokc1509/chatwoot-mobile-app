@@ -9,13 +9,15 @@ import { Label } from '@/types/common/Label';
 import {
   selectSelectedIds,
   selectSelectedConversations,
+  selectSelectedInboxes,
 } from '@/store/conversation/conversationSelectedSlice';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { selectConversationsState } from '@/store/conversation/conversationSelectors';
 import { LabelCell } from '@/components-next/label-section';
 import i18n from '@/i18n';
 import { useRolePermission } from '@/hooks/useRolePermission';
-import { bulkSelectableLabels } from '@/utils/arqosLabels';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+import { bulkSelectableLabels, touchesCommercialInbox } from '@/utils/arqosLabels';
 import { canChangeLabels } from '@/utils/rolePermissions';
 import { showToast } from '@/utils/toastUtils';
 import { commonLabels, toggleLabel } from './labelSelection';
@@ -61,6 +63,9 @@ export const UpdateLabels = () => {
 
   const allLabels = useAppSelector(state => filterLabels(state, searchTerm));
 
+  const selectedInboxes = useAppSelector(selectSelectedInboxes);
+  const inboxes = useAppSelector(selectAllInboxes);
+  const isCommercial = touchesCommercialInbox(selectedInboxes, inboxes);
   const canLabel = useRolePermission(canChangeLabels);
 
   const handleLabelPress = (_selectedLabel: string) => {
@@ -90,7 +95,7 @@ export const UpdateLabels = () => {
         placeholder={i18n.t('CONVERSATION.ASSIGNEE.LABELS.SEARCH_LABELS')}
       />
       <LabelStack
-        labelList={bulkSelectableLabels(allLabels)}
+        labelList={bulkSelectableLabels(allLabels, isCommercial)}
         handleLabelPress={handleLabelPress}
         selectedLabels={selectedLabels}
       />

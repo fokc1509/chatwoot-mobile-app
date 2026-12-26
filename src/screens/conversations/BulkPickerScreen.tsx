@@ -27,7 +27,8 @@ import { CloseIcon, TickIcon } from '@/svg-icons';
 import { useHaptic } from '@/utils';
 import { showToast } from '@/utils/toastUtils';
 import { useRolePermission } from '@/hooks/useRolePermission';
-import { bulkSelectableLabels } from '@/utils/arqosLabels';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+import { bulkSelectableLabels, touchesCommercialInbox } from '@/utils/arqosLabels';
 import { canChangeAssignee, canChangeLabels } from '@/utils/rolePermissions';
 import {
   commonLabels,
@@ -65,7 +66,11 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
     selectAssignableAgentsByInboxId(state, selectedInboxes, query),
   );
   const allLabels = useAppSelector(state => filterLabels(state, query));
-  const labels = useMemo(() => bulkSelectableLabels(allLabels), [allLabels]);
+  const inboxes = useAppSelector(selectAllInboxes);
+  const labels = useMemo(
+    () => bulkSelectableLabels(allLabels, touchesCommercialInbox(selectedInboxes, inboxes)),
+    [allLabels, selectedInboxes, inboxes],
+  );
   const canAssign = useRolePermission(canChangeAssignee);
   const canLabel = useRolePermission(canChangeLabels);
 
@@ -82,13 +87,15 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
         return;
       }
       haptic?.();
-      await dispatch(
+      const result = await dispatch(
         conversationActions.bulkAction({
           type: 'Conversation',
           ids: selectedIds,
           fields: { assignee_id: agentId },
         }),
       );
+      // Arqos: the API interceptor already told the user why.
+      if (conversationActions.bulkAction.rejected.match(result)) return;
       showToast({ message: i18n.t('CONVERSATION.ASSIGN_CHANGE') });
       navigation.goBack();
     },

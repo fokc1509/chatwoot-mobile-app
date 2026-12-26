@@ -94,6 +94,16 @@ describe('getAttendanceErrorMessage', () => {
     expect(getAttendanceErrorMessage(error)).toBe('Algo deu errado');
   });
 
+  it('explains a role refusal, but not an expired session', () => {
+    const refusal = { error: 'You are not authorized to do this action' };
+    expect(getAttendanceErrorMessage({ response: { status: 401, data: refusal } })).toBe(
+      'ERRORS.NOT_ALLOWED',
+    );
+    expect(getAttendanceErrorMessage({ response: { status: 401, data: {} } })).toBe(
+      'ATTENDANCE.ERROR',
+    );
+  });
+
   it('returns the generic key for 5xx, network and malformed errors', () => {
     expect(getAttendanceErrorMessage({ response: { status: 500, data: { error: 'boom' } } })).toBe(
       'ATTENDANCE.ERROR',

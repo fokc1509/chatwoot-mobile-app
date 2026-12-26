@@ -116,7 +116,7 @@ describe('AuthService', () => {
 
       const result = await AuthService.getProfile();
 
-      expect(apiService.get).toHaveBeenCalledWith('profile');
+      expect(apiService.get).toHaveBeenCalledWith('profile', { skipGlobalErrorHandler: true });
       expect(result).toEqual(mockResponse.data);
     });
 

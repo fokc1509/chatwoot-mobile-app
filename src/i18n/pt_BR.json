@@ -765,6 +765,7 @@
     "HEADER_VARIABLES": "Variáveis do cabeçalho"
   },
   "SEARCH": {
+    "EMAIL_SUBJECT": "Assunto",
     "PLACEHOLDER": "Digite 2 ou mais caracteres para pesquisar",
     "HINT": "Pesquise por ID da conversa, e-mail, telefone ou mensagens para obter melhores resultados.",
     "ALL_RESULTS": "Todos os resultados",
