@@ -18,7 +18,7 @@ import nativeModule from '../../../../modules/chatwoot-calls/src/ChatwootCallsMo
 import { arqosCallActions } from '../arqosCallActions';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync } from '../arqosCallSync';
-import { arqosOutboundActions } from '../arqosOutboundActions';
+import { arqosOutboundActions, checkOutboundPickup } from '../arqosOutboundActions';
 import { selectArqosCallPermission } from '../arqosPermissionSlice';
 import { callActions } from '../callActions';
 import { addCall, clearActiveCall, clearLocalCall, removeCall, setSystemUuid } from '../callSlice';
@@ -1038,6 +1038,185 @@ describe('the moment the contact picks up', () => {
       expectTerminated();
       expectIdle();
       expect(showToast.mock.calls).toEqual([[text('CONNECT_FAILED')]]);
+    });
+
+    describe('when its event is lost', () => {
+      const PICKED_UP = { ...PLACED, call_status: 'in-progress' };
+      const ringWithAudio = async () => {
+        await start();
+        answer();
+        connectAudio();
+        await flush();
+      };
+
+      it('is found in the conversation, asked every 4 seconds once the audio connects', async () => {
+        await start();
+        await wait(10_000);
+        answer();
+        await wait(5_000);
+        expect(service.callState).not.toHaveBeenCalled();
+        connectAudio();
+        await flush();
+        expect(service.callState.mock.calls).toEqual([[42, 1]]);
+        service.callState.mockResolvedValue(PICKED_UP);
+        await wait(3_999);
+        expect(service.callState).toHaveBeenCalledTimes(1);
+        expect(isActive()).toBe(false);
+        await wait(1);
+        expect(calls().calls[0]).toMatchObject({ isActive: true, activeSince: Date.now() });
+        await wait(120_000);
+        expect(service.callState).toHaveBeenCalledTimes(2);
+        expect(isActive()).toBe(true);
+        expect(service.terminate).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['another call', { ...PICKED_UP, call_sid: 'wacid.other' }],
+        ['a call that still rings', PLACED],
+      ])('is not taken from %s', async (_, state) => {
+        service.callState.mockResolvedValue(state);
+        await ringWithAudio();
+        await wait(4_000);
+        expect(service.callState).toHaveBeenCalledTimes(2);
+        expect(isActive()).toBe(false);
+      });
+
+      it('is asked again after a failure, one request at a time', async () => {
+        const slow = deferred<typeof PLACED>();
+        service.callState.mockReturnValueOnce(slow.promise);
+        await ringWithAudio();
+        await wait(4_000);
+        await wait(4_000);
+        expect(service.callState).toHaveBeenCalledTimes(1);
+        slow.reject(new Error('Network Error'));
+        await flush();
+        expect(isActive()).toBe(false);
+        service.callState.mockResolvedValue(PICKED_UP);
+        await wait(4_000);
+        expect(isActive()).toBe(true);
+      });
+
+      it('is asked at once when the socket reconnects, also before the audio connects', async () => {
+        service.callState.mockResolvedValue(PICKED_UP);
+        checkOutboundPickup(store);
+        expect(service.callState).not.toHaveBeenCalled();
+        await start();
+        checkOutboundPickup(store);
+        await flush();
+        expect(service.callState).toHaveBeenCalledTimes(1);
+        expect(isActive()).toBe(false);
+        checkOutboundPickup(store);
+        expect(service.callState).toHaveBeenCalledTimes(1);
+        connectAudio();
+        expect(isActive()).toBe(true);
+      });
+
+      it('is asked a last time before the call ends unanswered', async () => {
+        await start();
+        await wait(59_999);
+        service.callState.mockResolvedValue(PICKED_UP);
+        await wait(1);
+        expect(service.callState).toHaveBeenCalledTimes(1);
+        expect(service.terminate).not.toHaveBeenCalled();
+        connectAudio();
+        expect(isActive()).toBe(true);
+        await wait(120_000);
+        expect(isActive()).toBe(true);
+        expect(showToast).not.toHaveBeenCalled();
+      });
+
+      it('is asked anew at the limit when an earlier request is still open', async () => {
+        await ringWithAudio();
+        await wait(55_000);
+        const slow = deferred<typeof PLACED>();
+        service.callState.mockReturnValueOnce(slow.promise);
+        await wait(4_000);
+        service.callState.mockResolvedValue(PICKED_UP);
+        await wait(1_000);
+        slow.resolve(PLACED);
+        await flush();
+        expect(isActive()).toBe(true);
+        expect(service.terminate).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['shows it still ringing', () => service.callState.mockResolvedValue(PLACED)],
+        ['fails', () => service.callState.mockRejectedValue(new Error('Network Error'))],
+      ])('and the call ends when that last request %s', async (_, prepare) => {
+        await ringWithAudio();
+        await wait(59_999);
+        prepare();
+        await wait(1);
+        expectTerminated();
+        expectIdle();
+        expect(showToast.mock.calls).toEqual([[text('NO_ANSWER')]]);
+      });
+
+      it.each([
+        ['the user ends the call', () => run(callActions.rejectIncomingCall(SID)), []],
+        ['the event arrives', () => accepted(), []],
+        ['the contact ends the call', () => terminated(), [[text('ENDED')]]],
+      ])('leaves the outcome alone when %s during the last request', async (_, act, notices) => {
+        await ringWithAudio();
+        await wait(59_999);
+        const last = deferred<typeof PLACED>();
+        service.callState.mockReturnValue(last.promise);
+        await wait(1);
+        act();
+        await flush();
+        const terminations = service.terminate.mock.calls.length;
+        const before = calls();
+        last.resolve(PLACED);
+        await flush();
+        expect(calls()).toEqual(before);
+        expect(service.terminate).toHaveBeenCalledTimes(terminations);
+        expect(showToast.mock.calls).toEqual(notices);
+      });
+
+      it('is not asked of an old server', async () => {
+        service.connect.mockResolvedValue(RINGING);
+        await start();
+        checkOutboundPickup(store);
+        await wait(59_999);
+        await wait(1);
+        expectTerminated();
+        expect(service.callState).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the user ends the call', () => run(callActions.rejectIncomingCall(SID))],
+        ['the contact ends the call', () => terminated()],
+        ['the event arrives', () => accepted()],
+        ['the user logs out', () => store.dispatch({ type: 'auth/logout' })],
+      ])('is not asked any more once %s', async (_, act) => {
+        await ringWithAudio();
+        await act();
+        await flush();
+        service.callState.mockClear();
+        await wait(4_000);
+        await wait(60_000);
+        expect(service.callState).not.toHaveBeenCalled();
+      });
+
+      it('never touches the next call when it is found late', async () => {
+        const late = deferred<typeof PLACED>();
+        service.callState.mockReturnValueOnce(late.promise);
+        await ringWithAudio();
+        await run(callActions.rejectIncomingCall(SID));
+        service.connect.mockResolvedValueOnce({ ...NEW_SERVER, callId: 'wacid.2' });
+        await start();
+        answer({ call_id: 'wacid.2' });
+        connectAudio();
+        await flush();
+        // The open request of the first call does not hold back this one's.
+        expect(service.callState).toHaveBeenCalledTimes(2);
+        late.resolve(PICKED_UP);
+        await flush();
+        expect(calls().calls).toEqual([
+          expect.objectContaining({ callSid: 'wacid.2', isActive: false }),
+        ]);
+        await run(callActions.rejectIncomingCall('wacid.2'));
+      });
     });
 
     it('is not mistaken for the phone ringing', async () => {

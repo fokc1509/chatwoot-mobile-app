@@ -7,6 +7,7 @@ import { systemCall } from '@/services/voice/systemCall';
 import * as engineModule from '@/services/voice/webrtcEngine';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { store } from '@/store';
+import { arqosCallSync } from '@/store/call/arqosCallSync';
 import { arqosOutboundActions } from '@/store/call/arqosOutboundActions';
 import { selectArqosCallPermission } from '@/store/call/arqosPermissionSlice';
 import { callActions } from '@/store/call/callActions';
@@ -73,6 +74,8 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     accept: jest.fn(async () => {}),
     pass: jest.fn(async () => {}),
     terminate: jest.fn(async () => {}),
+    callState: jest.fn(async () => ({})),
+    pending: jest.fn(async () => []),
   },
 }));
 jest.mock('../../../modules/chatwoot-calls/src/ChatwootCallsModule', () => ({
@@ -324,6 +327,25 @@ test('the contact picking up reaches the call, and their phone ringing changes n
   expect(calls().calls[0].isActive).toBe(false);
   send('whatsapp_call.accepted', { call_id: 'wacid.out' });
   expect(calls().calls[0].isActive).toBe(true);
+});
+
+test('a reconnected socket asks whether the contact picked up meanwhile', async () => {
+  (ArqosCallService.connect as jest.Mock).mockResolvedValueOnce({
+    kind: 'ringing',
+    callId: 'wacid.out',
+    inboxId: 7,
+    hasPickupEvent: true,
+  });
+  await store
+    .dispatch(arqosOutboundActions.start({ accountId: 1, conversationDisplayId: 42, inboxId: 7 }))
+    .unwrap();
+  expect(ArqosCallService.callState).not.toHaveBeenCalled();
+  const syncPending = jest.spyOn(arqosCallSync, 'syncPending').mockResolvedValue(undefined);
+  (connection as unknown as { onConnected: () => void }).onConnected();
+  expect(ArqosCallService.callState).toHaveBeenCalledWith(42, 1);
+  expect(syncPending).toHaveBeenCalledTimes(1);
+  syncPending.mockRestore();
+  await settle();
 });
 
 test('an answer to a permission request reaches the store', async () => {

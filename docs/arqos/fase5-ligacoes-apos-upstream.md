@@ -72,8 +72,9 @@ O que a etapa 3 faz:
 - o telefone no topo da conversa fica verde quando o cliente autorizou;
 - encerra sozinho se o cliente não atender em 60 segundos (com o servidor antigo, se o som não conectar nesse tempo);
 - começa a contar o tempo quando o cliente atende, se o servidor avisar. **Pronto no app, esperando o servidor**, que
-  precisa mandar `pickup_event: true` na resposta de `connect` e o evento `whatsapp_call.accepted`. Sem isso, o tempo
-  começa quando o som conecta, como no teste em aparelho. Nomes em `src/services/voice/arqos/arqosPickupContract.ts`;
+  precisa mandar `pickup_event: true` na resposta de `connect` e o evento `whatsapp_call.accepted`. Se o evento se
+  perder, o app descobre consultando a conversa. Com o servidor antigo, o tempo começa quando o som conecta, como no
+  teste em aparelho. Nomes em `src/services/voice/arqos/arqosPickupContract.ts`;
 - se o servidor não confirmar o fim da ligação, confere e tenta encerrar de novo: na hora e aos 5, 15 e 45 segundos;
 - encerra na hora uma ligação que o servidor tenha feito por outro provedor (wzz) e avisa que não foi possível ligar;
 - não faz outra ligação para o mesmo contato enquanto a anterior ainda está sendo encerrada; pede para aguardar.

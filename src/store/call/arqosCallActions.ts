@@ -115,8 +115,9 @@ export const endIfClaimed = async (call: CallTarget, getState: () => RootState) 
 };
 
 type Timer = ReturnType<typeof setTimeout>;
-// `ring`: for the contact to pick up a call this user made.
-type ConnectLimit = 'audio' | 'ring';
+// `ring`: for the contact to pick up a call this user made. `check`: for the event that tells it,
+// before the server is asked.
+type ConnectLimit = 'audio' | 'ring' | 'check';
 
 // The call whose audio has not connected yet: a claimed one, or one this user made.
 let connecting: { callSid: string; timers: Map<ConnectLimit, Timer> } | null = null;
@@ -145,7 +146,7 @@ export const startConnecting = (
 ) => {
   if (connecting) stopConnecting(connecting.callSid, isConnecting(callSid) ? limit : undefined);
   const timer = setTimeout(() => {
-    stopConnecting(callSid);
+    stopConnecting(callSid, limit);
     onTimeout();
   }, limitMs);
   connecting ??= { callSid, timers: new Map() };

@@ -62,6 +62,7 @@ import { systemCall, systemEndReason } from '@/services/voice/systemCall';
 import { ARQOS_PICKUP } from '@/services/voice/arqos/arqosPickupContract';
 import { arqosCallHandlers } from '@/store/call/arqosCallHandlers';
 import { arqosCallSync } from '@/store/call/arqosCallSync';
+import { checkOutboundPickup } from '@/store/call/arqosOutboundActions';
 import { callActions } from '@/store/call/callActions';
 import { clearActiveCall, clearLocalCall } from '@/store/call/callSlice';
 
@@ -118,6 +119,7 @@ class ActionCableConnector extends BaseActionCableConnector {
 
   protected onConnected() {
     arqosCallSync.syncPending(store);
+    checkOutboundPickup(store);
   }
 
   onMessageCreated = (data: Message) => {

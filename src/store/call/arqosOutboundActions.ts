@@ -69,6 +69,8 @@ export type StartArqosCallResult =
 
 // The server has no limit of its own.
 const RING_LIMIT_MS = 60_000;
+// The server sends the pickup event once: with the socket down at that moment, it is lost.
+const PICKUP_CHECK_INTERVAL_MS = 4_000;
 
 const TEXTS = 'CONVERSATION.CALLS.ARQOS';
 const notify = (key: string) => showToast({ message: i18n.t(key) });
@@ -81,6 +83,8 @@ let placed: {
   isPickedUp: boolean;
   // Otherwise the server never tells, and the connected audio counts as the pickup.
   hasPickupEvent: boolean;
+  // The open request that asks the server for the pickup.
+  checking?: Promise<void>;
 } | null = null;
 
 const isStillPlaced = (state: RootState, callSid: string) =>
@@ -126,6 +130,54 @@ export const applyOutboundPickup = (
   }
   stopConnecting(callSid, 'ring');
   activateWhenReady(store, callSid);
+};
+
+/** Asks the server whether the contact of the call that rings here picked up. Never rejects. */
+export const checkOutboundPickup = async (store: Store): Promise<void> => {
+  const current = placed;
+  const call = current && findOutboundCall(store.getState(), current.callSid);
+  if (!current?.hasPickupEvent || current.isPickedUp || !call?.conversationDisplayId) return;
+  const { callSid, conversationDisplayId, accountId } = call;
+  const ask = async () => {
+    try {
+      const state = await ArqosCallService.callState(conversationDisplayId, accountId);
+      const isInProgress = state.call_sid === callSid && state.call_status === 'in-progress';
+      callLogger.debug(`arqos pickup check: ${isInProgress ? 'picked up' : 'not yet'}`, callSid);
+      if (isInProgress && isStillPlaced(store.getState(), callSid)) {
+        applyOutboundPickup(store, { call_id: callSid });
+      }
+    } catch (error) {
+      callLogger.debug(`arqos pickup check: failed (${getHttpStatus(error)})`, callSid);
+    }
+  };
+  current.checking ??= ask().finally(() => {
+    current.checking = undefined;
+  });
+  await current.checking;
+};
+
+const keepCheckingPickup = (store: Store, callSid: string) => {
+  checkOutboundPickup(store);
+  startConnecting(
+    callSid,
+    () => {
+      if (isStillPlaced(store.getState(), callSid)) keepCheckingPickup(store, callSid);
+    },
+    PICKUP_CHECK_INTERVAL_MS,
+    'check',
+  );
+};
+
+const endUnanswered = async (store: Store, callSid: string) => {
+  if (!placed || !isStillPlaced(store.getState(), callSid)) return;
+  if (placed.hasPickupEvent) {
+    stopConnecting(callSid, 'check');
+    // An open request may have read the state before the pickup.
+    await placed.checking;
+    if (isStillPlaced(store.getState(), callSid)) await checkOutboundPickup(store);
+    if (!isStillPlaced(store.getState(), callSid) || placed?.isPickedUp) return;
+  }
+  endWithNotice(store, callSid, 'NO_ANSWER');
 };
 
 /** Meta's answer: the audio may connect. Kept when it overtakes the response of `connect`. */
@@ -237,6 +289,7 @@ const place = async (
       placed.isAudioConnected = true;
       stopConnecting(callSid, 'audio');
       activateWhenReady({ dispatch, getState }, callSid);
+      if (hasPickupEvent && !placed.isPickedUp) keepCheckingPickup({ dispatch, getState }, callSid);
     });
     dispatch(permissionCleared(target));
     dispatch(markLocalCall(callSid));
@@ -244,9 +297,7 @@ const place = async (
     dispatch(addCall(call));
     startConnecting(
       callSid,
-      () => {
-        if (isStillPlaced(getState(), callSid)) endWithNotice({ dispatch }, callSid, 'NO_ANSWER');
-      },
+      () => endUnanswered({ dispatch, getState }, callSid),
       RING_LIMIT_MS,
       'ring',
     );
