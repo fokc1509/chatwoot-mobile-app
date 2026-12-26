@@ -30,6 +30,7 @@ const PRE_ACCEPT_TIMEOUT_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 20_000;
 
 const RTC_OFFER_ATTEMPTS = 3;
+const RTC_OFFER_RETRY_DELAY_MS = 500;
 // The TURN credentials must outlive the start of a call.
 const RTC_CONFIG_MARGIN_MS = 5 * 60_000;
 const RTC_DISABLED_TTL_MS = 5 * 60_000;
@@ -203,8 +204,10 @@ export class ArqosCallService {
       try {
         return await send();
       } catch (error) {
-        const canRepeat = attemptsLeft > 1 && !isExpired() && isUnsettledRtcRequest(error);
-        if (!canRepeat || !canRetry()) throw error;
+        const isWanted = () => !isExpired() && canRetry();
+        if (attemptsLeft <= 1 || !isUnsettledRtcRequest(error) || !isWanted()) throw error;
+        await new Promise(resolve => setTimeout(resolve, RTC_OFFER_RETRY_DELAY_MS));
+        if (!isWanted()) throw error;
         return sendUntilSettled(attemptsLeft - 1);
       }
     };

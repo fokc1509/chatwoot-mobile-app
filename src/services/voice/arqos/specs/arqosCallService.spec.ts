@@ -285,6 +285,28 @@ describe('ArqosCallService', () => {
       expect(get).toHaveBeenCalledTimes(2);
     });
 
+    it('returns servers without an expiry, but does not reuse them', async () => {
+      get.mockResolvedValue({ data: { enabled: true, ice_servers: ICE } });
+      const expected = { enabled: true, iceServers: ICE };
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toEqual(expected);
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toEqual(expected);
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects every concurrent caller when the shared request fails', async () => {
+      const error = { response: { status: 502 } };
+      get.mockRejectedValueOnce(error);
+      const results = await Promise.allSettled([
+        ArqosCallService.rtcConfig(7, 5),
+        ArqosCallService.rtcConfig(7, 5),
+      ]);
+      expect(results).toEqual([
+        { status: 'rejected', reason: error },
+        { status: 'rejected', reason: error },
+      ]);
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       ['an empty list', { enabled: true, ice_servers: [], expires_at: NOW }],
       ['no list', { enabled: true, expires_at: NOW }],
@@ -305,6 +327,12 @@ describe('ArqosCallService', () => {
     const NOW = 1_800_000_000_000;
     const offer = (canRetry?: () => boolean, deadline = NOW + 60_000) =>
       ArqosCallService.rtcOffer(7, 'c1', 'v=0 offer', 5, deadline, canRetry);
+    // Runs the waits between attempts.
+    const settle = async (request: Promise<string>) => {
+      request.catch(() => {});
+      await jest.advanceTimersByTimeAsync(1_000);
+      return request;
+    };
     const offerIds = () => post.mock.calls.map(call => call[1].offer_id);
 
     beforeEach(() => {
@@ -338,7 +366,7 @@ describe('ArqosCallService', () => {
       ),
     ])('repeats after %s with the same offer id', async (_name, error) => {
       post.mockRejectedValueOnce(error);
-      await expect(offer()).resolves.toBe('v=0 answer');
+      await expect(settle(offer())).resolves.toBe('v=0 answer');
       expect(post).toHaveBeenCalledTimes(2);
       expect(offerIds()[1]).toBe(offerIds()[0]);
     });
@@ -349,9 +377,39 @@ describe('ArqosCallService', () => {
         .mockRejectedValueOnce(timeout())
         .mockRejectedValueOnce(timeout())
         .mockRejectedValueOnce(last);
-      await expect(offer()).rejects.toBe(last);
+      await expect(settle(offer())).rejects.toBe(last);
       expect(post).toHaveBeenCalledTimes(3);
       expect(new Set(offerIds()).size).toBe(1);
+    });
+
+    it('waits half a second before it repeats', async () => {
+      post.mockRejectedValueOnce(httpError(502));
+      const request = offer();
+      await jest.advanceTimersByTimeAsync(499);
+      expect(post).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(post).toHaveBeenCalledTimes(2);
+      await expect(request).resolves.toBe('v=0 answer');
+    });
+
+    it('does not repeat when the caller gives up during the wait', async () => {
+      const error = httpError(502);
+      let isWanted = true;
+      post.mockRejectedValueOnce(error);
+      const request = offer(() => isWanted);
+      request.catch(() => {});
+      await jest.advanceTimersByTimeAsync(499);
+      isWanted = false;
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(request).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not repeat a request canceled by an account switch', async () => {
+      const error = Object.assign(new Error('canceled'), { name: 'CanceledError' });
+      post.mockRejectedValueOnce(error);
+      await expect(settle(offer())).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
     });
 
     it.each([404, 409, 422, 500, 501, 505, 519, 525, 530])('does not repeat a %i', async status => {
@@ -392,8 +450,15 @@ describe('ArqosCallService', () => {
 
       it('gives each attempt no more than the time left', async () => {
         post.mockImplementationOnce(after(8_000, fail(timeout())));
-        await expect(offer(undefined, NOW + 10_000)).resolves.toBe('v=0 answer');
-        expect(post.mock.calls.map(call => call[2].timeout)).toEqual([8_000, 2_000]);
+        await expect(settle(offer(undefined, NOW + 10_000))).resolves.toBe('v=0 answer');
+        expect(post.mock.calls.map(call => call[2].timeout)).toEqual([8_000, 1_500]);
+      });
+
+      it('starts no attempt when it passes during the wait', async () => {
+        const error = httpError(502);
+        post.mockRejectedValueOnce(error);
+        await expect(settle(offer(undefined, NOW + 500))).rejects.toBe(error);
+        expect(post).toHaveBeenCalledTimes(1);
       });
 
       it('reports an answer that arrives after it as unsettled', async () => {

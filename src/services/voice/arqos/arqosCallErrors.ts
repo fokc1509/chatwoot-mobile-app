@@ -1,4 +1,4 @@
-import { getHttpStatus } from '@/utils/httpUtils';
+import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { isExpiredSession, isPermissionDenied } from '@/utils/unauthorized';
 
 export type ArqosCallErrorKind = 'gone' | 'forbidden' | 'session' | 'failed';
@@ -42,8 +42,10 @@ export type ArqosRtcErrorKind =
 /**
  * `isUnsettledRequest` for ZuckZap calls, which have a shorter list agreed with the server:
  * no response, 502 to 504, and Cloudflare's failures to get an answer from it (520 to 524).
+ * A request canceled by an account switch is not one: its call is no longer handled here.
  */
 export const isUnsettledRtcRequest = (error: unknown): boolean => {
+  if (isCanceledError(error)) return false;
   const status = getHttpStatus(error);
   if (status === undefined) return true;
   return (status >= 502 && status <= 504) || (status >= 520 && status <= 524);
@@ -52,6 +54,7 @@ export const isUnsettledRtcRequest = (error: unknown): boolean => {
 /**
  * What a failed request of a ZuckZap call means. `rejected` is a 422 only: after `accept` it asks
  * for a `terminate`, because ZuckZap may have answered the call all the same.
+ * `unsettled` also covers local failures where nothing was sent, such as an unreadable device id.
  */
 export const classifyArqosRtcError = (error: unknown): ArqosRtcErrorKind => {
   if (getHttpStatus(error) === 422) return 'rejected';

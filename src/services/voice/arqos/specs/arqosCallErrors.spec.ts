@@ -56,6 +56,11 @@ describe('classifyArqosRtcError', () => {
     ['504', httpError(504), 'unsettled'],
     ['520 (Cloudflare)', httpError(520), 'unsettled'],
     ['524 (Cloudflare)', httpError(524), 'unsettled'],
+    [
+      'a request canceled by an account switch',
+      Object.assign(new Error('canceled'), { name: 'CanceledError' }),
+      'failed',
+    ],
     ['500', httpError(500), 'failed'],
     ['501', httpError(501), 'failed'],
     ['519', httpError(519), 'failed'],
