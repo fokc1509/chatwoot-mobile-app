@@ -390,3 +390,14 @@ Rules: the gate is the app variant, not `__DEV__`, so that preview builds have i
 ## After the last task
 
 Review the whole branch against the Review Focus and the spec. Then stop: build, lab test, push and pull request each need Felipe's OK.
+
+## Contract amendments (26/12, after the plan was written)
+
+These override the tasks above where they differ.
+
+- Retryable `rtc_offer` statuses: no response, 502, 503, 504 and 520–524; 500 is final.
+- `rtc_offer` does not hold the turn: stop retrying at the end of `ring_seconds`; with less than 4 s of the turn left, send `accept` first and `rtc_offer` after it.
+- `accept` 422 → `terminate`.
+- Lost `accept` response: the call is ours only when `call_status` is `in-progress`, `call_agent_id` is this user and `additional_attributes.call_device_id` is this device; otherwise close locally without `terminate` and without `pass`.
+- Ignore `whatsapp_call.accepted` for a call that has already ended.
+- The `rtc_offer` retries never outlive the caller's deadline (ring time before `accept`; the 20 s watchdog after it).
