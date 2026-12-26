@@ -25,6 +25,13 @@ export const isArqosCallRinging = (state: RootState, call: LiveCall) =>
 export const selectHasRingingArqosCall = (state: RootState) =>
   selectCalls(state).some(call => isArqosCallRinging(state, call));
 
+/** The user and the account that calls and lists belong to; null when signed out. */
+export const selectArqosSession = (state: RootState): string | null => {
+  const userId = selectUserId(state);
+  const accountId = selectCurrentUserAccountId(state);
+  return userId && accountId ? `${userId}:${accountId}` : null;
+};
+
 /** Without an account, the call belongs to the selected one. */
 export const isInSelectedAccount = (state: RootState, call: LiveCall) =>
   call.accountId == null || Number(call.accountId) === Number(selectCurrentUserAccountId(state));

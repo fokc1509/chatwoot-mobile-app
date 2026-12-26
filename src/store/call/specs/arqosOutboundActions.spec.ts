@@ -70,6 +70,7 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     pass: jest.fn(),
     terminate: jest.fn(),
     callState: jest.fn(),
+    resetRtcConfig: jest.fn(),
   },
 }));
 jest.mock('@/services/voice/webrtcEngine', () => ({
@@ -728,6 +729,12 @@ describe('a logout', () => {
     store.dispatch({ type: 'auth/logout' });
     expect(jest.getTimerCount()).toBeLessThan(before);
     expect(setWebrtcConnectedHandler).toHaveBeenLastCalledWith(null);
+  });
+
+  it('forgets the credentials of the converters', () => {
+    expect(service.resetRtcConfig).not.toHaveBeenCalled();
+    store.dispatch({ type: 'auth/logout' });
+    expect(service.resetRtcConfig).toHaveBeenCalledTimes(1);
   });
 });
 

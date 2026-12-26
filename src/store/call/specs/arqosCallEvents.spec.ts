@@ -15,7 +15,7 @@ import callReducer, {
   setIsJoining,
 } from '../callSlice';
 import type { LiveCallInput } from '../callTypes';
-import { arqosCallEvents } from '../arqosCallEvents';
+import { arqosCallEvents, isAnswerable, isArqosPlaceholder } from '../arqosCallEvents';
 
 const NOW = 1_000_000;
 
@@ -104,7 +104,6 @@ describe('arqosCallEvents.onIncoming', () => {
   });
 
   it.each([
-    ['of a wzz inbox', { provider: 'wzz' }],
     ['without an offer', { sdp: null }],
     ['with no time left', { ring_seconds: 0 }],
     ['with a negative time', { ring_seconds: -3 }],
@@ -116,6 +115,71 @@ describe('arqosCallEvents.onIncoming', () => {
     expect(arqosCallEvents.onIncoming(ringingState(), incoming(overrides), NOW)).toEqual({
       action: 'ignore',
     });
+  });
+});
+
+describe('arqosCallEvents.onIncoming for wzz', () => {
+  const event = (overrides: Partial<ArqosPendingCall> = {}) =>
+    incoming({ provider: 'wzz', sdp: null, ...overrides });
+  const withConverter = (state: RootState, enabled?: boolean) =>
+    ({ ...state, arqosConverters: enabled === undefined ? {} : { 7: enabled } }) as RootState;
+  const wzzRinging: LiveCallInput = { ...ringing, media: 'wzz', sdpOffer: undefined };
+  const placeholder: LiveCallInput = { ...ringing, sdpOffer: undefined };
+  const decide = (state: RootState, enabled?: boolean, overrides?: Partial<ArqosPendingCall>) =>
+    arqosCallEvents.onIncoming(withConverter(state, enabled), event(overrides), NOW);
+
+  it('depends on the converter of the inbox', () => {
+    expect(decide(stateAfter(), true)).toEqual({
+      action: 'add',
+      call: expect.objectContaining({ callSid: 'wacid.1', media: 'wzz' }),
+    });
+    expect(decide(stateAfter(), false)).toEqual({ action: 'ignore' });
+    expect(decide(stateAfter())).toEqual({ action: 'check-converter' });
+    expect(arqosCallEvents.onIncoming(stateAfter(), event(), NOW)).toEqual({
+      action: 'check-converter',
+    });
+  });
+
+  it('only moves the deadline of a call that already rings', () => {
+    expect(decide(stateAfter(addCall(wzzRinging)), true)).toEqual({
+      action: 'refresh',
+      callSid: 'wacid.1',
+      ringExpiresAt: NOW + 15_000,
+    });
+  });
+
+  it('completes a call reported by the phone, also while it is being answered', () => {
+    expect(decide(stateAfter(addCall(placeholder)), true).action).toBe('add');
+    expect(decide(stateAfter(addCall(placeholder), setIsJoining('wacid.1')), true).action).toBe(
+      'add',
+    );
+    expect(decide(stateAfter(addCall(placeholder), setIsJoining('wacid.1'))).action).toBe(
+      'check-converter',
+    );
+  });
+
+  it.each([
+    ['dismissed', () => stateAfter(dismissCall('wacid.1')), {}],
+    ['tapped', () => stateAfter(addCall(wzzRinging), setIsJoining('wacid.1')), {}],
+    ['active', () => stateAfter(addCall(wzzRinging), setCallActive('wacid.1', NOW)), {}],
+    ['out of time', () => stateAfter(), { ring_seconds: 0 }],
+    ['made by the company', () => stateAfter(), { direction: 'outbound' }],
+  ])('asks nothing about a call that is %s', (_, state, overrides) => {
+    expect(decide(state(), undefined, overrides)).toEqual({ action: 'ignore' });
+    expect(decide(state(), true, overrides)).toEqual({ action: 'ignore' });
+  });
+
+  it('tells a call that can be answered from one that waits for its data', () => {
+    const [wzz] = stateAfter(addCall(wzzRinging)).calls.calls;
+    const [meta] = ringingState().calls.calls;
+    const [waiting] = stateAfter(addCall(placeholder)).calls.calls;
+    expect([wzz, meta, waiting, undefined].map(isAnswerable)).toEqual([true, true, false, false]);
+    expect([wzz, meta, waiting, undefined].map(isArqosPlaceholder)).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
   });
 });
 

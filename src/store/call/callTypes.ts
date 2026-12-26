@@ -40,6 +40,8 @@ export type LiveCall = {
   systemUiFailed?: boolean;
   // Set when the Arqos server, not upstream's call API, controls the call.
   backend?: 'arqos';
+  // The audio goes through the server's converter and the app makes the offer; absent: Meta.
+  media?: 'wzz';
   // End of this user's turn to answer, in milliseconds.
   ringExpiresAt?: number;
   // Conversation number shown to users; conversationId is the database id.

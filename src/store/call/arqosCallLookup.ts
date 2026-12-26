@@ -1,5 +1,6 @@
 import type { UnknownAction } from '@reduxjs/toolkit';
 
+import { arqosIncomingToCall } from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
@@ -9,15 +10,21 @@ import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { isExpiredSession } from '@/utils/unauthorized';
 
-import { arqosCallEvents, isArqosPlaceholder, isBeingAnswered } from './arqosCallEvents';
+import {
+  arqosCallEvents,
+  isAnswerable,
+  isArqosPlaceholder,
+  isBeingAnswered,
+} from './arqosCallEvents';
 import { isInSelectedAccount } from './arqosCallSelectors';
+import { ensureConverter } from './arqosConverter';
 import { selectCalls } from './callSelectors';
 import { addCall, dismissCall } from './callSlice';
 import type { LiveCall } from './callTypes';
 
 type Api = { dispatch: (action: UnknownAction) => unknown; getState: () => RootState };
 
-/** `ready`: the call has its offer. `gone`: it does not ring for this user any more. */
+/** `ready`: the call can be answered. `gone`: it does not ring for this user any more. */
 export type ArqosLookupResult = 'ready' | 'gone';
 
 const RETRY_DELAY_MS = 1_000;
@@ -54,7 +61,7 @@ const findCall = (state: RootState, callSid: string): LiveCall | undefined =>
   selectCalls(state).find(call => call.callSid === callSid && call.backend === 'arqos');
 
 const resultNow = (api: Api, callSid: string): ArqosLookupResult =>
-  findCall(api.getState(), callSid)?.sdpOffer ? 'ready' : 'gone';
+  isAnswerable(findCall(api.getState(), callSid)) ? 'ready' : 'gone';
 
 const lookUp = async (api: Api, callSid: string): Promise<ArqosLookupResult> => {
   const { getState, dispatch } = api;
@@ -62,17 +69,24 @@ const lookUp = async (api: Api, callSid: string): Promise<ArqosLookupResult> => 
   const call = findCall(getState(), callSid);
   // Only the selected account's calls can be answered.
   if (call && isWaiting() && isInSelectedAccount(getState(), call)) {
+    const accountId = call.accountId ?? selectCurrentUserAccountId(getState()) ?? undefined;
     let listing: Listing;
     try {
-      const accountId = call.accountId ?? selectCurrentUserAccountId(getState()) ?? undefined;
       listing = await fetchListing(callSid, accountId);
     } catch (error) {
       if (isWaiting()) throw error;
       return resultNow(api, callSid);
     }
+    const { item, requestedAt } = listing;
+    const listed = item && isWaiting() ? arqosIncomingToCall(item, requestedAt) : null;
+    if (listed?.media === 'wzz' && listed.inboxId) {
+      await ensureConverter(api, { inboxId: listed.inboxId, accountId });
+    }
     // Ended here or completed by the socket meanwhile: the list is older than that.
-    if (isWaiting() && listing.item) {
-      const decision = arqosCallEvents.onIncoming(getState(), listing.item, listing.requestedAt);
+    if (isWaiting() && item) {
+      const decision = arqosCallEvents.onIncoming(getState(), item, requestedAt);
+      // Still unknown, because the request failed: the call rings on, as when the list fails.
+      if (decision.action === 'check-converter') throw new Error('The converter is unknown');
       if (decision.action === 'add') dispatch(addCall(decision.call));
     }
   }

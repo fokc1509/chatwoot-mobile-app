@@ -2,7 +2,6 @@ import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
-import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
 
 import { arqosCallEvents } from './arqosCallEvents';
@@ -11,6 +10,7 @@ import { arqosCallLookup } from './arqosCallLookup';
 import {
   isArqosCallRinging,
   isInSelectedAccount,
+  selectArqosSession,
   selectHasArqosMetaInbox,
 } from './arqosCallSelectors';
 import { endedByServer } from './arqosSystemEnd';
@@ -37,7 +37,10 @@ export const reconcileArqosPending = (
 ): { add: ArqosPendingCall[]; remove: string[] } => {
   const listed = new Set(pending.map(item => item.call_id));
   return {
-    add: pending.filter(item => arqosCallEvents.onIncoming(state, item, now).action === 'add'),
+    add: pending.filter(item => {
+      const { action } = arqosCallEvents.onIncoming(state, item, now);
+      return action === 'add' || action === 'check-converter';
+    }),
     remove: selectCalls(state)
       .filter(
         call =>
@@ -52,13 +55,6 @@ export const reconcileArqosPending = (
   };
 };
 
-// The list belongs to one user in one account; null when signed out.
-const sessionOf = (state: RootState) => {
-  const userId = selectUserId(state);
-  const accountId = selectCurrentUserAccountId(state);
-  return userId && accountId ? `${userId}:${accountId}` : null;
-};
-
 let inFlight: { session: string; syncAgain: boolean } | null = null;
 
 export const arqosCallSync = {
@@ -70,7 +66,7 @@ export const arqosCallSync = {
    */
   async syncPending(store: Store, { isPoll = false } = {}): Promise<void> {
     const state = store.getState();
-    const session = sessionOf(state);
+    const session = selectArqosSession(state);
     if (!session || !selectHasArqosMetaInbox(state)) return;
     if (inFlight?.session === session) {
       if (!isPoll) inFlight.syncAgain = true;
@@ -83,7 +79,7 @@ export const arqosCallSync = {
     try {
       const pending = await ArqosCallService.pending();
       const current = store.getState();
-      if (sessionOf(current) !== session) return;
+      if (selectArqosSession(current) !== session) return;
       const { add, remove } = reconcileArqosPending(current, pending, requestedAt);
       const present = new Set(selectCalls(current).map(call => call.callSid));
       add
@@ -103,7 +99,7 @@ export const arqosCallSync = {
     } finally {
       if (inFlight === request) inFlight = null;
     }
-    if (request.syncAgain && sessionOf(store.getState()) === session) {
+    if (request.syncAgain && selectArqosSession(store.getState()) === session) {
       await arqosCallSync.syncPending(store);
     }
   },

@@ -28,6 +28,7 @@ import {
   selectIsSpeakerOn,
   selectLocalCallSid,
 } from '@/store/call/callSelectors';
+import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import {
@@ -349,6 +350,7 @@ const install = () => {
     if (wasSignedIn !== nowSignedIn) setNativeSignedIn(nowSignedIn);
     if (wasSignedIn && !nowSignedIn) {
       resetOutboundCalls();
+      ArqosCallService.resetRtcConfig();
       releaseAllMedia();
       store.dispatch(callActions.cancelPlacingCall());
       closeSession(async () => releaseAllMedia()).catch(() => {});

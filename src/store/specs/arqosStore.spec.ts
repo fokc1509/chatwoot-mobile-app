@@ -102,6 +102,22 @@ describe('root reducer', () => {
   });
 });
 
+describe('the converters of the wzz inboxes', () => {
+  it('are not saved, and are forgotten on logout', async () => {
+    await AsyncStorage.clear();
+    const { store, persistor } = await loadStore();
+    store.dispatch({
+      type: 'arqosConverters/converterKnown',
+      payload: { inboxId: 8, enabled: true },
+    });
+    expect(store.getState().arqosConverters).toEqual({ 8: true });
+    await persistor.flush();
+    expect(await savedRoot()).not.toHaveProperty('arqosConverters');
+    store.dispatch({ type: 'auth/logout' });
+    expect(store.getState().arqosConverters).toEqual({});
+  });
+});
+
 describe('persistence of the Arqos slices', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();

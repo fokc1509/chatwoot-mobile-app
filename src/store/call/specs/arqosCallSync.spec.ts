@@ -124,12 +124,20 @@ describe('reconcileArqosPending', () => {
   });
 
   it.each([
-    ['of a wzz inbox', { provider: 'wzz' }],
     ['without an offer', { sdp: null }],
     ['with no time left', { ring_seconds: 0 }],
     ['made by the company', { direction: 'outbound' }],
   ])('does not add a call %s', (_, overrides) => {
     expect(reconcileArqosPending(stateAfter(), [pendingCall(overrides)], NOW).add).toEqual([]);
+  });
+
+  it('lets a wzz call through unless its inbox is known to have no converter', () => {
+    const call = pendingCall({ provider: 'wzz', sdp: null });
+    const added = (arqosConverters?: Record<number, boolean>) =>
+      reconcileArqosPending({ ...stateAfter(), arqosConverters } as RootState, [call], NOW).add;
+    expect(added()).toEqual([call]);
+    expect(added({ 7: true })).toEqual([call]);
+    expect(added({ 7: false })).toEqual([]);
   });
 
   it('does not add a call that was dismissed here', () => {

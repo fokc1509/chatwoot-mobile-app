@@ -1,0 +1,43 @@
+import type { UnknownAction } from '@reduxjs/toolkit';
+
+import { hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import { callLogger } from '@/services/voice/callLogger';
+import type { RootState } from '@/store';
+import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+import { getHttpStatus } from '@/utils/httpUtils';
+
+import { converterKnown, selectHasConverter } from './arqosConverterSlice';
+
+type Store = { dispatch: (action: UnknownAction) => unknown; getState: () => RootState };
+
+/**
+ * Asks whether an inbox has the converter, and records it. Never rejects; a failure is false and
+ * leaves the inbox as it was known. The service keeps the answer for a while.
+ */
+export const ensureConverter = async (
+  store: Store,
+  { inboxId, accountId }: { inboxId: number; accountId?: number },
+): Promise<boolean> => {
+  const userId = selectUserId(store.getState());
+  const account = accountId ?? selectCurrentUserAccountId(store.getState());
+  if (!userId || !account) return false;
+  try {
+    const { enabled } = await ArqosCallService.rtcConfig(inboxId, account);
+    if (selectUserId(store.getState()) !== userId) return false;
+    if (selectHasConverter(store.getState(), inboxId) !== enabled) {
+      store.dispatch(converterKnown({ inboxId, enabled }));
+    }
+    return enabled;
+  } catch (error) {
+    callLogger.debug(`arqos converter: failed (${getHttpStatus(error)})`, '-');
+    return false;
+  }
+};
+
+/** Asks for every wzz inbox of the selected account. Never rejects. */
+export const probeConverters = async (store: Store): Promise<void> => {
+  const inboxes = selectAllInboxes(store.getState()).filter(hasArqosWzzCalling);
+  await Promise.all(inboxes.map(({ id }) => ensureConverter(store, { inboxId: id })));
+};

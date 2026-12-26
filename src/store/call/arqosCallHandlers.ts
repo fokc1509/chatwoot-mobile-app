@@ -13,20 +13,64 @@ import type { AppDispatch, RootState } from '@/store';
 import { showToast } from '@/utils/toastUtils';
 
 import { findOutboundCall, stopConnecting } from './arqosCallActions';
-import { arqosCallEvents } from './arqosCallEvents';
+import { arqosCallEvents, type ArqosIncomingDecision } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
+import { selectArqosSession } from './arqosCallSelectors';
+import { ensureConverter } from './arqosConverter';
 import {
   applyOutboundAnswer,
   applyOutboundPickup,
   applyPermissionUpdate,
 } from './arqosOutboundActions';
 import { endedByServer } from './arqosSystemEnd';
+import { selectCalls } from './callSelectors';
 import { addCall, dismissCall, markCallDismissed, removeCall } from './callSlice';
 
 type Store = {
   dispatch: AppDispatch;
   getState: () => RootState;
   subscribe: (listener: () => void) => () => void;
+};
+
+const isInStore = (store: Store, callSid: string) =>
+  selectCalls(store.getState()).some(call => call.callSid === callSid);
+
+const applyIncoming = (store: Store, decision: ArqosIncomingDecision) => {
+  if (decision.action === 'add') {
+    store.dispatch(addCall(decision.call));
+    arqosCallLookup.settle(decision.call.callSid);
+  }
+  if (decision.action === 'refresh') {
+    const { callSid, ringExpiresAt } = decision;
+    // addCall merges into the existing call, so only the deadline changes.
+    store.dispatch(addCall({ callSid, callDirection: 'inbound', ringExpiresAt }));
+  }
+};
+
+type Arrival = { event: ArqosIncomingEvent; now: number; wasInStore: boolean };
+// Calls held back until the server tells whether their inbox has the converter; the latest event
+// of each one counts.
+const heldBack = new Map<string, Arrival>();
+const heldBackKey = (state: RootState, callSid: string) =>
+  `${selectArqosSession(state)}:${callSid}`;
+
+const ringIfConverter = async (store: Store, event: ArqosIncomingEvent, now: number) => {
+  const { call_id: callSid, inbox_id: inboxId, account_id: accountId } = event;
+  const key = heldBackKey(store.getState(), callSid);
+  const isAsking = heldBack.has(key);
+  heldBack.set(key, { event, now, wasInStore: isInStore(store, callSid) });
+  if (isAsking) return;
+  await ensureConverter(store, { inboxId, accountId });
+  const arrival = heldBack.get(key);
+  heldBack.delete(key);
+  // Another user or account now.
+  if (!arrival || heldBackKey(store.getState(), callSid) !== key) return;
+  // Reported by the phone, and over since then.
+  if (arrival.wasInStore && !isInStore(store, callSid)) return;
+  if (arrival.now + (arrival.event.ring_seconds ?? 0) * 1000 <= Date.now()) return;
+  const decision = arqosCallEvents.onIncoming(store.getState(), arrival.event, arrival.now);
+  callLogger.debug(`arqos incoming, converter asked: ${decision.action}`, callSid);
+  applyIncoming(store, decision);
 };
 
 /** Applies the `whatsapp_call.*` realtime events to the call store. */
@@ -36,15 +80,8 @@ export const arqosCallHandlers = {
   incoming(store: Store, event: ArqosIncomingEvent, now = Date.now()) {
     const decision = arqosCallEvents.onIncoming(store.getState(), event, now);
     callLogger.debug(`arqos incoming: ${decision.action}`, event.call_id);
-    if (decision.action === 'add') {
-      store.dispatch(addCall(decision.call));
-      arqosCallLookup.settle(event.call_id);
-    }
-    if (decision.action === 'refresh') {
-      const { callSid, ringExpiresAt } = decision;
-      // addCall merges into the existing call, so only the deadline changes.
-      store.dispatch(addCall({ callSid, callDirection: 'inbound', ringExpiresAt }));
-    }
+    if (decision.action === 'check-converter') ringIfConverter(store, event, now);
+    else applyIncoming(store, decision);
   },
 
   // Dismissed: the queue never rings a user twice for the same call, but the pending list may
@@ -52,6 +89,10 @@ export const arqosCallHandlers = {
   withdrawn(store: Store, event: ArqosWithdrawnEvent) {
     const decision = arqosCallEvents.onWithdrawn(store.getState(), event);
     callLogger.debug(`arqos withdrawn: ${decision.action}`, event.call_id);
+    const isHeldBack = heldBack.has(heldBackKey(store.getState(), event.call_id));
+    if (isHeldBack && !isInStore(store, event.call_id)) {
+      store.dispatch(markCallDismissed(event.call_id));
+    }
     if (decision.action !== 'remove') return;
     endedByServer(store, decision.callSid, 'unanswered');
     store.dispatch(dismissCall(decision.callSid));
