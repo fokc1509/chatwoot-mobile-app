@@ -66,6 +66,10 @@ describe('arqosIncomingToCall', () => {
     ['ring time over', { ring_seconds: 0 }],
     ['a negative ring time', { ring_seconds: -3 }],
     ['an outbound call', { direction: 'outbound' }],
+    ['no call id', { call_id: undefined }],
+    ['an empty call id', { call_id: '' }],
+    ['no inbox', { inbox_id: undefined }],
+    ['a null inbox', { inbox_id: null as unknown as undefined }],
   ])('ignores %s', (_name, change) => {
     expect(arqosIncomingToCall({ ...pending, ...change }, NOW)).toBeNull();
   });

@@ -18,6 +18,8 @@ export const arqosIncomingToCall = (
   const { provider, sdp, ring_seconds: ringSeconds } = event;
   const direction = 'direction' in event ? event.direction : undefined;
   if (provider !== META_PROVIDER || !sdp) return null;
+  // Every call request needs both.
+  if (!event.call_id || !event.inbox_id) return null;
   if (!ringSeconds || ringSeconds <= 0) return null;
   if (direction && direction !== 'inbound') return null;
 
