@@ -33,8 +33,8 @@ export const ensureConverter = async (
     if (status !== 404) return false;
   }
   if (selectUserId(store.getState()) !== userId) return false;
-  if (selectHasConverter(store.getState(), inboxId) !== enabled) {
-    store.dispatch(converterKnown({ inboxId, enabled }));
+  if (selectHasConverter(store.getState(), inboxId, account) !== enabled) {
+    store.dispatch(converterKnown({ accountId: account, inboxId, enabled }));
   }
   return enabled;
 };

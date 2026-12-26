@@ -237,7 +237,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.replaceProperty(Platform, 'OS', 'android');
   store.dispatch({ type: 'test/reset' });
-  store.dispatch(converterKnown({ inboxId: 8, enabled: true }));
+  store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled: true }));
   steps = [];
   const step =
     <T>(name: string, value: T) =>
@@ -918,7 +918,7 @@ describe('outboundMedia', () => {
     store.dispatch({ type: 'test/reset' });
     await expect(find({ inboxId: 8 })).resolves.toEqual(WZZ);
     service.rtcConfig.mockResolvedValue({ enabled: false });
-    store.dispatch(converterKnown({ inboxId: 8, enabled: false }));
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled: false }));
     await expect(find({ inboxId: 8 })).resolves.toEqual(UNAVAILABLE);
   });
 
@@ -959,7 +959,7 @@ describe('outboundMedia', () => {
   });
 
   it('places nothing without a converter', async () => {
-    store.dispatch(converterKnown({ inboxId: 8, enabled: false }));
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled: false }));
     service.rtcConfig.mockResolvedValue({ enabled: false });
     await expect(start()).resolves.toBe('failed');
     expect(service.connectRtc).not.toHaveBeenCalled();

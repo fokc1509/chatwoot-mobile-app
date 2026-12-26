@@ -50,13 +50,16 @@ const stateWith = (conversations: Conversation[], accountId = 1) =>
 describe('calling in the app', () => {
   const inbox = (id: number, provider: string, callingEnabled = true) =>
     ({ id, callingEnabled, whatsappCallingConfig: { provider } }) as Inbox;
-  const withInboxes = (inboxes: Inbox[], arqosConverters: Record<number, boolean> = {}) =>
+  const withInboxes = (inboxes: Inbox[], converters: Record<number, boolean> = {}) =>
     ({
+      auth: { user: { id: 1, account_id: 1 } },
       inboxes: {
         ids: inboxes.map(({ id }) => id),
         entities: Object.fromEntries(inboxes.map(entry => [entry.id, entry])),
       },
-      arqosConverters,
+      arqosConverters: Object.fromEntries(
+        Object.entries(converters).map(([id, enabled]) => [`1:${id}`, enabled]),
+      ),
     }) as unknown as RootState;
 
   it.each<[string, Inbox, Record<number, boolean>, boolean, boolean]>([

@@ -4,7 +4,7 @@ import { hasArqosCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqo
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callLogger } from '@/services/voice/callLogger';
 import { endRingingNativeCall, endSystemCall } from '@/services/voice/chatwootCalls';
-import { cancelJoin } from '@/services/voice/pendingJoins';
+import { cancelJoin, trackActionDrain } from '@/services/voice/pendingJoins';
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
@@ -220,8 +220,12 @@ export const arqosSystemCall = {
       return;
     }
     if (system.answered) {
-      const close = isWzzCall(store.getState(), system) ? closeLostWzzCall : endIfClaimed;
-      await close(system, store.getState);
+      if (isWzzCall(store.getState(), system)) {
+        // Not awaited: offline the lookups take a minute, and Android's next action would wait.
+        trackActionDrain(closeLostWzzCall(system, store.getState));
+        return;
+      }
+      await endIfClaimed(system, store.getState);
       return;
     }
     // Android's Telecom does not know of a decline made on the notification.

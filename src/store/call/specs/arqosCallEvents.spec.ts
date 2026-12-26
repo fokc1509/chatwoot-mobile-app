@@ -122,7 +122,11 @@ describe('arqosCallEvents.onIncoming for wzz', () => {
   const event = (overrides: Partial<ArqosPendingCall> = {}) =>
     incoming({ provider: 'wzz', sdp: null, ...overrides });
   const withConverter = (state: RootState, enabled?: boolean) =>
-    ({ ...state, arqosConverters: enabled === undefined ? {} : { 7: enabled } }) as RootState;
+    ({
+      ...state,
+      auth: { user: { id: 1, account_id: 1 } },
+      arqosConverters: enabled === undefined ? {} : { '1:7': enabled },
+    }) as unknown as RootState;
   const wzzRinging: LiveCallInput = { ...ringing, media: 'wzz', sdpOffer: undefined };
   const placeholder: LiveCallInput = { ...ringing, sdpOffer: undefined };
   const decide = (state: RootState, enabled?: boolean, overrides?: Partial<ArqosPendingCall>) =>

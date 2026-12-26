@@ -16,6 +16,7 @@ import { reportNativeCallState } from '@/services/voice/chatwootCalls';
 
 import { discardPendingCallActions } from '@/utils/callNotifications';
 import { applyPendingCallAction, attachCallSessionCore } from './callSessionCore';
+import { actionDrainsSettled } from './pendingJoins';
 
 // Keep JavaScript alive for lock-screen calls.
 
@@ -82,6 +83,8 @@ export const runCallSessionTask = async () => {
   try {
     await applyPendingCallAction();
     await waitForCallToEnd();
+    // The end of a call may go on after its action was applied.
+    await actionDrainsSettled();
   } finally {
     detach();
   }

@@ -116,7 +116,7 @@ describe('ensureConverter', () => {
     rtcConfig.mockResolvedValueOnce(config);
     await expect(ensureConverter(as(store), { inboxId: 8, accountId: 3 })).resolves.toBe(enabled);
     expect(rtcConfig).toHaveBeenCalledWith(8, 3);
-    expect(store.getState().arqosConverters).toEqual({ 8: enabled });
+    expect(store.getState().arqosConverters).toEqual({ '3:8': enabled });
   });
 
   it('asks in the selected account when the call names none', async () => {
@@ -167,6 +167,34 @@ describe('ensureConverter', () => {
   });
 });
 
+describe('an account switch', () => {
+  const select = (accountId: number) =>
+    store.dispatch({ type: 'test/user', user: { id: 1, account_id: accountId } });
+
+  it('leaves what the old account knows, also when the new one is asked about its inboxes', async () => {
+    await probeConverters(as(store));
+    select(2);
+    rtcConfig.mockRejectedValueOnce({ response: { status: 404 } });
+    await probeConverters(as(store));
+    expect(known(store)).toBe(false);
+    select(1);
+    expect(known(store)).toBe(true);
+  });
+
+  it('there and back is not affected by a late 404 of the other account', async () => {
+    select(2);
+    const config = holdConfig();
+    const asking = probeConverters(as(store));
+    select(1);
+    await probeConverters(as(store));
+    config().reject({ response: { status: 404 } });
+    await asking;
+    expect(known(store)).toBe(true);
+    arqosCallHandlers.incoming(as(store), event());
+    expect(calls(store)).toHaveLength(1);
+  });
+});
+
 describe('probeConverters', () => {
   it('asks for every wzz inbox, and one failure does not stop the others', async () => {
     store = build([META_INBOX, WZZ_INBOX, { ...WZZ_INBOX, id: 9 }]);
@@ -176,7 +204,7 @@ describe('probeConverters', () => {
       [8, 1],
       [9, 1],
     ]);
-    expect(store.getState().arqosConverters).toEqual({ 9: true });
+    expect(store.getState().arqosConverters).toEqual({ '1:9': true });
   });
 
   it('asks nothing without a wzz inbox', async () => {
@@ -203,7 +231,7 @@ describe('an incoming call of an inbox not asked about yet', () => {
   });
 
   it('rings at once when the converter is known', () => {
-    store.dispatch(converterKnown({ inboxId: 8, enabled: true }));
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled: true }));
     ring();
     expect(calls(store)).toHaveLength(1);
     expect(rtcConfig).not.toHaveBeenCalled();

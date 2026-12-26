@@ -108,9 +108,9 @@ describe('the converters of the wzz inboxes', () => {
     const { store, persistor } = await loadStore();
     store.dispatch({
       type: 'arqosConverters/converterKnown',
-      payload: { inboxId: 8, enabled: true },
+      payload: { accountId: 1, inboxId: 8, enabled: true },
     });
-    expect(store.getState().arqosConverters).toEqual({ 8: true });
+    expect(store.getState().arqosConverters).toEqual({ '1:8': true });
     await persistor.flush();
     expect(await savedRoot()).not.toHaveProperty('arqosConverters');
     store.dispatch({ type: 'auth/logout' });

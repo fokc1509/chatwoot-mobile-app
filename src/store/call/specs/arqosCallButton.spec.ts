@@ -26,7 +26,9 @@ const stateWith = ({
     inboxes: { ids: [7], entities: { 7: inbox } },
     calls: { calls: [], placingCall: null, isJoining: false, ...calls },
     arqosPermissions: permissions,
-    arqosConverters: converters,
+    arqosConverters: Object.fromEntries(
+      Object.entries(converters).map(([id, enabled]) => [`1:${id}`, enabled]),
+    ),
   }) as unknown as RootState;
 
 /** As the server sends it. */

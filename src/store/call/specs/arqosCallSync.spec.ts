@@ -135,11 +135,11 @@ describe('reconcileArqosPending', () => {
 
   it('lets a wzz call through unless its inbox is known to have no converter', () => {
     const call = pendingCall({ provider: 'wzz', sdp: null });
-    const added = (arqosConverters?: Record<number, boolean>) =>
+    const added = (arqosConverters?: Record<string, boolean>) =>
       reconcileArqosPending({ ...stateAfter(), arqosConverters } as RootState, [call], NOW).add;
     expect(added()).toEqual([call]);
-    expect(added({ 7: true })).toEqual([call]);
-    expect(added({ 7: false })).toEqual([]);
+    expect(added({ '1:7': true })).toEqual([call]);
+    expect(added({ '1:7': false })).toEqual([]);
   });
 
   it('does not add a call that was dismissed here', () => {
@@ -201,14 +201,14 @@ describe('arqosCallSync.syncPending', () => {
     [false, 0],
   ])('with only a wzz inbox whose converter is %s, makes %d requests', async (enabled, count) => {
     const store = build([WZZ_INBOX]);
-    store.dispatch(converterKnown({ inboxId: 8, enabled }));
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled }));
     await sync(store);
     expect(fetchPending).toHaveBeenCalledTimes(count);
   });
 
   it('rings a pending wzz call and ignores the one the user makes', async () => {
     const store = build([WZZ_INBOX]);
-    store.dispatch(converterKnown({ inboxId: 8, enabled: true }));
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled: true }));
     const wzz = { provider: 'wzz', sdp: null, inbox_id: 8 };
     fetchPending.mockResolvedValueOnce([
       pendingCall(wzz),

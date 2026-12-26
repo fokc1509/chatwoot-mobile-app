@@ -6,7 +6,7 @@ import { settingsActions } from '@/store/settings/settingsActions';
 
 import { useVoipTokenRegistration } from '../useVoipTokenRegistration';
 
-let mockState: { inboxes?: unknown; arqosConverters?: Record<number, boolean> } = {};
+let mockState: { inboxes?: unknown; auth?: unknown; arqosConverters?: object } = {};
 let mockServerSupportsVoip = true;
 
 jest.mock('@/store', () => ({ store: { getState: () => mockState } }));
@@ -51,7 +51,8 @@ test.each([
   mockServerSupportsVoip = serverSupportsVoip;
   mockState = {
     inboxes: { ids: [7], entities: { 7: { id: 7, ...inbox } } },
-    arqosConverters: { 7: true },
+    auth: { user: { id: 1, account_id: 1 } },
+    arqosConverters: { '1:7': true },
   };
   await act(async () => {
     create(<Host />);

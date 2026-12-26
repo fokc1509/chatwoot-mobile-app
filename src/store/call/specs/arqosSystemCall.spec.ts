@@ -6,7 +6,7 @@ import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosCallState, ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
 import type { CallKitActionEvent, SystemCall } from '@/services/voice/chatwootCalls';
 import { applyPendingCallAction, attachCallSessionCore } from '@/services/voice/callSessionCore';
-import { pendingJoin } from '@/services/voice/pendingJoins';
+import { actionDrainsSettled, pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall } from '@/services/voice/systemCall';
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
 import type { PendingCallAction } from '@/utils/callNotifications';
@@ -919,6 +919,41 @@ describe('the end of an answered call that the app lost', () => {
       );
       await close();
       expectNothingSent();
+    });
+  });
+
+  describe('does not hold back the next action on Android', () => {
+    const answerNext = async () => {
+      service.callState.mockRejectedValue(new Error('Network Error'));
+      service.pending.mockResolvedValue([listed({ call_id: 'next', inbox_id: 7 })]);
+      const applying = applyAndroid(action('end'), action('answer', { callSid: 'next' }));
+      await flush();
+      return applying;
+    };
+
+    it('in a wzz inbox', async () => {
+      loadInbox('wzz');
+      await answerNext();
+      expect(native.reportCallState).toHaveBeenCalledWith('ended', SID);
+      expect(service.preAccept).toHaveBeenCalledTimes(1);
+      expect(calls().localCallSid).toBe('next');
+      // The headless task waits for it.
+      let isSettled = false;
+      actionDrainsSettled().then(() => (isSettled = true));
+      await wait(LOOKUPS_MS);
+      expect(isSettled).toBe(false);
+      await wait(LOOKUPS_MS);
+      expect(isSettled).toBe(true);
+      expect(service.callState).toHaveBeenCalledTimes(3);
+    });
+
+    it('and ends it afterwards when this device had answered', async () => {
+      loadInbox('wzz');
+      await answerNext();
+      service.callState.mockResolvedValue(state({ call_device_id: 'app:me' }));
+      await wait(LOOKUPS_MS);
+      expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+      expect(calls().localCallSid).toBe('next');
     });
   });
 

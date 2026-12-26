@@ -133,7 +133,8 @@ test('the cleanup stops everything', () => {
 });
 
 describe('the converters of wzz inboxes', () => {
-  const converter = (inboxId: number, enabled: boolean) => converterKnown({ inboxId, enabled });
+  const converter = (inboxId: number, enabled: boolean) =>
+    converterKnown({ accountId: 1, inboxId, enabled });
 
   test('are asked about on mount when the inboxes are known', () => {
     store.dispatch(load(WZZ_INBOX));
@@ -146,9 +147,24 @@ describe('the converters of wzz inboxes', () => {
     expect(probe).not.toHaveBeenCalled();
     store.dispatch(load(META_INBOX, WZZ_INBOX));
     store.dispatch({ type: 'test/anything' });
+    expect(probe).toHaveBeenCalledTimes(1);
+    store.dispatch(converter(8, true));
     store.dispatch(load(META_INBOX, WZZ_INBOX));
     expect(probe).toHaveBeenCalledTimes(1);
     store.dispatch(load(META_INBOX, WZZ_INBOX, NEW_WZZ_INBOX));
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  test('are asked about again with the same inboxes only if there was no answer', () => {
+    store.dispatch(load(WZZ_INBOX));
+    register();
+    // One request at a time for each list, or a failure would repeat on every action.
+    store.dispatch({ type: 'test/anything' });
+    expect(probe).toHaveBeenCalledTimes(1);
+    store.dispatch(load(WZZ_INBOX));
+    expect(probe).toHaveBeenCalledTimes(2);
+    store.dispatch(converter(8, false));
+    store.dispatch(load(WZZ_INBOX));
     expect(probe).toHaveBeenCalledTimes(2);
   });
 

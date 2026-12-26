@@ -14,7 +14,8 @@ jest.mock('react-native-permissions', () => ({
 jest.mock('@/store', () => ({ store: { getState: jest.fn() } }));
 jest.mock('@/store/call/arqosConverter', () => ({ probeConverters: jest.fn(async () => {}) }));
 
-const stateOf = (inboxes: Partial<Inbox>[], arqosConverters: Record<number, boolean> = {}) => ({
+const stateOf = (inboxes: Partial<Inbox>[], arqosConverters: Record<string, boolean> = {}) => ({
+  auth: { user: { id: 1, account_id: 1 } },
   arqosConverters,
   inboxes: {
     ids: inboxes.map((_, index) => index),
@@ -67,7 +68,7 @@ test.each([
   await Promise.resolve();
   expect(probeConverters).toHaveBeenCalledWith(store);
   expect(requestMultiple).not.toHaveBeenCalled();
-  (store.getState as jest.Mock).mockReturnValue(stateOf([api('wzz')], { 0: enabled }));
+  (store.getState as jest.Mock).mockReturnValue(stateOf([api('wzz')], { '1:0': enabled }));
   finish();
   await readiness;
   expect(requestMultiple).toHaveBeenCalledTimes(requests);

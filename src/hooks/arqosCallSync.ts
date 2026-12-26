@@ -39,8 +39,9 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
 
   let account = selectCurrentUserAccountId(store.getState());
   // After an account switch, the store keeps the inboxes of the old account until the new ones
-  // arrive. Asked in the new account, the server would say that they have no converter.
+  // arrive. Asking about them in the new account would be of no use.
   let oldInboxes: ReturnType<typeof selectAllInboxes> | null = null;
+  let probedInboxes: ReturnType<typeof selectAllInboxes> | null = null;
   let probedIds = '';
   const probe = ({ isRepeat = false } = {}) => {
     const state = store.getState();
@@ -53,13 +54,15 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
     }
     if (inboxes === oldInboxes) return;
     oldInboxes = null;
-    const ids = inboxes
-      .filter(hasArqosWzzCalling)
-      .map(({ id }) => id)
-      .join();
+    // At most once for each list that arrives: a failure must not repeat on every action.
+    if (inboxes === probedInboxes && !isRepeat) return;
+    probedInboxes = inboxes;
+    const wzz = inboxes.filter(hasArqosWzzCalling);
+    const ids = wzz.map(({ id }) => id).join();
     const isNew = ids !== probedIds;
     probedIds = ids;
-    if (ids && (isNew || isRepeat)) probeConverters(store);
+    const isUnanswered = wzz.some(({ id }) => selectHasConverter(state, id) === undefined);
+    if (wzz.length && (isNew || isUnanswered || isRepeat)) probeConverters(store);
   };
 
   let converters: number[] = [];
