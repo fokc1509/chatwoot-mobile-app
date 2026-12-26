@@ -213,6 +213,9 @@ const applyAndroid = (...actions: PendingCallAction[]) => {
   return applyPendingCallAction();
 };
 
+/** Only the first end counts: the native module then forgets the call and ignores the others. */
+const firstEndReason = () => native.callKitEndCall.mock.calls[0]?.[1];
+
 const expectNothingSent = () => {
   [service.preAccept, service.accept, service.pass, service.terminate].forEach(request =>
     expect(request).not.toHaveBeenCalled(),
@@ -486,8 +489,32 @@ describe('answering on iOS', () => {
     expect(showToast.mock.calls).toEqual([
       [{ message: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED' }],
     ]);
-    expect(native.callKitEndCall).toHaveBeenCalled();
+    expect(firstEndReason()).toBe('failed');
     expectNothingSent();
+  });
+
+  it.each([
+    [500, 'failed'],
+    [503, 'failed'],
+    [409, 'answered_elsewhere'],
+    [404, 'answered_elsewhere'],
+  ])('shows a claim refused with %i on the system screen as %s', async (status, reason) => {
+    service.pending.mockResolvedValueOnce([listed()]);
+    service.preAccept.mockRejectedValueOnce({ response: { status } });
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    expect(calls().calls).toEqual([]);
+    expect(firstEndReason()).toBe(reason);
+  });
+
+  it('shows audio that could not be prepared as a failed call', async () => {
+    service.pending.mockResolvedValueOnce([listed()]);
+    (webrtcEngine.createAnswer as jest.Mock).mockRejectedValueOnce(new Error('bad offer'));
+    const { callKit } = attachIos([system()]);
+    callKit(answerEvent);
+    await flush();
+    expect(firstEndReason()).toBe('failed');
   });
 
   it.each([

@@ -6,6 +6,7 @@ import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
 import { callLogger } from '@/services/voice/callLogger';
+import { endSystemCall, type SystemCallEndReason } from '@/services/voice/chatwootCalls';
 import { isJoinCancelled, isSessionClosing } from '@/services/voice/pendingJoins';
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
 import type { RootState } from '@/store';
@@ -155,7 +156,14 @@ export const arqosCallActions = {
       };
       // Withdrawn, ended or given up by the user while the answer was on its way.
       const isAbandoned = () => isJoinCancelled(callSid) || !findArqosCall(getState(), callSid);
-      const drop = async (noticeKey?: string) => {
+      // Before the removal, which would show the call as ended by the contact. The native side
+      // only takes the first reason.
+      const endOnSystem = (reason: SystemCallEndReason) => {
+        const systemUuid = findArqosCall(getState(), callSid)?.systemUuid;
+        if (systemUuid) endSystemCall(systemUuid, reason);
+      };
+      const drop = async (noticeKey?: string, reason: SystemCallEndReason = 'failed') => {
+        endOnSystem(reason);
         dispatch(dismissCall(callSid));
         dispatch(clearLocalCall(callSid));
         if (noticeKey) notify(noticeKey);
@@ -176,7 +184,10 @@ export const arqosCallActions = {
             const kind = classifyArqosCallError(error);
             if (kind === 'forbidden') notice = 'ERRORS.NOT_ALLOWED';
             else if (kind !== 'session') notice = CONNECT_FAILED;
-            if (!isJoinCancelled(callSid)) dispatch(dismissCall(callSid));
+            if (!isJoinCancelled(callSid)) {
+              endOnSystem('failed');
+              dispatch(dismissCall(callSid));
+            }
           }
           const completed = findArqosCall(getState(), callSid);
           // Given up here, or the session ended: the user needs no notice.
@@ -242,6 +253,7 @@ export const arqosCallActions = {
                   failed: CONNECT_FAILED,
                   session: undefined,
                 }[kind],
+                kind === 'gone' ? 'answered_elsewhere' : 'failed',
               );
               return { status: kind === 'gone' ? 'answered_elsewhere' : 'already_ended' };
             }
