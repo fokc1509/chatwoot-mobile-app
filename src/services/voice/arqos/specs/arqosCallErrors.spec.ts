@@ -52,7 +52,14 @@ describe('classifyArqosRtcError', () => {
     ['401 lost session', httpError(401, { errors: ['You need to sign in'] }), 'session'],
     ['a timeout', Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }), 'unsettled'],
     ['502', httpError(502), 'unsettled'],
+    ['503', httpError(503), 'unsettled'],
+    ['504', httpError(504), 'unsettled'],
+    ['520 (Cloudflare)', httpError(520), 'unsettled'],
+    ['524 (Cloudflare)', httpError(524), 'unsettled'],
     ['500', httpError(500), 'failed'],
+    ['501', httpError(501), 'failed'],
+    ['519', httpError(519), 'failed'],
+    ['525 (Cloudflare, never reached the server)', httpError(525), 'failed'],
     ['400', httpError(400), 'failed'],
   ])('%s', (_name, error, expected) => {
     expect(classifyArqosRtcError(error)).toBe(expected);

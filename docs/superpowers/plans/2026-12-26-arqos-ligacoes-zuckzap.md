@@ -401,3 +401,4 @@ These override the tasks above where they differ.
 - Lost `accept` response: the call is ours only when `call_status` is `in-progress`, `call_agent_id` is this user and `additional_attributes.call_device_id` is this device; otherwise close locally without `terminate` and without `pass`.
 - Ignore `whatsapp_call.accepted` for a call that has already ended.
 - The `rtc_offer` retries never outlive the caller's deadline (ring time before `accept`; the 20 s watchdog after it).
+- Outbound pickup fallback for wzz: poll `GET inboxes/:inbox_id/whatsapp_calls/status?call_id=` (`{ state }`; `active` = answered, `ended` = over) instead of the conversation, at the same cadence.

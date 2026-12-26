@@ -103,6 +103,8 @@ export type ArqosCallState = {
   // ringing, in-progress, or a final status.
   call_status?: string | null;
   call_agent_id?: number | null;
+  // ZuckZap calls only: the `device_id` that accepted; absent when the web panel answered.
+  call_device_id?: string | null;
   // Of the conversation, not one of its attributes.
   inbox_id?: number;
 };

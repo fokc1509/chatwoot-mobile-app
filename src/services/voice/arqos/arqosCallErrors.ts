@@ -39,10 +39,23 @@ export type ArqosRtcErrorKind =
   | 'unsettled'
   | 'failed';
 
-/** What a failed request of a ZuckZap call means; `rejected`: ZuckZap or the converter refused. */
+/**
+ * `isUnsettledRequest` for ZuckZap calls, which have a shorter list agreed with the server:
+ * no response, 502 to 504, and Cloudflare's failures to get an answer from it (520 to 524).
+ */
+export const isUnsettledRtcRequest = (error: unknown): boolean => {
+  const status = getHttpStatus(error);
+  if (status === undefined) return true;
+  return (status >= 502 && status <= 504) || (status >= 520 && status <= 524);
+};
+
+/**
+ * What a failed request of a ZuckZap call means. `rejected` is a 422 only: after `accept` it asks
+ * for a `terminate`, because ZuckZap may have answered the call all the same.
+ */
 export const classifyArqosRtcError = (error: unknown): ArqosRtcErrorKind => {
   if (getHttpStatus(error) === 422) return 'rejected';
-  if (isUnsettledRequest(error)) return 'unsettled';
+  if (isUnsettledRtcRequest(error)) return 'unsettled';
   return classifyArqosCallError(error);
 };
 

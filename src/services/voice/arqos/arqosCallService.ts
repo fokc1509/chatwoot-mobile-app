@@ -3,7 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
-import { isUnsettledRequest } from './arqosCallErrors';
+import { isUnsettledRtcRequest } from './arqosCallErrors';
 import type {
   ArqosCallState,
   ArqosConnectResponse,
@@ -38,11 +38,11 @@ const rtcConfigs = new Map<string, RtcConfigEntry>();
 
 const requestRtcConfig = async (
   inboxId: number,
-  accountId?: number,
+  accountId: number,
 ): Promise<{ config: ArqosRtcConfig; validUntil: number }> => {
   const { data } = await apiService.get<ArqosRtcConfigResponse>(
     `inboxes/${inboxId}/whatsapp_calls/rtc_config`,
-    { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
+    { ...OPT_OUT, timeout: TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
   );
   if (data?.enabled === false) {
     return { config: { enabled: false }, validUntil: Date.now() + RTC_DISABLED_TTL_MS };
@@ -142,8 +142,8 @@ export class ArqosCallService {
   }
 
   /** The converter of an inbox and its ICE servers, kept until close to their expiry. */
-  static async rtcConfig(inboxId: number, accountId?: number): Promise<ArqosRtcConfig> {
-    const key = `${accountId ?? 'selected'}:${inboxId}`;
+  static async rtcConfig(inboxId: number, accountId: number): Promise<ArqosRtcConfig> {
+    const key = `${accountId}:${inboxId}`;
     const known = rtcConfigs.get(key);
     if (known && Date.now() < known.validUntil) return known.config;
 
@@ -171,32 +171,45 @@ export class ArqosCallService {
   /**
    * Sends this device's SDP offer to the converter and returns the answer. An unsettled request is
    * repeated while `canRetry` allows it; the server knows the repetition by its `offer_id`.
+   * `deadline` (epoch ms) limits it all: no attempt starts after it or waits past it, and an
+   * answer that still arrives later rejects as `unsettled`.
    */
   static async rtcOffer(
     inboxId: number,
     callId: string,
     sdp: string,
-    accountId?: number,
+    accountId: number | undefined,
+    deadline: number,
     canRetry: () => boolean = () => true,
   ): Promise<string> {
     // Required here: `accept` finds the connection by the same device.
     const deviceId = await getSubscriptionDeviceId();
     const offerId = randomUUID();
+    const isExpired = () => Date.now() >= deadline;
     const send = () =>
       apiService.post<ArqosRtcOfferResponse>(
         `inboxes/${inboxId}/whatsapp_calls/rtc_offer`,
         { call_id: callId, sdp, device_id: deviceId, offer_id: offerId },
-        { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
+        {
+          ...OPT_OUT,
+          // Rounded up, because a timeout of 0 means no limit.
+          timeout: Math.min(TIMEOUT_MS, Math.ceil(deadline - Date.now())),
+          ...(accountId ? { accountId } : {}),
+        },
       );
     const sendUntilSettled = async (attemptsLeft: number): ReturnType<typeof send> => {
       try {
         return await send();
       } catch (error) {
-        if (attemptsLeft <= 1 || !isUnsettledRequest(error) || !canRetry()) throw error;
+        const canRepeat = attemptsLeft > 1 && !isExpired() && isUnsettledRtcRequest(error);
+        if (!canRepeat || !canRetry()) throw error;
         return sendUntilSettled(attemptsLeft - 1);
       }
     };
+    if (isExpired()) throw new Error('No time left to send the offer');
     const { data } = await sendUntilSettled(RTC_OFFER_ATTEMPTS);
+    // The system may have held the app, and with it the timeout.
+    if (isExpired()) throw new Error('The answer to the offer came too late');
     if (data?.offer_id !== offerId || !data.sdp) {
       throw new Error('The server returned no answer to this offer');
     }
