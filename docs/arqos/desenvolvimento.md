@@ -52,7 +52,9 @@ O que os builds novos trazem de nativo:
   ligações. A loja do Google pode pedir declarações sobre elas (a conferir na publicação).
 - **iPhone em segundo plano:** áudio e VoIP, além dos avisos comuns.
 
-As ligações do app oficial ainda não funcionam com as inboxes da Arqos. O que falta está em
+**Ligações nas inboxes da Arqos:** a etapa 1 (atender ligações da Meta com o app aberto) está implementada no ramo
+`feat/arqos-ligacoes-meta` e aguarda o [teste no aparelho](#ligações-pela-meta-teste-no-aparelho). Fazer ligação, tocar
+com o app fechado e a wzz ainda não funcionam. O que falta está em
 [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
 
 **O que mudou no comportamento**
@@ -268,6 +270,170 @@ O app dev ("Arqos Atendimento (dev)") busca o código no Metro rodando na máqui
 Se o aparelho não encontrar o servidor na rede local: confirme que estão na mesma rede, que o
 firewall da máquina Linux libera a porta `8081` (ex.: `sudo ufw allow 8081/tcp`) e, em último
 caso, use `--tunnel`.
+
+## Ligações pela Meta: teste no aparelho
+
+Este é o primeiro teste em aparelho da etapa 1: atender no iPhone, com o app **aberto**, a ligação de WhatsApp que chega
+ao número oficial. Até aqui só os testes automáticos rodaram. O teste usa a **produção**, com corretores de verdade
+trabalhando; siga a preparação antes da primeira ligação.
+
+### O que você precisa
+
+- O iPhone com o "Arqos Atendimento (dev)", no mesmo Wi-Fi da máquina Linux, com o Metro rodando (seção 4).
+- **Outro celular**, com WhatsApp em um número seu, para fazer as ligações. O iPhone do teste não pode ligar para si mesmo.
+- O seu usuário incluído na inbox do número oficial.
+
+### Cuidado: a ligação pode tocar para corretores
+
+O número oficial toca primeiro para o responsável pela conversa. Se ninguém for responsável, ou se o responsável não
+atender em 15 segundos, a ligação segue para os próximos: um corretor do time por vez, 15 segundos cada, ou o agente
+padrão, conforme a inbox.
+
+- Teste fora do horário de pico.
+- Só ligue depois de atribuir a conversa a você (preparação, passo 3).
+- Se um corretor receber a ligação, não há problema: desligue no celular que ligou. Se ele atender, diga que é um
+  teste e desligue.
+- **Se algo travar, desligue no celular que ligou.** Isso encerra a ligação para todos.
+
+### Preparação
+
+1. Do outro celular, mande uma mensagem de WhatsApp para o número oficial. Isso garante que a conversa existe.
+2. No app ou no painel web, encontre essa conversa.
+3. Atribua a conversa ao **seu usuário**, o mesmo que está no app do iPhone. Deixe-a aberta (não resolvida) durante todo o teste.
+4. Feche o painel web em todos os computadores onde você entrou, para ele não tocar junto.
+5. No iPhone, desligue o modo Foco ou Não Perturbe e aumente o volume.
+6. Feche o app por completo e abra de novo, para carregar o código mais novo.
+   **O que deve acontecer:** na primeira vez, o iPhone pede acesso ao microfone logo ao abrir, antes de qualquer ligação.
+   Toque em permitir. Se você já respondeu antes, o pedido não aparece; confira em Ajustes se o microfone está ligado para o app.
+7. Abra a conversa do teste no app e confirme que você é o responsável. Depois deixe o app aberto na tela.
+
+### O que é normal ver
+
+- No iPhone, normalmente aparece a **tela de ligação do próprio sistema**, mesmo com o app aberto. O texto do botão de
+  recusar dela não pode ser trocado pelo app.
+- Quando a tela do app aparece, o botão vermelho diz **"Recusar"** se a conversa é sua e **"Passar"** se ela não tem
+  responsável. Os dois fazem a mesma coisa: entregam a ligação ao próximo.
+- O app não mostra o botão de espera. Se a tela do iPhone oferecer espera, não use.
+
+### Testes
+
+Faça na ordem. Os que passam a ligação a outros corretores ficaram por último. Anote a **hora de cada ligação** e
+espere uns 10 segundos entre uma e outra. Nos testes 1 a 8, se a ligação não for atendida no iPhone em cerca de 10
+segundos, desligue no outro celular, antes que ela passe adiante.
+
+**Teste 1 — Atender e conversar**
+
+1. Do outro celular, ligue pelo WhatsApp para o número oficial.
+   **O que deve acontecer:** o iPhone toca em cerca de 2 segundos e mostra o nome do contato.
+2. Atenda logo e conte os segundos entre o toque em atender e o começo do som.
+   **O que deve acontecer:** a ligação conecta antes de acabar a vez de 15 segundos, contados desde o começo do toque. Anote quantos segundos levou.
+3. Fale em um aparelho e escute no outro; depois troque. Afaste os dois para não dar eco.
+   **O que deve acontecer:** o som passa nos **dois sentidos**.
+4. Toque em **Mudo**, fale no iPhone e tire do mudo.
+   **O que deve acontecer:** no mudo, o outro celular não ouve você; depois volta a ouvir.
+5. Ligue e desligue o **Viva-voz**.
+   **O que deve acontecer:** o som muda para o alto-falante e volta.
+6. Desligue **pelo iPhone**.
+   **O que deve acontecer:** a ligação termina nos dois aparelhos e some da tela do app.
+
+**Teste 2 — O cliente desliga**
+
+1. Ligue de novo, atenda no iPhone e desligue **no outro celular**.
+   **O que deve acontecer:** a ligação termina também no iPhone, em poucos segundos, sem você tocar em nada.
+
+**Teste 3 — O cliente desiste**
+
+1. Ligue e, com o iPhone ainda tocando, desligue no outro celular.
+   **O que deve acontecer:** o iPhone para de tocar em poucos segundos e nenhuma tela de ligação fica presa.
+
+**Teste 4 — Modo escuro**
+
+1. Ative o modo escuro do iPhone, ligue, atenda, abra o app e olhe a tela da ligação. Desligue.
+   **O que deve acontecer:** textos e botões ficam legíveis. Tire uma foto da tela do que estiver ruim.
+
+**Teste 5 — Internet da operadora (4G/5G)**
+
+1. Com o app já aberto, desligue o Wi-Fi do iPhone. Não feche nem recarregue o app: ele precisa do Wi-Fi para carregar o código. Um aviso de conexão perdida com o servidor de desenvolvimento é normal.
+2. Espere uns 10 segundos, ligue e atenda.
+   **O que deve acontecer:** igual ao teste 1, com som nos dois sentidos. Anote também o tempo até conectar.
+3. Desligue e religue o Wi-Fi.
+
+**Teste 6 — Atender no computador**
+
+1. Abra o painel web com o seu usuário e deixe o app aberto no iPhone.
+2. Ligue. Quando os dois tocarem, atenda **no computador**.
+   **O que deve acontecer:** o iPhone para de tocar em poucos segundos, e a ligação continua normal no computador.
+3. Desligue e feche o painel web.
+
+**Teste 7 — App em segundo plano**
+
+Esta etapa **não cobre** o app em segundo plano ou fechado. O teste serve só para sabermos o que acontece; não conta como falha.
+
+1. Ligue e, com o iPhone tocando, vá para a tela de início.
+   **O que observar:** o toque continua ou para? Dá para atender? Desligue no outro celular em até 10 segundos.
+2. Volte ao app.
+   **O que deve acontecer:** nenhuma ligação encerrada fica presa na tela.
+
+**Teste 8 — Segunda ligação durante a primeira (opcional)**
+
+Precisa de um terceiro celular, com outro número seu. Antes, repita para ele os passos 1 a 3 da preparação.
+
+1. Ligue do segundo celular e atenda no iPhone.
+2. Com essa ligação em curso, ligue do terceiro. Como você já está ocupado, a vez dura só 10 segundos.
+   **O que deve acontecer:** o iPhone avisa da segunda ligação sem derrubar a primeira.
+3. Atenda a segunda logo, escolhendo encerrar a primeira (não a opção de espera). Se não der tempo, desligue no terceiro celular.
+   **O que deve acontecer:** a primeira termina e a segunda conecta, com som nos dois sentidos.
+4. Desligue tudo.
+
+**Teste 9 — Recusar a própria conversa**
+
+Aqui a ligação **vai para o próximo corretor**. Fique com o outro celular na mão.
+
+1. Ligue e toque em **Recusar** no iPhone.
+   **O que deve acontecer:** o iPhone para de tocar na hora. A ligação não cai para quem ligou, porque o servidor chama o próximo, se houver.
+2. Desligue logo no outro celular. Anote se a tela era a do iPhone ou a do app e o texto do botão vermelho.
+
+**Teste 10 — Deixar tocar até o fim**
+
+Aqui a ligação também **vai para o próximo corretor**.
+
+1. Ligue e não toque em nada no iPhone.
+   **O que deve acontecer:** depois de uns 15 segundos, o iPhone para de tocar sozinho e a tela da ligação some.
+2. Desligue logo no outro celular.
+
+Se nenhum corretor atender, o servidor pode mandar na sua conversa de teste a mensagem automática de ligação não atendida, se ela estiver configurada.
+
+### Se aparecer uma mensagem de erro
+
+| Mensagem                                                      | O que quer dizer                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------- |
+| "Esta ligação já foi atendida ou passou para outro corretor." | A vez acabou, ou alguém atendeu antes                                |
+| "Não foi possível conectar a ligação."                        | O som não conectou, ou houve falha na Meta. Desligue e tente de novo |
+| "O microfone está desativado para o aplicativo"               | Ative o microfone do app nos Ajustes do iPhone                       |
+
+### Anote o resultado
+
+| Teste | O que conferir                                      | Passou? | Hora | O que apareceu |
+| ----- | --------------------------------------------------- | ------- | ---- | -------------- |
+| —     | Pedido de microfone ao abrir o app                  |         |      |                |
+| 1     | Tocou em cerca de 2 segundos, com o nome do contato |         |      |                |
+| 1     | Segundos entre atender e ouvir                      |         |      |                |
+| 1     | Som nos dois sentidos                               |         |      |                |
+| 1     | Mudo                                                |         |      |                |
+| 1     | Viva-voz                                            |         |      |                |
+| 1     | Desligar pelo iPhone encerra nos dois               |         |      |                |
+| 2     | Desligar no outro celular encerra nos dois          |         |      |                |
+| 3     | Para de tocar quando o cliente desiste              |         |      |                |
+| 4     | Modo escuro legível                                 |         |      |                |
+| 5     | 4G/5G: som nos dois sentidos e segundos até ouvir   |         |      |                |
+| 6     | Atender no computador para o toque no iPhone        |         |      |                |
+| 7     | Segundo plano (só observar)                         |         |      |                |
+| 8     | Segunda ligação (opcional)                          |         |      |                |
+| 9     | Recusar para o toque e passa adiante                |         |      |                |
+| 10    | Para de tocar sozinho em uns 15 segundos            |         |      |                |
+
+**Se algo falhar, envie:** o número do teste, a **hora da ligação**, o que a tela mostrava (de preferência uma foto) e
+se o iPhone estava no Wi-Fi ou no 4G/5G. Com a hora dá para procurar a ligação nos registros.
 
 ## Onde fica cada coisa
 
