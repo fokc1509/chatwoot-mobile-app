@@ -461,21 +461,21 @@ se o iPhone estava no Wi-Fi ou no 4G/5G. Com a hora dá para procurar a ligaçã
 Este é o roteiro da etapa 2: o iPhone toca, atende e recusa a ligação de WhatsApp com o app **fechado** ou o celular
 **bloqueado**. O servidor manda um aviso de ligação pela Apple, e o iPhone abre a própria tela de ligação.
 
-Nada disso rodou em aparelho ainda. A parte nativa (a que fala com o sistema do iPhone) só foi lida e conferida: a
-primeira compilação será a do build abaixo e pode dar erro. Se der, envie o link do build e pare aqui.
+**Resultado em 26/12/2026, no iPhone: funcionou.** Depois do teste, o app recebeu ajustes, como não deixar a tela de
+ligação piscar no fim do toque; eles entram no próximo build. No Android ainda não foi testado. O roteiro fica aqui para
+repetir o teste quando for preciso.
 
 O teste usa a **produção**, com corretores de verdade trabalhando.
 
 ### Antes de testar, nesta ordem
 
-1. **Servidor pronto.** Espere a equipe do servidor avisar que a versão com o aviso de ligação está publicada. Até lá,
-   o iPhone não toca com o app fechado.
-2. **Chave da Apple no servidor.** Cadastre na configuração do servidor os três valores da chave da Apple, como a equipe
+1. **Servidor pronto.** Já feito: a versão com o aviso de ligação está publicada.
+2. **Chave da Apple no servidor.** Já feito. Se for preciso refazer: cadastre na configuração do servidor os três valores da chave da Apple, como a equipe
    do servidor orientar. Se a chave ainda não existe, crie-a pelo passo 6 da
    [seção 2](#2-firebase-notificações-push). A chave precisa valer para o ambiente de **produção** da Apple, mesmo neste teste com o app
    "(dev)". Não mande os valores por mensagem nem os grave no repositório.
-3. **App novo.** O app instalado hoje não serve, porque a parte nativa mudou. Na máquina Linux, na pasta do projeto e no
-   ramo `feat/arqos-ligacoes-push`, gere o build:
+3. **App novo.** Só um app com a parte nativa da etapa 2 toca fechado. Na máquina Linux, na pasta do projeto e no
+   ramo `feat/arqos-ligacoes-ajustes`, gere o build:
 
    ```bash
    pnpm exec eas build --profile preview --platform ios
@@ -672,6 +672,188 @@ pnpm exec eas build --profile preview --platform android
    - depois de horas parado, ainda toca? Alguns fabricantes limitam apps em segundo plano para poupar bateria;
    - o texto "Ativar som", no botão de mudo, aparece inteiro?
 4. Anote o resultado em uma cópia da mesma tabela, com a marca e a versão do Android.
+
+## Ligar para o cliente pela Meta: teste no aparelho
+
+Este é o roteiro da etapa 3: ligar para o cliente **de dentro do app**, pelo número oficial, sem usar o telefone do
+corretor. O botão de ligar aparece no topo da conversa, nos detalhes do contato e na aba "Ligações".
+
+**Situação em 26/12/2026:** pronto no app, com testes automáticos. Falta gerar o build e testar no iPhone. Nada disto
+rodou em aparelho.
+
+O teste usa a **produção**. Comece pelo iPhone; o Android fica para depois.
+
+### Antes de testar a saída
+
+1. **App novo.** O app instalado hoje não tem o botão. Na máquina Linux, na pasta do projeto e no ramo
+   `feat/arqos-ligacoes-ajustes`, gere o build:
+
+   ```bash
+   pnpm exec eas build --profile preview --platform ios
+   ```
+
+   Abra o link do build no iPhone e instale. O app novo **toma o lugar** do "Arqos Atendimento (dev)" instalado.
+
+2. **Um segundo celular, seu, com WhatsApp.** Ele faz o papel do cliente. Os testes 3.7 e 3.9 pedem um terceiro; sem
+   ele, pule e anote "não testado".
+3. **Conversa do teste.** Do segundo celular, mande uma mensagem ao número oficial. No app, encontre a conversa e
+   atribua-a a **você**.
+4. **Abra o app no iPhone**, entre com o seu usuário e aceite o microfone e as notificações.
+5. **Veja se o botão aparece.** Abra a conversa do teste.
+   **O que deve acontecer:** há um telefone no topo da conversa. Se não houver, confira se o contato tem telefone e se a
+   inbox tem ligação pela Meta. Sem o botão, pare e avise.
+
+### Segurança ao ligar
+
+- **Nunca teste com o número de um cliente de verdade.** O telefone dele toca, e ele pode receber um pedido de permissão.
+- Antes de tocar em ligar, confira o nome e o número no topo da conversa.
+- **Se algo travar, desligue ou recuse no segundo celular.** Isso encerra a ligação.
+- Espere uns 10 segundos entre as ligações e anote a **hora de cada uma**.
+
+### O que é normal ver ao ligar
+
+- **Pedido de permissão.** Na primeira ligação para um número, a Meta costuma exigir que o cliente autorize. O telefone
+  dele **não toca**: ele recebe uma mensagem do número oficial e precisa tocar para permitir. O app avisa você quando ele
+  responder, e você toca em ligar **de novo**. O app não liga sozinho.
+- **Botão verde.** Depois que o cliente autoriza, o telefone no topo da conversa fica verde.
+- **A tela.** Primeiro "Ligando…", depois "Chamando…" e, quando o som conecta, o tempo da ligação.
+- **O tempo pode começar a contar antes de o cliente atender.** O servidor ainda não consegue avisar o momento exato em
+  que ele atende. Não conta como falha, mas anote.
+- **Não há botão de espera.** Se a tela do iPhone oferecer espera, não use.
+- **O botão fica apagado** enquanto há outra ligação tocando ou em curso.
+
+### Testes da saída
+
+Faça na ordem. Em **todos**, olhe também o segundo celular e anote o que ele mostrou: se tocou, que nome apareceu e, se
+veio, o texto do pedido de permissão.
+
+**Teste 3.1 — Número que ainda não autorizou**
+
+1. Na conversa do teste, toque no telefone do topo.
+   **O que deve acontecer:** o app mostra "Pedido de permissão enviado ao cliente. Você será avisado quando ele
+   autorizar." e a tela da ligação some. No segundo celular chega uma mensagem do número oficial pedindo permissão.
+2. Se em vez disso o segundo celular **tocar**, ele já tinha autorizado. Anote e siga para o teste 3.2.
+3. Se a mensagem não chegar em um minuto, veja na conversa se há um registro dizendo que o pedido não foi enviado. A
+   Meta limita quantos pedidos cada número recebe. Anote e tente em outro dia; não fique repetindo.
+4. Com o app aberto no iPhone, toque em permitir no segundo celular.
+   **O que deve acontecer:** o app avisa "O cliente autorizou a ligação. Toque em Ligar." e o telefone do topo fica verde.
+5. Feche o app, abra de novo e volte à conversa.
+   **O que deve acontecer:** o telefone continua verde.
+
+**Teste 3.2 — Número que já autorizou: ligar e conversar**
+
+1. Toque no telefone do topo.
+   **O que deve acontecer:** aparece "Ligando…" e depois "Chamando…", e o segundo celular toca. Anote se você ouve o som
+   de chamada no iPhone.
+2. Deixe tocar uns 10 segundos e só então atenda no segundo celular.
+   **O que observar:** o tempo começou a contar **antes** ou **depois** de atender?
+3. Fale em um aparelho e escute no outro; depois troque.
+   **O que deve acontecer:** o som passa nos **dois sentidos**.
+4. Teste o **Mudo** e o **Viva-voz**.
+   **O que deve acontecer:** no mudo, o segundo celular não ouve você; o viva-voz muda o som para o alto-falante.
+5. Desligue **pelo iPhone**, no botão vermelho.
+   **O que deve acontecer:** a ligação termina nos dois aparelhos.
+6. Ligue de novo, atenda e, desta vez, desligue **no segundo celular**.
+   **O que deve acontecer:** a ligação termina também no iPhone, em poucos segundos.
+
+**Teste 3.3 — Você desiste enquanto chama**
+
+1. Ligue e, com o segundo celular tocando, toque no botão vermelho do iPhone.
+   **O que deve acontecer:** o segundo celular para de tocar em poucos segundos.
+2. Ligue de novo e toque no botão vermelho **logo em seguida**, ainda em "Ligando…".
+   **O que deve acontecer:** a tela some na hora. O segundo celular não toca, ou toca por um instante e para.
+
+**Teste 3.4 — O cliente recusa**
+
+1. Ligue e recuse no segundo celular.
+   **O que deve acontecer:** a tela da ligação some no iPhone e aparece "A ligação foi encerrada.". Se o tempo já tinha
+   começado a contar, a tela some sem mensagem.
+
+**Teste 3.5 — O cliente não atende**
+
+1. Ligue e não toque em nada em nenhum dos dois aparelhos. Conte os segundos.
+   **O que deve acontecer:** em cerca de 60 segundos o app encerra e mostra "O cliente não atendeu.", e o segundo celular
+   para de tocar.
+2. Se o tempo já estava contando, o app não sabe que ninguém atendeu e não encerra sozinho: desligue você depois de uns
+   70 segundos e anote.
+3. Se a ligação cair antes, com "Não foi possível conectar a ligação.", anote em quantos segundos. É um ajuste que
+   só este teste revela.
+
+**Teste 3.6 — Pelos detalhes do contato**
+
+1. Na conversa do teste, toque no nome do contato e depois em **Chamada**.
+   **O que deve acontecer:** a ligação sai pelo app, como no teste 3.2. O telefone do iPhone **não** abre. Desligue.
+
+**Teste 3.7 — Chega uma ligação enquanto você liga**
+
+Precisa do terceiro celular, com outro número seu. Antes, mande dele uma mensagem ao número oficial e atribua essa
+conversa também a você. Vale o cuidado da etapa 1: a ligação que chega
+[pode tocar para corretores](#cuidado-a-ligação-pode-tocar-para-corretores).
+
+1. Ligue para o segundo celular e não atenda.
+2. Com ele tocando, ligue do terceiro celular para o número oficial.
+   **O que deve acontecer:** o iPhone avisa da ligação que chega.
+3. Atenda a ligação que chega em até 10 segundos, escolhendo encerrar a outra. Se não der tempo, desligue no terceiro
+   celular.
+   **O que deve acontecer:** o segundo celular para de tocar e você fala com o terceiro.
+4. Desligue tudo.
+
+**Teste 3.8 — Pela aba "Ligações"**
+
+Só faça se o **seu** número de teste estiver na fila. Se só houver clientes de verdade, pule e anote "não testado".
+
+1. Na aba "Ligações", reserve o seu número de teste e toque em **Ligar**.
+   **O que deve acontecer:** a ligação sai pelo app, como no teste 3.2, e o telefone do iPhone não abre. Se aparecer "Não
+   foi possível ligar por esta inbox.", a inbox da fila pode estar sem ligação pela Meta: anote.
+2. Desligue.
+   **O que deve acontecer:** você volta à fila, com o número ainda reservado. Toque em **Liberar**.
+
+**Teste 3.9 — O cliente não autoriza**
+
+Fica por último e pede um número que ainda não autorizou: use o terceiro celular, se ele não tiver autorizado antes.
+
+1. Ligue para ele pela conversa. Quando a mensagem chegar, toque em não permitir.
+   **O que deve acontecer:** o app mostra "O cliente não autorizou a ligação." e o telefone do topo não fica verde.
+
+### Se aparecer uma mensagem ao ligar
+
+| Mensagem                                        | O que quer dizer                                                                                                        |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| "Pedido de permissão enviado ao cliente. (…)"   | O telefone dele não tocou. Espere ele permitir e ligue de novo                                                          |
+| "O cliente não atendeu."                        | Passaram 60 segundos sem o som conectar; o app encerrou                                                                 |
+| "A ligação foi encerrada."                      | O cliente recusou, ou a ligação terminou antes de conectar                                                              |
+| "Não foi possível ligar por esta inbox."        | A inbox está sem ligação pela Meta, a Meta recusou ou a internet falhou. Confira se o segundo celular não ficou tocando |
+| "Não foi possível conectar a ligação."          | O som não conectou, e o app encerrou a ligação                                                                          |
+| "Lead sem telefone cadastrado."                 | O lead da fila não tem telefone; o app não tentou ligar                                                                 |
+| "Seu perfil não permite essa ação."             | O seu usuário não tem acesso à conversa                                                                                 |
+| "O microfone está desativado para o aplicativo" | Ative o microfone do app nos Ajustes do iPhone                                                                          |
+
+### Anote o resultado da etapa 3
+
+| Teste | O que conferir                                   | Passou? | Hora | O que o iPhone mostrou | O que o celular do cliente mostrou |
+| ----- | ------------------------------------------------ | ------- | ---- | ---------------------- | ---------------------------------- |
+| —     | App novo instalado; telefone no topo da conversa |         |      |                        | —                                  |
+| —     | No celular do cliente: toque e nome que aparece  |         |      | —                      |                                    |
+| —     | No celular do cliente: texto do pedido           |         |      | —                      |                                    |
+| 3.1   | Pedido de permissão chega                        |         |      |                        |                                    |
+| 3.1   | Aviso de autorizado e telefone verde             |         |      |                        |                                    |
+| 3.2   | Toca, atende, som nos dois sentidos              |         |      |                        |                                    |
+| 3.2   | Som de chamada no iPhone enquanto toca           |         |      |                        | —                                  |
+| 3.2   | O tempo começou antes ou depois de atender?      |         |      |                        | —                                  |
+| 3.2   | Mudo e viva-voz                                  |         |      |                        |                                    |
+| 3.2   | Desligar em cada um encerra nos dois             |         |      |                        |                                    |
+| 3.3   | Desistir enquanto chama: para de tocar           |         |      |                        |                                    |
+| 3.3   | Desistir em "Ligando…"                           |         |      |                        |                                    |
+| 3.4   | Cliente recusa                                   |         |      |                        |                                    |
+| 3.5   | Cliente não atende (anote os segundos)           |         |      |                        |                                    |
+| 3.6   | Pelos detalhes do contato                        |         |      |                        |                                    |
+| 3.7   | Ligação que chega enquanto você liga             |         |      |                        |                                    |
+| 3.8   | Pela aba "Ligações"                              |         |      |                        |                                    |
+| 3.9   | Cliente não autoriza                             |         |      |                        |                                    |
+| —     | Tela e botão legíveis no modo claro e no escuro  |         |      |                        | —                                  |
+
+**Se algo falhar, envie:** o número do teste, a **hora exata**, uma foto da tela dos dois aparelhos e se o iPhone estava
+no Wi-Fi ou no 4G/5G. Não envie o número de telefone.
 
 ## Onde fica cada coisa
 

@@ -4,17 +4,18 @@ Data: 25/12/2026; situação atualizada em 26/12/2026. A fase 5 é o corretor re
 
 **Resumo:** o app oficial 4.11.7, já juntado ao nosso, traz as telas de ligação, o toque com celular bloqueado e o
 áudio. Mas ele fala com o sistema de ligações do Chatwoot, e a Arqos usa outro, feito em casa. A etapa 1 ligou as telas
-prontas ao nosso servidor para **receber ligações da Meta com o app aberto** e passou no teste no iPhone. A etapa 2,
-**tocar com o app fechado**, está pronta no app, mas ainda não rodou em aparelho e depende da publicação do servidor.
-Depois faltam fazer ligação, o áudio da wzz e validar no Android.
+prontas ao nosso servidor para **receber ligações da Meta com o app aberto**, e a etapa 2, para **tocar com o app
+fechado**: as duas passaram no teste no iPhone. A etapa 3, **ligar para o cliente**, está pronta no app e espera um build
+novo e o teste. Depois faltam o áudio da wzz e validar no Android.
 
 ## Situação em 26/12/2026
 
-| Etapa                             | Situação                                                                                                    |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 1. Receber pela Meta, app aberto  | **Testada no iPhone em 26/12/2026: todos os itens passaram**                                                |
-| 2. Receber pela Meta, app fechado | App implementado, **nunca compilado nem testado**. Faltam a publicação do servidor, um build novo e o teste |
-| Demais                            | Não começadas; veja "Etapas que faltam"                                                                     |
+| Etapa                             | Situação                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1. Receber pela Meta, app aberto  | **Testada no iPhone em 26/12/2026: todos os itens passaram**                                     |
+| 2. Receber pela Meta, app fechado | **Testada no iPhone em 26/12/2026: funcionou.** Os ajustes feitos depois entram no próximo build |
+| 3. Ligar para o cliente pela Meta | Pronta no app; **faltam o build e o teste no aparelho**                                          |
+| Demais                            | Não começadas; veja "Etapas que faltam"                                                          |
 
 ### Etapa 1: app aberto
 
@@ -38,8 +39,7 @@ antes de tomar a ligação passa a vez; som que não conecta em 20 s encerra a l
 
 ### Etapa 2: app fechado
 
-A parte do app está no ramo `feat/arqos-ligacoes-push` e passou só por testes automáticos. A do servidor está sendo feita
-por outra equipe e ainda não foi publicada. O roteiro está em
+O app toca, atende e recusa com o app fechado ou o celular bloqueado; testado no iPhone em 26/12/2026. O roteiro está em
 [desenvolvimento.md](desenvolvimento.md#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho).
 
 O que a etapa 2 faz no app:
@@ -51,8 +51,36 @@ O que a etapa 2 faz no app:
 - para de tocar quando o servidor avisa que a ligação foi atendida, passou ou terminou;
 - mostra em português, com o nome Arqos Atendimento, os textos das telas nativas.
 
-Só o teste responde se o app acorda e conecta dentro da vez de 15 segundos. Se não couber, a saída prevista é o servidor
-dar mais tempo quando o toque vai por aviso ao celular.
+**Ajustes feitos depois do teste** (ramo `feat/arqos-ligacoes-ajustes`, ainda não conferidos em aparelho):
+
+- a tela do iPhone não deve mais piscar, nem deixar uma ligação a mais nos Recentes, quando a ligação acaba tocando;
+- ligação de outra conta avisa "Esta ligação é de outra conta. Troque de conta para atender.", uma vez só;
+- atender durante outro atendimento pede para aguardar;
+- atender que falhou aparece como falha na tela do iPhone, e não como atendida em outro aparelho;
+- qualquer erro do serviço entre o app e o servidor ao atender é tratado como "sem resposta", e o app confere a ligação.
+
+### Etapa 3: ligar para o cliente
+
+Pronta no app, no ramo `feat/arqos-ligacoes-ajustes`, sem mudança nas partes nativas. **Ainda não rodou em aparelho.** O
+roteiro está em [desenvolvimento.md](desenvolvimento.md#ligar-para-o-cliente-pela-meta-teste-no-aparelho).
+
+O que a etapa 3 faz:
+
+- liga pelo número oficial a partir do topo da conversa, dos detalhes do contato e da aba "Ligações";
+- se o cliente ainda não autorizou, o servidor manda o pedido a ele, e o app avisa quando ele responde; o corretor toca
+  em ligar de novo;
+- o telefone no topo da conversa fica verde quando o cliente autorizou;
+- encerra sozinho se o som não conectar em 60 segundos.
+
+**Decisões tomadas em 26/12/2026:**
+
+- **sem discador:** o "Ligar" da fila não abre mais o telefone do corretor. Se a ligação pelo app não for possível, ele só
+  avisa. No futuro, a alternativa será ligar pela inbox wzz;
+- pode ligar quem enxerga a conversa.
+
+**O que só o teste responde:** se o tempo começa a contar antes de o cliente atender (o servidor ainda não sabe informar
+esse momento), se o corretor ouve o som de chamada, se os limites de tempo do app estão bons e se a inbox da fila tem
+ligação pela Meta.
 
 ### A resolver antes de liberar aos corretores
 
@@ -60,14 +88,11 @@ Vindos da etapa 1:
 
 - se o mesmo usuário atender no painel web segundos depois de uma resposta perdida no app, o app pode encerrar essa
   ligação da web;
-- erros 520 a 530 (do serviço que fica entre o app e o servidor) ao atender ainda não são tratados como "sem resposta";
 - medir o peso, no servidor, da consulta de ligações pendentes, feita a cada 3 s enquanto um celular toca;
 - o iPhone lista a ligação do cliente, com nome e número, nos Recentes do aplicativo Telefone.
 
 Adiados nas revisões da etapa 2 (casos raros):
 
-- **Ligação de outra conta:** se o corretor usa mais de uma conta e a ligação é de uma que não está aberta no app, atender
-  mostra "já foi atendida", que não é o motivo verdadeiro;
 - **Desligar no celular uma ligação atendida no computador:** se o corretor tocou em atender no celular, mas a ligação
   ficou com o computador, desligar a tela que sobrou no celular pode encerrar a do computador;
 - **iPhone, app reiniciado no meio da ligação:** desligar depois disso pode não encerrar a ligação para o cliente;
@@ -79,11 +104,9 @@ Adiados nas revisões da etapa 2 (casos raros):
 
 Os itens são os da tabela em "O que falta".
 
-1. **Concluir a etapa 2 no iPhone:** publicar o servidor, cadastrar nele a chave da Apple, gerar o build novo e testar
-   (itens 6 a 8 e 10).
-2. **Fazer ligação pela Meta:** o servidor avisar o app de que o cliente atendeu, e o app tratar o pedido de permissão
-   ao cliente (itens 3 e 11).
-3. **Áudio da wzz** (item 4).
+1. **Testar a etapa 3 no iPhone:** gerar o build novo e seguir o roteiro (itens 3 e 11).
+2. **Depois do teste, se fizer falta:** o servidor avisar o app do momento em que o cliente atende.
+3. **Áudio da wzz** (item 4), que também será a alternativa para ligar quando a Meta não servir.
 4. **Validar no Android**, incluindo a tela cheia e os limites de bateria dos fabricantes (item 5).
 5. **Resolver os itens adiados** da lista acima.
 6. **Conferir quem a roleta chama com o app fechado:** o corretor do time só é chamado se o servidor o considerar online
@@ -95,7 +118,7 @@ ele divergir desta seção, vale esta seção.
 **Como ler este documento**
 
 - Foi feito lendo código. Nenhuma ligação foi testada em aparelho, e a configuração de produção não foi consultada.
-- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, e a 2, em `feat/arqos-ligacoes-push`). "Servidor" é o `cw-arqos` na versão
+- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, e a 3, em `feat/arqos-ligacoes-ajustes`). "Servidor" é o `cw-arqos` na versão
   `v4.20.2-arqos7.27.4`; todos os caminhos marcados "servidor" são dessa versão.
 - "Hipótese" marca o que não dá para confirmar no código. "Não encontrei" diz o que foi procurado.
 
@@ -261,6 +284,9 @@ celular **do corretor da vez**, não o time inteiro.
 
 ### Discador como reserva e a aba "Ligações"
 
+> **Mudou em 26/12/2026:** o discador saiu. O "Ligar" da fila agora liga pelo app; veja a etapa 3, acima. O texto abaixo é o
+> levantamento de antes.
+
 A aba "Ligações" (fase 2) e as ligações do app oficial fazem coisas diferentes:
 
 |                    | Aba "Ligações" da Arqos                                                | Ligações do app oficial                |
@@ -284,8 +310,9 @@ Andamento em 26/12/2026:
 
 - **Item 1:** feito para Android e iPhone físico. A etapa 2 exige builds novos.
 - **Item 2 (só Meta) e a parte de receber do item 3:** feitos e testados no iPhone.
-- **Itens 5, 6, 7 e 10:** a parte do app está implementada, sem teste em aparelho; a do servidor não foi publicada.
-- **Item 8:** o build para iPhone físico está feito; falta a chave da Apple no servidor.
+- **A parte de ligar do item 3 e o item 11:** feitos no app, sem o discador; faltam o build e o teste.
+- **Itens 6, 7 e 8, e a parte do app no item 10:** feitos e testados no iPhone.
+- **Item 5:** a parte do app está implementada, sem teste em aparelho Android.
 - **Item 9c:** o app já segue o tempo de toque que o servidor mandar; a duração da vez não mudou.
 - **Item 12:** os textos das telas nativas estão em português; os logos e ícones não foram trocados nesta etapa.
 
@@ -361,7 +388,8 @@ que você escolher (3 ou 4), depois 5, 9b (se você escolher), 9c e 10. O item 9
 
 3. **Quanto tempo deve tocar para cada corretor?** Hoje são 15 segundos. Podemos aumentar para todos ou só para quem
    será chamado no celular. Mais tempo por pessoa significa cliente esperando mais.
-4. **Se o cliente ainda não autorizou ligação pela Meta, o que o app faz?** Abre o discador na hora ou pergunta antes
+4. **Se o cliente ainda não autorizou ligação pela Meta, o que o app faz?** (Respondida em 26/12/2026: não abre o
+   discador; avisa que o pedido foi enviado e avisa de novo quando o cliente responder.) Abre o discador na hora ou pergunta antes
    ao corretor? Nos dois casos o servidor tenta enviar ao cliente a mensagem pedindo permissão.
 
 ## Pendências de publicação
