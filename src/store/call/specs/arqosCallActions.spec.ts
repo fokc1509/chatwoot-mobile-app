@@ -231,11 +231,8 @@ describe('answer failures', () => {
     expect(service.terminate).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['a lost session', httpError(401, { errors: ['Sign in first'] })],
-    ['an account switch', { name: 'CanceledError' }],
-  ])('stays silent for %s', async (_, error) => {
-    service.preAccept.mockRejectedValueOnce(error);
+  it('stays silent for a lost session', async () => {
+    service.preAccept.mockRejectedValueOnce(httpError(401, { errors: ['Sign in first'] }));
     const { calls, answer } = build();
     await answer();
     expectClean(calls());

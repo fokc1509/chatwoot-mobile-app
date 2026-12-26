@@ -1,6 +1,6 @@
 import { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 
-import { apiService } from '@/services/APIService';
+import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
 import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
@@ -82,6 +82,22 @@ describe('APIService response interceptor', () => {
       expect(showToast).not.toHaveBeenCalled();
     },
   );
+
+  // The Arqos call requests rely on it: they have no handling for a canceled request.
+  it('never cancels a request that names its account', async () => {
+    const switchThenFail = (config: InternalAxiosRequestConfig) => {
+      mockAccountId = 2;
+      return failingAdapter(500)(config);
+    };
+    const config: AccountScopedRequestConfig = {
+      adapter: switchThenFail,
+      accountId: 1,
+      skipGlobalErrorHandler: true,
+    };
+    const error = await apiService.post('ligacoes', {}, config).catch(e => e);
+    expect(isCanceledError(error)).toBe(false);
+    expect(error).toMatchObject({ response: { status: 500 } });
+  });
 
   describe.each([
     ['devise errors', { errors: ['You need to sign in or sign up before continuing.'] }],

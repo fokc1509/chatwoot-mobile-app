@@ -10,7 +10,7 @@ import { isJoinCancelled, isSessionClosing } from '@/services/voice/pendingJoins
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
-import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
+import { getHttpStatus } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
 import { isBeingAnswered } from './arqosCallEvents';
@@ -76,7 +76,7 @@ export const passQuietly = async (call: CallTarget) => {
  */
 const isClaimUnsettled = (error: unknown) => {
   const status = getHttpStatus(error);
-  return status === undefined ? !isCanceledError(error) : status > 500 && status < 600;
+  return status === undefined || (status > 500 && status < 600);
 };
 
 /**
@@ -232,7 +232,7 @@ export const arqosCallActions = {
                 await drop();
                 return { status: 'already_ended' };
               }
-              const kind = isCanceledError(error) ? 'session' : classifyArqosCallError(error);
+              const kind = classifyArqosCallError(error);
               log(`claim refused: ${kind} (${getHttpStatus(error)})`);
               if (isUnsettled) endIfClaimed(call, getState);
               await drop(
