@@ -9,16 +9,17 @@ import { callLogger } from '@/services/voice/callLogger';
 import { endSystemCall, type SystemCallEndReason } from '@/services/voice/chatwootCalls';
 import { isJoinCancelled, isSessionClosing } from '@/services/voice/pendingJoins';
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
-import type { RootState } from '@/store';
+import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
-import { isBeingAnswered } from './arqosCallEvents';
+import { isAnswerable, isBeingAnswered } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
 import { isInSelectedAccount } from './arqosCallSelectors';
 import { endedSystemCalls } from './arqosEndedSystemCalls';
 import { isOutboundOpen, outboundEnd } from './arqosOutboundEnd';
+import { answerWzzCall } from './arqosWzzInbound';
 import { callActions, keepAudioChoices, type JoinCallResult } from './callActions';
 import {
   selectActiveCall,
@@ -198,7 +199,7 @@ export const arqosCallActions = {
 
       // Reported by the phone for an account that is not the selected one: its offer cannot be asked
       // for. Not dismissed, so that it rings again if the user switches in time.
-      if (!found.sdpOffer && !isInSelectedAccount(getState(), found)) {
+      if (!isAnswerable(found) && !isInSelectedAccount(getState(), found)) {
         log('call of another account');
         endOnSystem('failed');
         dispatch(removeCall(callSid));
@@ -211,7 +212,7 @@ export const arqosCallActions = {
       // From here the ring deadline no longer removes the call.
       dispatch(setIsJoining(callSid));
       try {
-        if (!found.sdpOffer) {
+        if (!isAnswerable(found)) {
           log('waiting for the offer');
           let notice: string | undefined;
           try {
@@ -229,7 +230,7 @@ export const arqosCallActions = {
           const completed = findArqosCall(getState(), callSid);
           // Given up here, or the session ended: the user needs no notice.
           if (isJoinCancelled(callSid)) notice = undefined;
-          if (isJoinCancelled(callSid) || !completed?.sdpOffer) {
+          if (isJoinCancelled(callSid) || !completed || !isAnswerable(completed)) {
             log('no offer to answer');
             dispatch(clearLocalCall(callSid));
             if (notice) notify(notice);
@@ -241,6 +242,22 @@ export const arqosCallActions = {
         await dispatch(callActions.releaseLocalCall(callSid));
         if (isAbandoned()) return { status: 'already_ended' };
         dispatch(markLocalCall(callSid));
+        if (call.media === 'wzz') {
+          return await answerWzzCall(call, {
+            dispatch: dispatch as AppDispatch,
+            getState,
+            isAbandoned,
+            ownMedia: session => {
+              media = session;
+            },
+            releaseMedia,
+            drop,
+            request: requestQuietly,
+            startConnecting,
+            stopConnecting,
+            endCall: sid => dispatch(arqosCallActions.end(sid)),
+          });
+        }
 
         let claimed = false;
         let connected = false;
