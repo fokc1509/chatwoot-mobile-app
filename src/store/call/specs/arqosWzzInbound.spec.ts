@@ -4,12 +4,14 @@ import type { AppDispatch, RootState } from '@/store';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosCallState, ArqosRtcState } from '@/services/voice/arqos/arqosCallTypes';
 import { callEngine } from '@/services/voice/callEngine';
+import { RelayUnavailableError } from '@/services/voice/callErrors';
 import { cancelJoin, pendingJoin, trackJoin } from '@/services/voice/pendingJoins';
 import {
   ensureMicrophonePermission,
   setWebrtcConnectedHandler,
   webrtcEngine,
 } from '@/services/voice/webrtcEngine';
+import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast as toast } from '@/utils/toastUtils';
 
 import { callActions } from '../callActions';
@@ -77,6 +79,7 @@ const MINE: ArqosCallState = {
 
 const service = ArqosCallService as jest.Mocked<typeof ArqosCallService>;
 const engine = webrtcEngine as jest.Mocked<typeof webrtcEngine>;
+const readDeviceId = getSubscriptionDeviceId as jest.Mock;
 const askMicrophone = ensureMicrophonePermission as jest.Mock;
 const showToast = toast as jest.MockedFunction<typeof toast>;
 
@@ -213,6 +216,7 @@ beforeEach(() => {
   service.pass.mockReset().mockImplementation(step('pass', undefined));
   service.terminate.mockReset().mockImplementation(step('terminate', undefined));
   service.callState.mockReset().mockResolvedValue({});
+  readDeviceId.mockReset().mockResolvedValue('app:this-phone');
   askMicrophone.mockReset().mockImplementation(step('microphone', undefined));
   engine.createOffer.mockReset().mockImplementation(step('createOffer', 'v=0 offer'));
   engine.applyAnswer.mockReset().mockImplementation(step('applyAnswer', undefined));
@@ -280,6 +284,34 @@ describe('answering', () => {
     await wait(60_000);
     expect(service.acceptRtc).toHaveBeenCalledTimes(1);
     expectActive(test);
+  });
+
+  it('accepts 1 second before the end of the turn, if that comes first', async () => {
+    const test = build(5_000);
+    service.rtcOffer.mockImplementationOnce(async () => {
+      jest.setSystemTime(test.ringExpiresAt - 2_500);
+      return 'answer';
+    });
+    const joining = test.answer();
+    await flush();
+    await wait(1_499);
+    expect(service.acceptRtc).not.toHaveBeenCalled();
+    await wait(1);
+    expect(service.acceptRtc).toHaveBeenCalledTimes(1);
+    await expect(joining).resolves.toEqual({ status: 'joined' });
+  });
+
+  it('accepts at once when less than that is left after the answer', async () => {
+    const test = build(5_000);
+    service.rtcOffer.mockImplementationOnce(async () => {
+      jest.setSystemTime(test.ringExpiresAt - 500);
+      return 'answer';
+    });
+    const joining = test.answer();
+    await flush();
+    await wait(0);
+    expect(service.acceptRtc).toHaveBeenCalledTimes(1);
+    await joining;
   });
 
   it('does not accept before the answer is applied, even if the audio connects early', async () => {
@@ -377,6 +409,15 @@ describe('failures before the claim', () => {
   });
 });
 
+it.each([15_000, 3_000])('sends only the pass without a device id (%i ms left)', async turnMs => {
+  readDeviceId.mockRejectedValue(new Error('no id'));
+  const test = build(turnMs);
+  await expect(test.answer()).resolves.toEqual({ status: 'already_ended' });
+  expect(test.calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+  expect(steps).toEqual(['pass']);
+  expect(notices()).toEqual([CONNECT_FAILED]);
+});
+
 describe.each(['rtcOffer', 'acceptRtc'] as const)('%s refused', request => {
   it.each([
     ['404', httpError(404), GONE, 'answered_elsewhere'],
@@ -427,13 +468,23 @@ describe('failures of accept', () => {
     expect(requests()).toEqual(TERMINATE);
   });
 
+  it('passes the call on when it still rings here after the lookups', async () => {
+    service.acceptRtc.mockRejectedValueOnce(noResponse);
+    service.callState.mockResolvedValue({ ...MINE, call_status: 'ringing' });
+    const test = build();
+    const joining = answerSlowly(test);
+    await flush();
+    await flush();
+    await wait(3_000);
+    expect(requests()).toEqual(NONE);
+    await wait(3_000);
+    await expect(joining).resolves.toEqual({ status: 'already_ended' });
+    expectClean(test);
+    expect(requests()).toEqual(PASS);
+    expect(notices()).toEqual([CONNECT_FAILED]);
+  });
+
   it.each<[string, () => void, string, string]>([
-    [
-      'still ringing here',
-      () => service.callState.mockResolvedValue({ ...MINE, call_status: 'ringing' }),
-      CONNECT_FAILED,
-      'already_ended',
-    ],
     [
       'answered by another agent',
       () => service.callState.mockResolvedValue({ ...MINE, call_agent_id: 2 }),
@@ -448,6 +499,12 @@ describe('failures of accept', () => {
     ],
     [
       'answered by this user on the web panel',
+      () => service.callState.mockResolvedValue({ ...MINE, call_device_id: null }),
+      GONE,
+      'answered_elsewhere',
+    ],
+    [
+      'answered by this user, on a device the server does not name',
       () => service.callState.mockResolvedValue({ ...MINE, call_device_id: undefined }),
       GONE,
       'answered_elsewhere',
@@ -570,6 +627,14 @@ describe('giving up', () => {
     expect(requests()).toEqual(TERMINATE);
   });
 
+  it('passes on, once, an unsettled accept of a call that still rings here', async () => {
+    service.callState.mockResolvedValue({ ...MINE, call_status: 'ringing' });
+    await duringAccept(accept => accept.reject(noResponse));
+    await wait(3_000);
+    await wait(3_000);
+    expect(requests()).toEqual(PASS);
+  });
+
   it('leaves alone the call that the same user answered on the web panel', async () => {
     service.callState.mockResolvedValue({ ...MINE, call_device_id: undefined });
     await duringAccept(accept => accept.reject(noResponse));
@@ -684,7 +749,10 @@ describe('a converter without the connection of this device', () => {
     expectActive(test);
     await flush();
     expect(service.rtcConfig).toHaveBeenCalledTimes(2);
-    expect(engine.createOffer).toHaveBeenCalledTimes(2);
+    expect(engine.createOffer.mock.calls).toEqual([
+      [SERVERS, { requireRelay: true }],
+      [SERVERS, { requireRelay: true }],
+    ]);
     expect(service.rtcOffer).toHaveBeenCalledTimes(2);
     expect(service.rtcOffer.mock.calls[1][4]).toBe(Date.now() + 20_000);
     expect(service.rtcOffer.mock.calls[1][5]!()).toBe(true);
@@ -716,7 +784,7 @@ describe('a converter without the connection of this device', () => {
 
   it.each<[string, () => void]>([
     ['rtc_config', () => service.rtcConfig.mockRejectedValueOnce(noResponse)],
-    ['the offer', () => engine.createOffer.mockRejectedValueOnce(new Error('no relay'))],
+    ['the offer', () => engine.createOffer.mockRejectedValueOnce(new RelayUnavailableError())],
     ['rtc_offer (500)', () => service.rtcOffer.mockRejectedValueOnce(httpError(500))],
     ['rtc_offer (404)', () => service.rtcOffer.mockRejectedValueOnce(httpError(404))],
     ['the answer', () => engine.applyAnswer.mockRejectedValueOnce(new Error('sdp'))],
@@ -733,6 +801,50 @@ describe('a converter without the connection of this device', () => {
     expectClean(test);
     expect(requests()).toEqual(TERMINATE);
     expect(notices()).toEqual([CONNECT_FAILED]);
+  });
+
+  it('closes without a request when the new offer gets a 409', async () => {
+    const test = build();
+    const joining = test.answer();
+    await flush();
+    test.store.dispatch(setSpeakerOn(true));
+    const offer = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(offer.promise);
+    connect();
+    await expect(joining).resolves.toEqual({ status: 'joined' });
+    await flush();
+    engine.hangup.mockClear();
+    offer.reject(httpError(409));
+    await flush();
+    await wait(60_000);
+    expectClean(test);
+    expect(test.calls().audioRoute.current).toBe('earpiece');
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([GONE]);
+  });
+
+  it.each([
+    ['settles', (sdp: ReturnType<typeof deferred<string>>) => sdp.resolve('v=0 offer')],
+    [
+      'fails',
+      (sdp: ReturnType<typeof deferred<string>>) => sdp.reject(new RelayUnavailableError()),
+    ],
+  ])('sends and reports nothing when the engine %s after the end', async (_, settle) => {
+    const test = build();
+    const joining = test.answer();
+    await flush();
+    const sdp = deferred<string>();
+    engine.createOffer.mockReturnValueOnce(sdp.promise);
+    connect();
+    await joining;
+    await flush();
+    await test.run(callActions.endCall()).unwrap();
+    await wait(6_000);
+    settle(sdp);
+    await flush();
+    expect(service.rtcOffer).toHaveBeenCalledTimes(1);
+    expect(requests()).toEqual(TERMINATE);
+    expect(notices()).toEqual([]);
   });
 
   const withOpenOffer = async () => {
@@ -817,6 +929,7 @@ describe('with less than 4 seconds of the turn left', () => {
       'applyAnswer',
     ]);
     expect(service.rtcOffer.mock.calls[0][4]).toBe(Date.now() + 20_000);
+    expect(engine.createOffer.mock.calls).toEqual([[SERVERS, { requireRelay: true }]]);
     connect();
     await wait(60_000);
     expectActive(test);

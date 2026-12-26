@@ -23,11 +23,11 @@ import { showToast } from '@/utils/toastUtils';
 
 import { keepAudioChoices, type JoinCallResult } from './callActions';
 import { selectActiveCall } from './callSelectors';
-import { clearLocalCall, setCallActive } from './callSlice';
+import { clearActiveCall, clearLocalCall, setCallActive } from './callSlice';
 import type { LiveCall } from './callTypes';
 
 type ClaimRequest = 'pass' | 'terminate';
-type Step = 'config' | 'microphone' | 'offer' | 'rtc_offer' | 'answer';
+type Step = 'device' | 'config' | 'microphone' | 'offer' | 'rtc_offer' | 'answer';
 
 // Passed in, so that this module does not import arqosCallActions back.
 export type WzzJoinContext = {
@@ -49,6 +49,8 @@ const CLAIM_LOOKUP_TRIES = 3;
 const CLAIM_LOOKUP_INTERVAL_MS = 3_000;
 // The server also takes the call without the connection, which then has more time to complete.
 const CONNECTION_WAIT_MS = 3_000;
+// The `accept` must still arrive during the turn.
+const ACCEPT_MARGIN_MS = 1_000;
 // With less than this left of the turn, the offer would use it up.
 const ACCEPT_FIRST_MS = 4_000;
 const ABANDON_CHECK_MS = 200;
@@ -160,7 +162,7 @@ export const answerWzzCall = async (
 
   // The engine session that carries the audio.
   let session: number;
-  let step = 'config' as Step;
+  let step = 'device' as Step;
 
   const target = () => {
     if (!inboxId || !accountId) throw new Error('Call has no inbox or account');
@@ -216,7 +218,8 @@ export const answerWzzCall = async (
     const waiting = new Promise<void>(resolve => {
       endWait = resolve;
     });
-    const timer = setTimeout(endWait, CONNECTION_WAIT_MS);
+    const turnLeft = ringExpiresAt - ACCEPT_MARGIN_MS - Date.now();
+    const timer = setTimeout(endWait, Math.max(0, Math.min(CONNECTION_WAIT_MS, turnLeft)));
     await unlessAbandoned(waiting);
     clearTimeout(timer);
   };
@@ -234,17 +237,17 @@ export const answerWzzCall = async (
         return close(kind, AFTER_ACCEPT[kind]);
       }
       const lookup = findClaim(call, getState);
-      const claimed = isAbandoned() ? undefined : await unlessAbandoned(lookup);
+      const found = isAbandoned() ? undefined : await unlessAbandoned(lookup);
       if (isAbandoned()) {
         // Goes on in the background, so that another call can be answered.
-        lookup.then(found => {
-          if (found === 'claimed') context.request('terminate', call);
+        lookup.then(result => {
+          if (result === 'claimed') context.request('terminate', call);
+          if (result === 'ringing') context.request('pass', call);
         });
         return close('unsettled');
       }
-      // No request, even if it still rings: the server moves the queue on its own, and the late
-      // `accept` of a call nobody handles is ended by the converter.
-      if (claimed !== 'claimed') return close(claimed === 'gone' ? 'gone' : 'unsettled');
+      if (found === 'gone') return close('gone');
+      if (found !== 'claimed') return close('unsettled', found === 'ringing' ? 'pass' : undefined);
       rtc = 'active';
     }
     return isAbandoned() ? close('failed', 'terminate') : rtc;
@@ -287,6 +290,15 @@ export const answerWzzCall = async (
     } catch (error) {
       if (!isCurrent()) return;
       logError(`new ${step}`, error);
+      // Over, or answered elsewhere: a `terminate` could end someone else's call.
+      if (step === 'rtc_offer' && getHttpStatus(error) === 409) {
+        context.stopConnecting(callSid);
+        const dropping = context.drop(NOTICES.gone, 'answered_elsewhere');
+        dispatch(clearActiveCall());
+        await dropping;
+        return;
+      }
+      // Also hangs up a session that the failed offer left open.
       endWithNotice();
     }
   };
@@ -294,6 +306,8 @@ export const answerWzzCall = async (
   const isAcceptFirst = ringExpiresAt - Date.now() < ACCEPT_FIRST_MS;
   log(isAcceptFirst ? 'started, accept first' : 'started');
   try {
+    // The converter knows the connection by it.
+    await getSubscriptionDeviceId();
     if (isAcceptFirst) {
       // What can be known to fail is checked while the call can still be passed on.
       await fetchServers();
