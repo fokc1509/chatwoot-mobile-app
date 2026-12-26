@@ -114,30 +114,42 @@ export const endIfClaimed = async (call: CallTarget, getState: () => RootState) 
   }
 };
 
+type Timer = ReturnType<typeof setTimeout>;
+// `ring`: for the contact to pick up a call this user made.
+type ConnectLimit = 'audio' | 'ring';
+
 // The call whose audio has not connected yet: a claimed one, or one this user made.
-let connecting: { callSid: string; timer: ReturnType<typeof setTimeout> } | null = null;
+let connecting: { callSid: string; timers: Map<ConnectLimit, Timer> } | null = null;
 
-const isConnecting = (callSid: string) => connecting?.callSid === callSid;
+/** Whether the call still has a limit, or that one. */
+export const isConnecting = (callSid: string, limit?: ConnectLimit) =>
+  connecting?.callSid === callSid && (!limit || connecting.timers.has(limit));
 
-/** Drops the limit on the time a call has to connect. */
-export const stopConnecting = (callSid: string) => {
+/** Drops the limits on the time a call has to connect, or only one of them. */
+export const stopConnecting = (callSid: string, only?: ConnectLimit) => {
   if (!connecting || !isConnecting(callSid)) return;
-  clearTimeout(connecting.timer);
-  connecting = null;
+  const { timers } = connecting;
+  (only ? [only] : [...timers.keys()]).forEach(limit => {
+    clearTimeout(timers.get(limit));
+    timers.delete(limit);
+  });
+  if (!timers.size) connecting = null;
 };
 
-/** Sets that limit, in place of an earlier one. */
+/** Sets such a limit, in place of an earlier one of its kind and of those of any other call. */
 export const startConnecting = (
   callSid: string,
   onTimeout: () => void,
   limitMs = CONNECT_TIMEOUT_MS,
+  limit: ConnectLimit = 'audio',
 ) => {
-  if (connecting) stopConnecting(connecting.callSid);
+  if (connecting) stopConnecting(connecting.callSid, isConnecting(callSid) ? limit : undefined);
   const timer = setTimeout(() => {
     stopConnecting(callSid);
     onTimeout();
   }, limitMs);
-  connecting = { callSid, timer };
+  connecting ??= { callSid, timers: new Map() };
+  connecting.timers.set(limit, timer);
 };
 
 /** Calls that the Arqos server controls; upstream's thunks delegate to these. */

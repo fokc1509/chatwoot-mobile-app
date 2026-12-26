@@ -7,6 +7,7 @@ import type {
   ArqosConnectResult,
   ArqosPendingCall,
 } from './arqosCallTypes';
+import { ARQOS_PICKUP } from './arqosPickupContract';
 
 // Call requests handle their own errors (see classifyArqosCallError).
 // An expired session is still handled by the API interceptor, which logs out.
@@ -79,8 +80,10 @@ export class ArqosCallService {
       return { kind: 'permission_required', inboxId: data.inbox_id };
     }
     if (!data.call_id) throw new Error('The server returned no call id');
-    const kind = data.provider === 'meta' ? 'ringing' : 'other_provider';
-    return { kind, callId: data.call_id, inboxId: data.inbox_id };
+    const call = { callId: data.call_id, inboxId: data.inbox_id };
+    if (data.provider !== 'meta') return { kind: 'other_provider', ...call };
+    const hasPickupEvent = data[ARQOS_PICKUP.responseFlag] === true;
+    return { kind: 'ringing', ...call, ...(hasPickupEvent ? { hasPickupEvent } : {}) };
   }
 
   /** Takes the call and sends the SDP answer; 409 when it no longer rings. */

@@ -2,6 +2,7 @@ import type {
   ArqosAnswerEvent,
   ArqosIncomingEvent,
   ArqosPermissionUpdateEvent,
+  ArqosPickupEvent,
   ArqosTerminatedEvent,
   ArqosWithdrawnEvent,
 } from '@/services/voice/arqos/arqosCallTypes';
@@ -14,7 +15,11 @@ import { showToast } from '@/utils/toastUtils';
 import { findOutboundCall, stopConnecting } from './arqosCallActions';
 import { arqosCallEvents } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
-import { applyOutboundAnswer, applyPermissionUpdate } from './arqosOutboundActions';
+import {
+  applyOutboundAnswer,
+  applyOutboundPickup,
+  applyPermissionUpdate,
+} from './arqosOutboundActions';
 import { endedByServer } from './arqosSystemEnd';
 import { addCall, dismissCall, markCallDismissed, removeCall } from './callSlice';
 
@@ -72,6 +77,15 @@ export const arqosCallHandlers = {
 
   answer(store: Store, event: ArqosAnswerEvent) {
     applyOutboundAnswer(store, event);
+  },
+
+  accepted(store: Store, event: ArqosPickupEvent) {
+    applyOutboundPickup(store, event);
+  },
+
+  // The screen already shows the call as ringing.
+  ringing(event: ArqosPickupEvent) {
+    callLogger.debug('arqos ringing', event.call_id);
   },
 
   permissionUpdate(store: Store, event: ArqosPermissionUpdateEvent) {

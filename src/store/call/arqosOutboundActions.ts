@@ -8,6 +8,7 @@ import type {
   ArqosAnswerEvent,
   ArqosConnectResult,
   ArqosPermissionUpdateEvent,
+  ArqosPickupEvent,
 } from '@/services/voice/arqos/arqosCallTypes';
 import { arqosOutboundCall, fixAnswerSetup } from '@/services/voice/arqos/arqosOutbound';
 import { callEngine } from '@/services/voice/callEngine';
@@ -24,6 +25,7 @@ import { reportOutboundFailure } from '@/utils/voiceCallFeedback';
 import {
   arqosCallActions,
   findOutboundCall,
+  isConnecting,
   startConnecting,
   stopConnecting,
 } from './arqosCallActions';
@@ -45,7 +47,7 @@ import {
 } from './callSelectors';
 import { addCall, markLocalCall, setCallActive, setPlacingCall } from './callSlice';
 import type { CallerSnapshot } from './callTypes';
-import { holdEarlyAnswer, takeEarlyOutboundEvents } from './earlyOutboundEvents';
+import { holdEarlyAccept, holdEarlyAnswer, takeEarlyOutboundEvents } from './earlyOutboundEvents';
 
 type Store = { dispatch: AppDispatch; getState: () => RootState };
 
@@ -72,7 +74,14 @@ const TEXTS = 'CONVERSATION.CALLS.ARQOS';
 const notify = (key: string) => showToast({ message: i18n.t(key) });
 
 // The last call this device placed. Its other devices get the same events.
-let placed: { callSid: string; isAnswered: boolean } | null = null;
+let placed: {
+  callSid: string;
+  isAnswered: boolean;
+  isAudioConnected: boolean;
+  isPickedUp: boolean;
+  // Otherwise the server never tells, and the connected audio counts as the pickup.
+  hasPickupEvent: boolean;
+} | null = null;
 
 const isStillPlaced = (state: RootState, callSid: string) =>
   placed?.callSid === callSid && !!findOutboundCall(state, callSid);
@@ -82,6 +91,41 @@ const endWithNotice = ({ dispatch }: Pick<Store, 'dispatch'>, callSid: string, k
   stopConnecting(callSid);
   notify(`${TEXTS}.${key}`);
   dispatch(arqosCallActions.end(callSid));
+};
+
+const failToConnect = (store: Store, callSid: string) => {
+  if (isStillPlaced(store.getState(), callSid)) endWithNotice(store, callSid, 'CONNECT_FAILED');
+};
+
+/** Once the contact picked up and the audio is connected, in either order. */
+const activateWhenReady = ({ dispatch, getState }: Store, callSid: string) => {
+  if (!placed?.isAudioConnected || (placed.hasPickupEvent && !placed.isPickedUp)) return;
+  stopConnecting(callSid);
+  dispatch(setCallActive(callSid));
+  keepAudioChoices(getState);
+};
+
+/** The contact picked up. Kept when it overtakes the response of `connect`. */
+export const applyOutboundPickup = (
+  store: Store,
+  { call_id: callSid }: Pick<ArqosPickupEvent, 'call_id'>,
+) => {
+  const state = store.getState();
+  if (!placed || !isStillPlaced(state, callSid)) {
+    const isPlacing = selectPlacingCall(state)?.backend === 'arqos';
+    callLogger.debug(`arqos pickup: ${isPlacing ? 'kept' : 'ignored'}`, callSid);
+    if (isPlacing) holdEarlyAccept(callSid);
+    return;
+  }
+  if (!placed.hasPickupEvent || placed.isPickedUp) return;
+  placed.isPickedUp = true;
+  callLogger.debug('arqos pickup: applied', callSid);
+  // The audio may already have a limit, from the answer. Set before the other one is dropped.
+  if (!placed.isAudioConnected && !isConnecting(callSid, 'audio')) {
+    startConnecting(callSid, () => failToConnect(store, callSid));
+  }
+  stopConnecting(callSid, 'ring');
+  activateWhenReady(store, callSid);
 };
 
 /** Meta's answer: the audio may connect. Kept when it overtakes the response of `connect`. */
@@ -100,11 +144,10 @@ export const applyOutboundAnswer = (
   if (placed.isAnswered) return;
   placed.isAnswered = true;
   callLogger.debug('arqos answer: applied', callSid);
-  const fail = () => {
-    if (isStillPlaced(store.getState(), callSid)) endWithNotice(store, callSid, 'CONNECT_FAILED');
-  };
-  // From here this limit replaces the one on the ringing.
-  startConnecting(callSid, fail);
+  const fail = () => failToConnect(store, callSid);
+  if (!isConnecting(callSid, 'audio')) startConnecting(callSid, fail);
+  // Without the pickup event, the limit on the audio replaces the one on the ringing.
+  if (!placed.hasPickupEvent) stopConnecting(callSid, 'ring');
   callEngine.whatsapp.applyAnswer(fixAnswerSetup(sdp)).catch(fail);
 };
 
@@ -159,7 +202,11 @@ const place = async (
   const media = callEngine.session();
   const releaseMedia = () => callEngine.hangup('whatsapp', media).catch(() => {});
 
-  const ring = async (callSid: string, callInboxId: number): Promise<StartArqosCallResult> => {
+  const ring = async ({
+    callId: callSid,
+    inboxId: callInboxId,
+    hasPickupEvent = false,
+  }: Extract<ArqosConnectResult, { kind: 'ringing' }>): Promise<StartArqosCallResult> => {
     outboundEnd.remember(callSid, { ...target, inboxId: callInboxId });
     const call = arqosOutboundCall({ ...target, callId: callSid, inboxId: callInboxId, caller });
     if (isCancelled()) {
@@ -176,14 +223,20 @@ const place = async (
       return 'cancelled';
     }
     log('ringing', callSid);
-    placed = { callSid, isAnswered: false };
+    placed = {
+      callSid,
+      isAnswered: false,
+      isAudioConnected: false,
+      isPickedUp: false,
+      hasPickupEvent,
+    };
     setWebrtcConnectedHandler(() => {
       // The handler outlives this call; a newer session is not its audio.
-      if (callEngine.session() !== media || !isStillPlaced(getState(), callSid)) return;
+      if (callEngine.session() !== media || !placed || !isStillPlaced(getState(), callSid)) return;
       log('audio connected', callSid);
-      stopConnecting(callSid);
-      dispatch(setCallActive(callSid));
-      keepAudioChoices(getState);
+      placed.isAudioConnected = true;
+      stopConnecting(callSid, 'audio');
+      activateWhenReady({ dispatch, getState }, callSid);
     });
     dispatch(permissionCleared(target));
     dispatch(markLocalCall(callSid));
@@ -195,10 +248,12 @@ const place = async (
         if (isStillPlaced(getState(), callSid)) endWithNotice({ dispatch }, callSid, 'NO_ANSWER');
       },
       RING_LIMIT_MS,
+      'ring',
     );
-    const { sdpAnswer } = takeEarlyOutboundEvents(callSid);
+    const { sdpAnswer, accepted } = takeEarlyOutboundEvents(callSid);
     if (sdpAnswer)
       applyOutboundAnswer({ dispatch, getState }, { call_id: callSid, sdp: sdpAnswer });
+    if (accepted) applyOutboundPickup({ dispatch, getState }, { call_id: callSid });
     return 'ringing';
   };
 
@@ -221,7 +276,7 @@ const place = async (
       if (kind !== 'session') notify(`${TEXTS}.OUTBOUND_FAILED`);
       return 'failed';
     }
-    if (result.kind === 'ringing') return ring(result.callId, result.inboxId);
+    if (result.kind === 'ringing') return ring(result);
     if (result.kind === 'other_provider') {
       const { callId: callSid, inboxId: callInboxId } = result;
       log('placed through another provider', callSid);

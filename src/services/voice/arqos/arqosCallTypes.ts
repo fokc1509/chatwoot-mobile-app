@@ -1,3 +1,5 @@
+import type { ARQOS_PICKUP } from './arqosPickupContract';
+
 // Call contract of the Arqos server (cw-arqos `arqos_whatsapp_calls_controller.rb`, `call_ringer.rb`).
 // Realtime events and HTTP responses both arrive with the server's snake_case keys.
 
@@ -39,6 +41,13 @@ export type ArqosAnswerEvent = {
   account_id: number;
 };
 
+/** `ARQOS_PICKUP` events of a call this user made, sent to all their devices. */
+export type ArqosPickupEvent = {
+  call_id: string;
+  conversation_id: number;
+  account_id: number;
+};
+
 /** `whatsapp_call.permission_update`: the contact answered the request to be called. */
 export type ArqosPermissionUpdateEvent = {
   conversation_id: number;
@@ -55,10 +64,12 @@ export type ArqosConnectResponse = {
   conversation_id: number;
   inbox_id: number;
   provider?: string;
+  [ARQOS_PICKUP.responseFlag]?: boolean;
 };
 
 export type ArqosConnectResult =
-  | { kind: 'ringing'; callId: string; inboxId: number }
+  // `hasPickupEvent`: the server will tell when the contact picks up.
+  | { kind: 'ringing'; callId: string; inboxId: number; hasPickupEvent?: boolean }
   // Placed without the audio of this device: the contact would hear nothing.
   | { kind: 'other_provider'; callId: string; inboxId: number }
   | { kind: 'permission_required'; inboxId: number };

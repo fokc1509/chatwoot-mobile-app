@@ -830,6 +830,227 @@ describe('the ring limit', () => {
   });
 });
 
+describe('the moment the contact picks up', () => {
+  const NEW_SERVER: ArqosConnectResult = { ...RINGING, hasPickupEvent: true };
+  const event = { call_id: SID, account_id: 1, conversation_id: 42 };
+  const accepted = (callId = SID) =>
+    arqosCallHandlers.accepted(store, { ...event, call_id: callId });
+  const isActive = () => calls().calls[0]?.isActive;
+
+  it('is unknown to an old server: active once the audio connects, whatever else arrives', async () => {
+    await start();
+    accepted();
+    answer();
+    expect(isActive()).toBe(false);
+    connectAudio();
+    expect(isActive()).toBe(true);
+    await wait(120_000);
+    expect(isActive()).toBe(true);
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+
+  describe('with a server that tells it', () => {
+    beforeEach(() => service.connect.mockResolvedValue(NEW_SERVER));
+
+    it('starts the call when the audio was already connected', async () => {
+      await start();
+      await run(callActions.toggleMute());
+      answer();
+      connectAudio();
+      await wait(30_000);
+      expect(calls().calls[0]).toMatchObject({ isActive: false });
+      expect(calls().calls[0].activeSince).toBeUndefined();
+      engine.setMuted.mockClear();
+      accepted();
+      expect(calls().calls[0]).toMatchObject({ isActive: true, activeSince: Date.now() });
+      await flush();
+      expect(engine.setMuted).toHaveBeenLastCalledWith(true);
+      await wait(120_000);
+      expect(isActive()).toBe(true);
+      expect(showToast).not.toHaveBeenCalled();
+      expect(service.terminate).not.toHaveBeenCalled();
+    });
+
+    it('starts the call when the audio connects afterwards', async () => {
+      await start();
+      answer();
+      accepted();
+      expect(isActive()).toBe(false);
+      await wait(5_000);
+      connectAudio();
+      expect(calls().calls[0]).toMatchObject({ isActive: true, activeSince: Date.now() });
+      await wait(120_000);
+      expect(isActive()).toBe(true);
+      expect(service.terminate).not.toHaveBeenCalled();
+    });
+
+    it('counts when it overtakes the response of connect', async () => {
+      const response = deferred<ArqosConnectResult>();
+      service.connect.mockReturnValueOnce(response.promise);
+      const starting = start();
+      await flush();
+      answer();
+      accepted();
+      response.resolve(NEW_SERVER);
+      await starting;
+      expect(isActive()).toBe(false);
+      connectAudio();
+      expect(isActive()).toBe(true);
+    });
+
+    it('counts once', async () => {
+      await start();
+      answer();
+      accepted();
+      await wait(15_000);
+      // Neither restarts the limit on the audio nor the timer.
+      accepted();
+      connectAudio();
+      const since = calls().calls[0].activeSince;
+      await wait(3_000);
+      accepted();
+      expect(calls().calls[0].activeSince).toBe(since);
+      await wait(60_000);
+      expect(isActive()).toBe(true);
+    });
+
+    it('is ignored for a call that this device did not place', async () => {
+      accepted('wacid.web');
+      await start();
+      answer();
+      connectAudio();
+      accepted('wacid.web');
+      expect(calls().calls).toHaveLength(1);
+      expect(isActive()).toBe(false);
+    });
+
+    it('is ignored once the call is over here, also for the next call', async () => {
+      await start();
+      answer();
+      connectAudio();
+      await run(callActions.rejectIncomingCall(SID));
+      accepted();
+      expect(calls().calls).toEqual([]);
+      service.connect.mockResolvedValueOnce({ ...NEW_SERVER, callId: 'wacid.2' });
+      await start();
+      answer({ call_id: 'wacid.2' });
+      connectAudio();
+      accepted();
+      expect(isActive()).toBe(false);
+      // The limits of the first call are gone too.
+      await wait(59_999);
+      expect(calls().calls).toHaveLength(1);
+      await wait(1);
+      expect(service.terminate.mock.calls).toEqual([
+        [7, SID, 1],
+        [7, 'wacid.2', 1],
+      ]);
+      expect(showToast.mock.calls).toEqual([[text('NO_ANSWER')]]);
+    });
+
+    it('ends the call when it does not come in 60 seconds, even with audio', async () => {
+      await start();
+      await wait(10_000);
+      answer();
+      connectAudio();
+      await wait(49_999);
+      expect(service.terminate).not.toHaveBeenCalled();
+      await wait(1);
+      expectTerminated();
+      expectIdle();
+      expect(showToast.mock.calls).toEqual([[text('NO_ANSWER')]]);
+    });
+
+    it('is still limited to 60 seconds when the answer comes late', async () => {
+      await start();
+      await wait(50_000);
+      answer();
+      await wait(10_000);
+      expectTerminated();
+      expect(showToast.mock.calls).toEqual([[text('NO_ANSWER')]]);
+    });
+
+    it.each([
+      ['before the answer', () => accepted(), () => answer()],
+      ['after the answer', () => answer(), () => accepted()],
+    ])('gives the audio 20 seconds when it comes %s', async (_, first, second) => {
+      await start();
+      first();
+      await wait(5_000);
+      second();
+      await wait(14_999);
+      expect(calls().calls).toHaveLength(1);
+      await wait(1);
+      expectTerminated();
+      expectIdle();
+      expect(showToast.mock.calls).toEqual([[text('CONNECT_FAILED')]]);
+    });
+
+    it('gives the audio 20 seconds when no answer ever comes', async () => {
+      await start();
+      await wait(50_000);
+      accepted();
+      await wait(19_999);
+      expect(calls().calls).toHaveLength(1);
+      await wait(1);
+      expectTerminated();
+      expect(showToast.mock.calls).toEqual([[text('CONNECT_FAILED')]]);
+    });
+
+    it('keeps the limit on the audio while the phone rings', async () => {
+      await start();
+      answer();
+      await wait(20_000);
+      expectTerminated();
+      expect(showToast.mock.calls).toEqual([[text('CONNECT_FAILED')]]);
+    });
+
+    it('may never come: the contact refuses', async () => {
+      await start();
+      answer();
+      connectAudio();
+      terminated();
+      expectIdle();
+      accepted();
+      await wait(60_000);
+      expect(showToast.mock.calls).toEqual([[text('ENDED')]]);
+      expect(service.terminate).not.toHaveBeenCalled();
+    });
+
+    it('may never come: the user gives up', async () => {
+      await start();
+      answer();
+      connectAudio();
+      await systemCall.end(store, calls().calls[0]);
+      await wait(60_000);
+      expectTerminated();
+      expectIdle();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('may never come: the connection is lost', async () => {
+      await start();
+      answer();
+      connectAudio();
+      engine.hasConnectionFailed.mockReturnValue(true);
+      loseConnection();
+      await wait(60_000);
+      expectTerminated();
+      expectIdle();
+      expect(showToast.mock.calls).toEqual([[text('CONNECT_FAILED')]]);
+    });
+
+    it('is not mistaken for the phone ringing', async () => {
+      await start();
+      answer();
+      connectAudio();
+      const before = calls();
+      arqosCallHandlers.ringing(event);
+      expect(calls()).toEqual(before);
+    });
+  });
+});
+
 describe('ended by the contact', () => {
   it('says so when the event overtakes the response of connect', async () => {
     const response = deferred<ArqosConnectResult>();

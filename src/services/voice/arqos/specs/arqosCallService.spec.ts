@@ -145,6 +145,22 @@ describe('ArqosCallService', () => {
       expect(readDeviceId).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [true, { hasPickupEvent: true }],
+      [false, {}],
+    ])('tells if the server will say when the contact picks up (%p)', async (flag, expected) => {
+      post.mockResolvedValueOnce({
+        status: 200,
+        data: { call_id: 'c1', inbox_id: 7, provider: 'meta', pickup_event: flag },
+      });
+      await expect(connect()).resolves.toStrictEqual({
+        kind: 'ringing',
+        callId: 'c1',
+        inboxId: 7,
+        ...expected,
+      });
+    });
+
     it('tells when the contact has to allow the call first', async () => {
       post.mockResolvedValueOnce({
         status: 202,

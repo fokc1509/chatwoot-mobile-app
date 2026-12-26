@@ -4,6 +4,7 @@ import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { attachCallSessionCore } from '@/services/voice/callSessionCore';
 import { pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall } from '@/services/voice/systemCall';
+import * as engineModule from '@/services/voice/webrtcEngine';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { store } from '@/store';
 import { arqosOutboundActions } from '@/store/call/arqosOutboundActions';
@@ -304,6 +305,25 @@ test('an answer to a call made here reaches its audio, and one from elsewhere do
   await settle();
   expect(calls()).toMatchObject({ calls: [], localCallSid: null });
   expect((await lastTrack()).stop).toHaveBeenCalled();
+});
+
+test('the contact picking up reaches the call, and their phone ringing changes nothing', async () => {
+  const setHandler = jest.spyOn(engineModule, 'setWebrtcConnectedHandler');
+  (ArqosCallService.connect as jest.Mock).mockResolvedValueOnce({
+    kind: 'ringing',
+    callId: 'wacid.out',
+    inboxId: 7,
+    hasPickupEvent: true,
+  });
+  await store
+    .dispatch(arqosOutboundActions.start({ accountId: 1, conversationDisplayId: 42, inboxId: 7 }))
+    .unwrap();
+  setHandler.mock.lastCall![0]!();
+  setHandler.mockRestore();
+  send('whatsapp_call.ringing', { call_id: 'wacid.out' });
+  expect(calls().calls[0].isActive).toBe(false);
+  send('whatsapp_call.accepted', { call_id: 'wacid.out' });
+  expect(calls().calls[0].isActive).toBe(true);
 });
 
 test('an answer to a permission request reaches the store', async () => {

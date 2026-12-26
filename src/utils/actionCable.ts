@@ -59,6 +59,7 @@ import { activeMediaProvider, callEngine } from '@/services/voice/callEngine';
 import { cancelJoin, pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall, systemEndReason } from '@/services/voice/systemCall';
 
+import { ARQOS_PICKUP } from '@/services/voice/arqos/arqosPickupContract';
 import { arqosCallHandlers } from '@/store/call/arqosCallHandlers';
 import { arqosCallSync } from '@/store/call/arqosCallSync';
 import { callActions } from '@/store/call/callActions';
@@ -103,6 +104,8 @@ class ActionCableConnector extends BaseActionCableConnector {
       'whatsapp_call.terminated': data =>
         arqosCallHandlers.terminated(store, data, this.hangupIfLocal),
       'whatsapp_call.answer': data => arqosCallHandlers.answer(store, data),
+      [ARQOS_PICKUP.acceptedEvent]: data => arqosCallHandlers.accepted(store, data),
+      [ARQOS_PICKUP.ringingEvent]: data => arqosCallHandlers.ringing(data),
       'whatsapp_call.permission_update': data => arqosCallHandlers.permissionUpdate(store, data),
 
       // TODO: Handle all these events later
