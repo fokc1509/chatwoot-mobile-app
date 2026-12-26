@@ -7,6 +7,7 @@ import { callLogger } from '@/services/voice/callLogger';
 import { systemCall, systemEndReason } from '@/services/voice/systemCall';
 import type { AppDispatch, RootState } from '@/store';
 
+import { stopConnecting } from './arqosCallActions';
 import { arqosCallEvents } from './arqosCallEvents';
 import { addCall, markCallDismissed, removeCall } from './callSlice';
 
@@ -48,6 +49,7 @@ export const arqosCallHandlers = {
     if (decision.action === 'ignore') return;
     const { callSid } = decision;
     systemCall.endedBySid(store, callSid, systemEndReason(store, callSid, event.status));
+    stopConnecting(callSid);
     if (decision.action === 'end-local') hangupIfLocal(callSid);
     store.dispatch(removeCall(callSid));
   },

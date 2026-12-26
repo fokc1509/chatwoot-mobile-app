@@ -9,7 +9,7 @@ import { callLogger } from '@/services/voice/callLogger';
 import { isJoinCancelled, isSessionClosing } from '@/services/voice/pendingJoins';
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
 import type { RootState } from '@/store';
-import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
+import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
@@ -37,6 +37,12 @@ import type { LiveCall } from './callTypes';
 // A timer may fire slightly before the deadline it was set for.
 const DEADLINE_TOLERANCE_MS = 250;
 
+const CLAIM_LOOKUP_TRIES = 3;
+const CLAIM_LOOKUP_INTERVAL_MS = 3_000;
+const CONNECT_TIMEOUT_MS = 20_000;
+
+const CONNECT_FAILED = 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED';
+
 const findArqosCall = (state: RootState, callSid: string) =>
   selectCalls(state).find(call => call.callSid === callSid && call.backend === 'arqos');
 
@@ -53,6 +59,56 @@ const requestQuietly = async (request: CallRequest, call: LiveCall) => {
   } catch (error) {
     callLogger.debug(`arqos ${request}: failed (${getHttpStatus(error)})`, call.callSid);
   }
+};
+
+/**
+ * For a claim that got no response: the server may have given the call to this user, and then
+ * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
+ */
+const endIfClaimed = async (call: LiveCall, getState: () => RootState) => {
+  const { conversationDisplayId, callSid, accountId } = call;
+  const userId = selectUserId(getState());
+  if (!conversationDisplayId || !userId) return;
+  for (let attempt = 1; attempt <= CLAIM_LOOKUP_TRIES; attempt += 1) {
+    /* eslint-disable no-await-in-loop */
+    if (attempt > 1) await new Promise(resolve => setTimeout(resolve, CLAIM_LOOKUP_INTERVAL_MS));
+    if (selectUserId(getState()) !== userId) return;
+    try {
+      const state = await ArqosCallService.callState(conversationDisplayId, accountId);
+      const isMine = state.call_sid === callSid && Number(state.call_agent_id) === userId;
+      callLogger.debug(`arqos claim lookup: ${isMine ? state.call_status : 'not mine'}`, callSid);
+      if (isMine && state.call_status === 'in-progress') {
+        await requestQuietly('terminate', call);
+        return;
+      }
+      // Still ringing here: the claim may be on its way.
+      if (!isMine || state.call_status !== 'ringing') return;
+    } catch (error) {
+      callLogger.debug(`arqos claim lookup: failed (${getHttpStatus(error)})`, callSid);
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+};
+
+// The claimed call whose audio has not connected yet.
+let connecting: { callSid: string; timer: ReturnType<typeof setTimeout> } | null = null;
+
+const isConnecting = (callSid: string) => connecting?.callSid === callSid;
+
+/** Drops the limit on the time a claimed call has to connect. */
+export const stopConnecting = (callSid: string) => {
+  if (!connecting || !isConnecting(callSid)) return;
+  clearTimeout(connecting.timer);
+  connecting = null;
+};
+
+const startConnecting = (callSid: string, onTimeout: () => void) => {
+  if (connecting) stopConnecting(connecting.callSid);
+  const timer = setTimeout(() => {
+    stopConnecting(callSid);
+    onTimeout();
+  }, CONNECT_TIMEOUT_MS);
+  connecting = { callSid, timer };
 };
 
 /** Calls that the Arqos server controls; upstream's thunks delegate to these. */
@@ -116,6 +172,7 @@ export const arqosCallActions = {
             if (callEngine.session() !== media) return;
             log('audio connected');
             connected = true;
+            stopConnecting(callSid);
             confirmWhenReady();
           });
           const sdpAnswer = await answering;
@@ -125,15 +182,22 @@ export const arqosCallActions = {
               await ArqosCallService.preAccept(inboxId, callSid, sdpAnswer, call.accountId);
               claimed = true;
             } catch (error) {
-              if (isAbandoned()) throw error;
+              const isUnanswered = getHttpStatus(error) === undefined && !isCanceledError(error);
+              if (isAbandoned()) {
+                if (!isUnanswered) throw error;
+                log('abandoned (claim without a response)');
+                endIfClaimed(call, getState);
+                await drop();
+                return { status: 'already_ended' };
+              }
               const kind = isCanceledError(error) ? 'session' : classifyArqosCallError(error);
               log(`claim refused: ${kind} (${getHttpStatus(error)})`);
-              // Never claimed, so there is nothing to end on the server.
+              if (isUnanswered) endIfClaimed(call, getState);
               await drop(
                 {
                   gone: 'CONVERSATION.CALLS.ARQOS.GONE',
                   forbidden: 'ERRORS.NOT_ALLOWED',
-                  failed: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED',
+                  failed: CONNECT_FAILED,
                   session: undefined,
                 }[kind],
               );
@@ -148,10 +212,9 @@ export const arqosCallActions = {
               dispatch(clearLocalCall(callSid));
               throw error;
             }
-            // Past the deadline the call may already ring for another agent.
-            const ownsTurn = !call.ringExpiresAt || call.ringExpiresAt > Date.now();
-            await drop('CONVERSATION.CALLS.ARQOS.CONNECT_FAILED');
-            if (ownsTurn) await requestQuietly('terminate', call);
+            await drop(CONNECT_FAILED);
+            // Not claimed: ending it would hang up on a contact the next agent can still answer.
+            await requestQuietly('pass', call);
             return { status: 'already_ended' };
           }
         }
@@ -172,13 +235,22 @@ export const arqosCallActions = {
         // Upstream ends a lost connection only for an active call, and the engine reports it once.
         if (webrtcEngine.hasConnectionFailed()) {
           log('audio failed before the claim returned');
-          await drop('CONVERSATION.CALLS.ARQOS.CONNECT_FAILED');
+          await drop(CONNECT_FAILED);
           await requestQuietly('terminate', call);
           return { status: 'already_ended' };
         }
 
         log('claimed');
         dispatch(setCallActive(callSid));
+        if (!connected) {
+          startConnecting(callSid, () => {
+            const isCurrent = selectActiveCall(getState())?.callSid === callSid;
+            if (!isCurrent || callEngine.session() !== media) return;
+            log('audio did not connect in time');
+            notify(CONNECT_FAILED);
+            dispatch(arqosCallActions.end(callSid));
+          });
+        }
         confirmWhenReady();
         await keepAudioChoices(getState);
         return { status: 'joined' };
@@ -209,6 +281,9 @@ export const arqosCallActions = {
     async (callSid, { getState, dispatch }) => {
       const call = selectActiveCall(getState());
       if (call?.backend !== 'arqos' || (callSid && call.callSid !== callSid)) return;
+      // Upstream ends a lost connection through here, without a notice.
+      if (isConnecting(call.callSid) && webrtcEngine.hasConnectionFailed()) notify(CONNECT_FAILED);
+      stopConnecting(call.callSid);
       const ending = requestQuietly('terminate', call);
       dispatch(markCallDismissed(call.callSid));
       dispatch(clearActiveCall());

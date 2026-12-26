@@ -6,6 +6,7 @@ import { pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall } from '@/services/voice/systemCall';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { store } from '@/store';
+import { callActions } from '@/store/call/callActions';
 import { setSystemUuid } from '@/store/call/callSlice';
 
 import native from '../../../modules/chatwoot-calls/src/ChatwootCallsModule';
@@ -129,6 +130,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  await store.dispatch(callActions.endCall());
   connection.disconnect();
   detach();
   await webrtcEngine.hangup();

@@ -31,5 +31,16 @@ export type ArqosTerminatedEvent = {
   account_id: number;
 };
 
+/**
+ * Call data in the conversation's `additional_attributes` (`call_ringer.rb`,
+ * `call_status_service.rb`). The agent is the one it rings for, then the one who answered.
+ */
+export type ArqosCallState = {
+  call_sid?: string | null;
+  // ringing, in-progress, or a final status.
+  call_status?: string | null;
+  call_agent_id?: number | null;
+};
+
 /** Item of `GET whatsapp_calls/pending`; `ring_seconds` is the time left. */
 export type ArqosPendingCall = ArqosIncomingEvent & { direction?: string };

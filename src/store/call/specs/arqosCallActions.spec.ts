@@ -4,9 +4,9 @@ import type { AppDispatch } from '@/store';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { cancelJoin, trackJoin } from '@/services/voice/pendingJoins';
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
-import { showToast } from '@/utils/toastUtils';
+import { showToast as toast } from '@/utils/toastUtils';
 
-import callReducer, { addCall, removeCall } from '../callSlice';
+import callReducer, { addCall, clearLocalCall, removeCall } from '../callSlice';
 import { callActions } from '../callActions';
 import { arqosCallActions } from '../arqosCallActions';
 import { CallService } from '../callService';
@@ -22,6 +22,7 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     accept: jest.fn(),
     pass: jest.fn(),
     terminate: jest.fn(),
+    callState: jest.fn(),
   },
 }));
 jest.mock('@/services/voice/webrtcEngine', () => ({
@@ -50,6 +51,7 @@ jest.mock('../callService', () => ({
 
 const SID = 'wacid.1';
 const service = ArqosCallService as jest.Mocked<typeof ArqosCallService>;
+const showToast = toast as jest.MockedFunction<typeof toast>;
 const engine = webrtcEngine as jest.Mocked<typeof webrtcEngine>;
 
 let steps: string[] = [];
@@ -102,6 +104,7 @@ const expectClean = (calls: ReturnType<ReturnType<typeof build>['calls']>) => {
 };
 
 beforeEach(() => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   jest.clearAllMocks();
   steps = [];
   connect = () => {};
@@ -112,6 +115,7 @@ beforeEach(() => {
   service.accept.mockReset().mockImplementation(step('accept'));
   service.pass.mockReset().mockImplementation(step('pass'));
   service.terminate.mockReset().mockImplementation(step('terminate'));
+  service.callState.mockReset().mockResolvedValue({});
   engine.hangup.mockReset().mockImplementation(step('hangup'));
   engine.hasConnectionFailed.mockReset().mockReturnValue(false);
   engine.createAnswer.mockReset().mockImplementation(async () => {
@@ -124,6 +128,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   Object.values(CallService).forEach(request => expect(request).not.toHaveBeenCalled());
 });
 
@@ -247,24 +252,16 @@ describe('answer failures', () => {
     expect(service.terminate).not.toHaveBeenCalled();
   });
 
-  it('ends the call on the server when the audio cannot be prepared', async () => {
+  it('passes the call on when the audio cannot be prepared', async () => {
     engine.createAnswer.mockRejectedValueOnce(new Error('bad offer'));
-    service.terminate.mockRejectedValueOnce(httpError(500));
     const { calls, answer } = build();
     await expect(answer()).resolves.toEqual({ status: 'already_ended' });
     expectClean(calls());
     expect(service.preAccept).not.toHaveBeenCalled();
-    expect(service.terminate).toHaveBeenCalledWith(7, SID, 3);
+    expect(service.pass).toHaveBeenCalledWith(7, SID, 3);
+    expect(service.terminate).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith({ message: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED' });
-  });
-
-  it('leaves the server alone when the audio fails after the turn passed', async () => {
-    engine.createAnswer.mockRejectedValueOnce(new Error('bad offer'));
-    const { calls, answer } = build(Date.now() - 1);
-    await answer();
-    expectClean(calls());
-    expect(service.terminate).not.toHaveBeenCalled();
   });
 
   it('ends a claimed call whose audio had already failed when the claim returned', async () => {
@@ -416,5 +413,199 @@ describe('pass and end', () => {
     await run(arqosCallActions.end('another'));
     expect(calls().calls).toHaveLength(1);
     expect(service.terminate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a claim without a response', () => {
+  const noResponse = Object.assign(new Error('timeout of 10000ms exceeded'), {
+    code: 'ECONNABORTED',
+  });
+  const MINE = { call_sid: SID, call_status: 'in-progress', call_agent_id: 1 };
+  const wait = async (ms: number) => {
+    jest.advanceTimersByTime(ms);
+    await flush();
+  };
+  beforeEach(() => service.preAccept.mockRejectedValueOnce(noResponse));
+
+  it('drops the call with a notice, and ends it when the server gave it to this user', async () => {
+    const lookup = deferred<typeof MINE>();
+    service.callState.mockReturnValueOnce(lookup.promise);
+    const { calls, answer } = build();
+    // Resolves with the lookup still open, so another call can be answered.
+    await expect(answer()).resolves.toEqual({ status: 'already_ended' });
+    expectClean(calls());
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ message: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED' });
+    expect(service.callState).toHaveBeenCalledWith(42, 3);
+    expect(service.terminate).not.toHaveBeenCalled();
+    lookup.resolve(MINE);
+    await flush();
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 3]]);
+    await wait(10_000);
+    expect(service.callState).toHaveBeenCalledTimes(1);
+    expect(service.pass).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['answered by someone else', { ...MINE, call_agent_id: 2 }],
+    ['another call', { ...MINE, call_sid: 'wacid.2' }],
+    ['over', { ...MINE, call_status: 'completed' }],
+    ['without call data', {}],
+  ])('sends nothing when the conversation shows a call %s', async (_, state) => {
+    service.callState.mockResolvedValue(state);
+    await build().answer();
+    await wait(3_000);
+    await wait(3_000);
+    expect(service.callState).toHaveBeenCalledTimes(1);
+    expect(service.terminate).not.toHaveBeenCalled();
+    expect(service.pass).not.toHaveBeenCalled();
+  });
+
+  it('looks again while the call still rings here: the claim may arrive late', async () => {
+    service.callState
+      .mockResolvedValueOnce({ ...MINE, call_status: 'ringing' })
+      .mockResolvedValueOnce(MINE);
+    await build().answer();
+    await wait(2_999);
+    expect(service.callState).toHaveBeenCalledTimes(1);
+    await wait(1);
+    expect(service.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up after three failed lookups', async () => {
+    service.callState.mockRejectedValue(noResponse);
+    await build().answer();
+    for (let i = 0; i < 4; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await wait(3_000);
+    }
+    expect(service.callState).toHaveBeenCalledTimes(3);
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+
+  it('makes the same lookup, without a notice or a pass, when the user had given up', async () => {
+    const claim = deferred();
+    service.preAccept.mockReset().mockReturnValueOnce(claim.promise);
+    service.callState.mockResolvedValue(MINE);
+    const { run, calls, answer } = build();
+    const joining = answer();
+    await flush();
+    cancelJoin(SID);
+    claim.reject(noResponse);
+    await joining;
+    // What upstream does once a cancelled join settles.
+    await run(callActions.rejectIncomingCall(SID)).unwrap();
+    await flush();
+    expectClean(calls());
+    expect(service.terminate).toHaveBeenCalledTimes(1);
+    expect(service.pass).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing without a conversation number', async () => {
+    const { store, answer } = build();
+    store.dispatch(removeCall(SID));
+    store.dispatch(
+      addCall({
+        callSid: SID,
+        backend: 'arqos',
+        callDirection: 'inbound',
+        inboxId: 7,
+        sdpOffer: 'v=0 offer',
+      }),
+    );
+    await answer();
+    await wait(10_000);
+    expect(service.callState).not.toHaveBeenCalled();
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+});
+
+describe('audio that never connects', () => {
+  const NOTICE = { message: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED' };
+
+  it('ends the call with a notice 20 seconds after the claim', async () => {
+    const { calls, answer } = build();
+    await answer();
+    jest.advanceTimersByTime(19_999);
+    expect(calls().calls).toHaveLength(1);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expectClean(calls());
+    expect(showToast.mock.calls).toEqual([[NOTICE]]);
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 3]]);
+  });
+
+  it.each([
+    ['before the claim returns', true],
+    ['after it', false],
+  ])('leaves a call that connected %s', async (_, early) => {
+    const claim = deferred();
+    service.preAccept.mockReturnValueOnce(claim.promise);
+    const { calls, answer } = build();
+    const joining = answer();
+    await flush();
+    if (early) connect();
+    claim.resolve();
+    await joining;
+    if (!early) connect();
+    jest.advanceTimersByTime(60_000);
+    await flush();
+    expect(calls().calls[0].isActive).toBe(true);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ended here', (test: ReturnType<typeof build>) => test.run(callActions.endCall())],
+    [
+      'ended by the contact',
+      async ({ store }: ReturnType<typeof build>) => {
+        store.dispatch(removeCall(SID));
+        store.dispatch(clearLocalCall(SID));
+      },
+    ],
+  ])('does not touch the next call when the first was %s', async (_, finish) => {
+    const test = build();
+    await test.answer();
+    jest.advanceTimersByTime(15_000);
+    await finish(test);
+    service.terminate.mockClear();
+    test.store.dispatch(
+      addCall({
+        callSid: 'wacid.2',
+        backend: 'arqos',
+        provider: 'whatsapp',
+        callDirection: 'inbound',
+        inboxId: 7,
+        sdpOffer: 'v=0 offer',
+      }),
+    );
+    await test.run(callActions.joinCall('wacid.2')).unwrap();
+    jest.advanceTimersByTime(19_000);
+    await flush();
+    expect(test.calls().calls.map(call => call.callSid)).toEqual(['wacid.2']);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['tells the user when the connection failed before it ever connected', false, [[NOTICE]]],
+    ['says nothing when a connected call is lost', true, []],
+  ])('%s', async (_, connectedOnce, notices) => {
+    const { run, answer } = build();
+    await answer();
+    if (connectedOnce) connect();
+    engine.hasConnectionFailed.mockReturnValue(true);
+    // Upstream's lost-connection handler.
+    await run(callActions.endCall()).unwrap();
+    expect(showToast.mock.calls).toEqual(notices);
+  });
+
+  it('says nothing when the user ends a call that is still connecting', async () => {
+    const { run, answer } = build();
+    await answer();
+    await run(callActions.endCall()).unwrap();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

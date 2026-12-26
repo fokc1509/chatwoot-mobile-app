@@ -1,10 +1,15 @@
 import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
 
-import type { ArqosPendingCall } from './arqosCallTypes';
+import type { ArqosCallState, ArqosPendingCall } from './arqosCallTypes';
 
 // Call requests handle their own errors (see classifyArqosCallError).
 // An expired session is still handled by the API interceptor, which logs out.
 const OPT_OUT: AccountScopedRequestConfig = { skipGlobalErrorHandler: true };
+
+// Without a limit, a lost connection would hold the call screen for as long as the system allows.
+const TIMEOUT_MS = 8_000;
+// The server calls Meta before it answers this one.
+const PRE_ACCEPT_TIMEOUT_MS = 10_000;
 
 const postCallAction = async (
   action: 'pre_accept' | 'accept' | 'pass' | 'terminate',
@@ -14,6 +19,7 @@ const postCallAction = async (
 ): Promise<void> => {
   await apiService.post(`inboxes/${inboxId}/whatsapp_calls/${action}`, body, {
     ...OPT_OUT,
+    timeout: action === 'pre_accept' ? PRE_ACCEPT_TIMEOUT_MS : TIMEOUT_MS,
     ...(accountId ? { accountId } : {}),
   });
 };
@@ -31,6 +37,15 @@ export class ArqosCallService {
       timeout: 8_000,
     });
     return response.data.calls;
+  }
+
+  /** The latest call of a conversation, by its display id. */
+  static async callState(displayId: number, accountId?: number): Promise<ArqosCallState> {
+    const response = await apiService.get<{ additional_attributes?: ArqosCallState | null }>(
+      `conversations/${displayId}`,
+      { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
+    );
+    return response.data.additional_attributes ?? {};
   }
 
   /** Takes the call and sends the SDP answer; 409 when it no longer rings. */
