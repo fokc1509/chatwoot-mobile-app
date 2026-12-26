@@ -47,6 +47,20 @@ const failingAdapter =
 const requestWith = (status: number, extra: AxiosRequestConfig = {}) =>
   apiService.get('ligacoes', { adapter: failingAdapter(status), ...extra });
 
+it('names the app as Arqos Atendimento to the server', async () => {
+  const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => ({
+    data: {},
+    status: 200,
+    statusText: '',
+    headers: {},
+    config,
+  }));
+  await apiService.get('ligacoes', { adapter });
+  const { headers } = adapter.mock.calls[0][0];
+  expect(headers['X-Chatwoot-Client-Name']).toBe('Arqos Atendimento');
+  expect(headers['User-Agent']).toMatch(/^Arqos Atendimento\//);
+});
+
 describe('APIService response interceptor', () => {
   beforeEach(() => {
     jest.clearAllMocks();
