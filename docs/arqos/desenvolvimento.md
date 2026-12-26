@@ -45,7 +45,7 @@ O ramo `feat/arqos-upstream-sync` juntou a versão 4.11.7 do app oficial do Chat
 | Android (versão de destino) | 35     | 36; o mínimo segue 24 (Android 7)                          |
 
 **Os builds de desenvolvimento antigos não servem para este ramo.** Eles têm as partes nativas do Expo 52. É preciso
-gerar builds novos (seção 3), e só com o OK do Felipe.
+gerar builds novos (seção 3), e só com o OK do responsável.
 
 O que os builds novos trazem de nativo:
 
@@ -55,10 +55,10 @@ O que os builds novos trazem de nativo:
 - **iPhone em segundo plano:** áudio e VoIP, além dos avisos comuns.
 
 **Ligações nas inboxes da Arqos (26/12/2026):** a etapa 1 (atender ligações da Meta com o app aberto) passou no
-[teste no iPhone](#ligações-pela-meta-teste-no-aparelho). Na etapa 2 (tocar com o app fechado), a parte do app está
-implementada no ramo `feat/arqos-ligacoes-push`; faltam a publicação do servidor, um build novo e o
-[teste no aparelho](#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho). Fazer ligação e a wzz ainda não funcionam. O que falta está em
-[fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
+[teste no iPhone](#ligações-pela-meta-teste-no-aparelho). A etapa 2 (tocar com o app fechado) foi
+[testada no iPhone](#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho) em 26/12/2026. A etapa 3 (ligar para o
+cliente) está pronta no app, à espera do build e do [teste](#ligar-para-o-cliente-pela-meta-teste-no-aparelho). A wzz não
+foi começada. O que falta está em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
 
 **O que mudou no comportamento**
 
@@ -708,14 +708,16 @@ O teste usa a **produção**. Comece pelo iPhone; o Android fica para depois.
 - **Nunca teste com o número de um cliente de verdade.** O telefone dele toca, e ele pode receber um pedido de permissão.
 - Antes de tocar em ligar, confira o nome e o número no topo da conversa.
 - **Se algo travar, desligue ou recuse no segundo celular.** Isso encerra a ligação.
-- Espere uns 10 segundos entre as ligações e anote a **hora de cada uma**.
+- Espere uns 10 segundos entre as ligações e anote a **hora de cada uma**. Se aparecer "Aguarde, a ligação anterior ainda
+  está sendo encerrada.", espere cerca de um minuto.
 
 ### O que é normal ver ao ligar
 
 - **Pedido de permissão.** Na primeira ligação para um número, a Meta costuma exigir que o cliente autorize. O telefone
   dele **não toca**: ele recebe uma mensagem do número oficial e precisa tocar para permitir. O app avisa você quando ele
   responder, e você toca em ligar **de novo**. O app não liga sozinho.
-- **Botão verde.** Depois que o cliente autoriza, o telefone no topo da conversa fica verde.
+- **Botão verde.** Depois que o cliente autoriza, o telefone no topo da conversa fica verde. É um verde
+  escuro: na dúvida, compare com uma conversa que ainda não autorizou.
 - **A tela.** Primeiro "Ligando…", depois "Chamando…" e, quando o som conecta, o tempo da ligação.
 - **O tempo pode começar a contar antes de o cliente atender.** O servidor ainda não consegue avisar o momento exato em
   que ele atende. Não conta como falha, mas anote.
@@ -759,7 +761,8 @@ veio, o texto do pedido de permissão.
 **Teste 3.3 — Você desiste enquanto chama**
 
 1. Ligue e, com o segundo celular tocando, toque no botão vermelho do iPhone.
-   **O que deve acontecer:** o segundo celular para de tocar em poucos segundos.
+   **O que deve acontecer:** o segundo celular para de tocar em poucos segundos. Se o servidor não confirmar o fim, o app
+   tenta de novo por até 45 segundos; anote se demorou.
 2. Ligue de novo e toque no botão vermelho **logo em seguida**, ainda em "Ligando…".
    **O que deve acontecer:** a tela some na hora. O segundo celular não toca, ou toca por um instante e para.
 
@@ -802,6 +805,9 @@ conversa também a você. Vale o cuidado da etapa 1: a ligação que chega
 
 Só faça se o **seu** número de teste estiver na fila. Se só houver clientes de verdade, pule e anote "não testado".
 
+**Antes, confirme que a inbox da fila liga pela Meta.** Se ela usar a wzz, cada toque em "Ligar" faz o telefone do cliente
+tocar por um instante antes da mensagem de falha.
+
 1. Na aba "Ligações", reserve o seu número de teste e toque em **Ligar**.
    **O que deve acontecer:** a ligação sai pelo app, como no teste 3.2, e o telefone do iPhone não abre. Se aparecer "Não
    foi possível ligar por esta inbox.", a inbox da fila pode estar sem ligação pela Meta: anote.
@@ -817,16 +823,17 @@ Fica por último e pede um número que ainda não autorizou: use o terceiro celu
 
 ### Se aparecer uma mensagem ao ligar
 
-| Mensagem                                        | O que quer dizer                                                                                                        |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| "Pedido de permissão enviado ao cliente. (…)"   | O telefone dele não tocou. Espere ele permitir e ligue de novo                                                          |
-| "O cliente não atendeu."                        | Passaram 60 segundos sem o som conectar; o app encerrou                                                                 |
-| "A ligação foi encerrada."                      | O cliente recusou, ou a ligação terminou antes de conectar                                                              |
-| "Não foi possível ligar por esta inbox."        | A inbox está sem ligação pela Meta, a Meta recusou ou a internet falhou. Confira se o segundo celular não ficou tocando |
-| "Não foi possível conectar a ligação."          | O som não conectou, e o app encerrou a ligação                                                                          |
-| "Lead sem telefone cadastrado."                 | O lead da fila não tem telefone; o app não tentou ligar                                                                 |
-| "Seu perfil não permite essa ação."             | O seu usuário não tem acesso à conversa                                                                                 |
-| "O microfone está desativado para o aplicativo" | Ative o microfone do app nos Ajustes do iPhone                                                                          |
+| Mensagem                                                  | O que quer dizer                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Pedido de permissão enviado ao cliente. (…)"             | O telefone dele não tocou. Espere ele permitir e ligue de novo                                                                                                                                                                                                                                                       |
+| "O cliente não atendeu."                                  | Passaram 60 segundos sem o som conectar; o app encerrou                                                                                                                                                                                                                                                              |
+| "A ligação foi encerrada."                                | O cliente recusou, ou a ligação terminou antes de conectar                                                                                                                                                                                                                                                           |
+| "Não foi possível ligar por esta inbox."                  | A inbox está sem ligação pela Meta, a Meta recusou ou a internet falhou. O app continua conferindo por 45 segundos e encerra a ligação que o servidor tenha feito com atraso. Se a inbox usar outro provedor (wzz), o telefone do cliente pode tocar por um instante. Confira se o segundo celular não ficou tocando |
+| "Aguarde, a ligação anterior ainda está sendo encerrada." | O app ainda confirma o fim da ligação anterior para este contato. Espere até um minuto e ligue de novo                                                                                                                                                                                                               |
+| "Não foi possível conectar a ligação."                    | O som não conectou, e o app encerrou a ligação                                                                                                                                                                                                                                                                       |
+| "Lead sem telefone cadastrado."                           | O lead da fila não tem telefone; o app não tentou ligar                                                                                                                                                                                                                                                              |
+| "Seu perfil não permite essa ação."                       | O seu usuário não tem acesso à conversa                                                                                                                                                                                                                                                                              |
+| "O microfone está desativado para o aplicativo"           | Ative o microfone do app nos Ajustes do iPhone                                                                                                                                                                                                                                                                       |
 
 ### Anote o resultado da etapa 3
 

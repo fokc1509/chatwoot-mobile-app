@@ -70,7 +70,10 @@ O que a etapa 3 faz:
 - se o cliente ainda não autorizou, o servidor manda o pedido a ele, e o app avisa quando ele responde; o corretor toca
   em ligar de novo;
 - o telefone no topo da conversa fica verde quando o cliente autorizou;
-- encerra sozinho se o som não conectar em 60 segundos.
+- encerra sozinho se o som não conectar em 60 segundos;
+- se o servidor não confirmar o fim da ligação, confere e tenta encerrar de novo: na hora e aos 5, 15 e 45 segundos;
+- encerra na hora uma ligação que o servidor tenha feito por outro provedor (wzz) e avisa que não foi possível ligar;
+- não faz outra ligação para o mesmo contato enquanto a anterior ainda está sendo encerrada; pede para aguardar.
 
 **Decisões tomadas em 26/12/2026:**
 
@@ -99,6 +102,12 @@ Adiados nas revisões da etapa 2 (casos raros):
 - **Android, app derrubado pelo sistema no meio da ligação:** desligar pela notificação não avisa o servidor, e a ligação
   pode continuar aberta para o cliente;
 - **Android, botão de mudo:** o texto "Ativar som" pode aparecer cortado em alguns celulares.
+
+Decisão pendente do dono:
+
+- **O discador do telefone ainda abre em dois lugares:** nos detalhes do contato, fora das conversas com ligação pela Meta
+  (a partir de uma conversa de outra inbox, da busca, ou quando o botão de ligar não aparece), e nos links de telefone
+  (`tel:`) dentro das mensagens. Falta decidir se saem também.
 
 ### Etapas que faltam
 
@@ -147,7 +156,8 @@ Termos usados:
   Fonte: `modules/chatwoot-calls/ios/CallKitManager.swift`.
 - **Cancelar o toque:** o app já entende o aviso "pare de tocar", usado quando outra pessoa atende.
   Fontes: os mesmos dois arquivos.
-- **Botão de ligar** no cabeçalho da conversa e nos detalhes do contato, com o discador como opção no contato.
+- **Botão de ligar** no cabeçalho da conversa e nos detalhes do contato, com o discador como opção no contato
+  (fora das conversas com ligação pela Meta).
   Fontes: `src/screens/chat-screen/components/chat-header/ChatHeaderContainer.tsx`,
   `src/screens/contact-details/utils/contactCallOptions.ts`.
 
@@ -336,7 +346,7 @@ Os tamanhos são aproximados e supõem reaproveitar as telas do app oficial e o 
 | 9b  | Se você escolher, criar uma regra nova de quem é chamado, por exemplo por horário de trabalho                                           | servidor                                        | Médio                                  | 9a; pergunta 2                       |
 | 9c  | Tempo de toque: ajustar os 15 segundos da roleta e alinhar os 60 segundos fixos do app                                                  | servidor, app (nativo), build                   | Pequeno                                | Pergunta 3                           |
 | 10  | Parar de tocar no outro aparelho do mesmo corretor quando ele atende                                                                    | servidor, painel web, app                       | Médio                                  | 2; com o app fechado, 5 e 6          |
-| 11  | Botão Ligar da Fila de Ligações usar a inbox e cair no discador se falhar                                                               | app                                             | Pequeno                                | 3 ou 4; perguntas 1 e 4              |
+| 11  | Botão Ligar da Fila de Ligações usar a inbox ~~e cair no discador se falhar~~ (superado: sem discador, decisão do dono em 26/12/2026)   | app                                             | Pequeno                                | 3 ou 4; perguntas 1 e 4              |
 | 12  | Marca e idioma: trocar logo e nome do Chatwoot e traduzir as telas nativas de chamada, hoje em inglês                                   | app (nativo), build                             | Pequeno                                | Build novo                           |
 | 13  | Testar em rede de operadora e, se o áudio da Meta falhar, contratar ou montar um servidor TURN (repassa o áudio quando a rede bloqueia) | servidor                                        | Pequeno para testar; médio se precisar | 3                                    |
 | 14  | Atualizar Expo e React Native para corrigir o consumo de memória, antes de publicar                                                     | app, build                                      | Médio                                  | Nada; melhor antes dos testes finais |
@@ -370,7 +380,7 @@ Detalhes que sustentam a tabela:
 **Ordem recomendada:** Android antes do iPhone, porque não depende da Apple. Primeiro os itens 1 e 2, depois o provedor
 que você escolher (3 ou 4), depois 5, 9b (se você escolher), 9c e 10. O item 9a pode ser feito já. O iPhone (6, 7 e 8) vem em seguida, reaproveitando tudo.
 
-## Perguntas para o Felipe
+## Perguntas para o dono
 
 1. **Quais inboxes devem tocar no app primeiro?** (Respondida em 25/12/2026: Meta primeiro; a wzz fica para depois.) Você já decidiu que Meta e wzz entram, conforme a inbox. A pergunta é
    a ordem. Se as primeiras forem só da Meta, o áudio da wzz (o item grande) pode ficar para depois. Se houver uma da
@@ -389,8 +399,7 @@ que você escolher (3 ou 4), depois 5, 9b (se você escolher), 9c e 10. O item 9
 3. **Quanto tempo deve tocar para cada corretor?** Hoje são 15 segundos. Podemos aumentar para todos ou só para quem
    será chamado no celular. Mais tempo por pessoa significa cliente esperando mais.
 4. **Se o cliente ainda não autorizou ligação pela Meta, o que o app faz?** (Respondida em 26/12/2026: não abre o
-   discador; avisa que o pedido foi enviado e avisa de novo quando o cliente responder.) Abre o discador na hora ou pergunta antes
-   ao corretor? Nos dois casos o servidor tenta enviar ao cliente a mensagem pedindo permissão.
+   discador; avisa que o pedido foi enviado e avisa de novo quando o cliente responder.) ~~Abre o discador na hora ou pergunta antes ao corretor?~~ Nos dois casos o servidor tenta enviar ao cliente a mensagem pedindo permissão.
 
 ## Pendências de publicação
 
