@@ -406,7 +406,9 @@
     "CALLS": {
       "ARQOS": {
         "GONE": "This call was already answered or passed to another agent.",
-        "CONNECT_FAILED": "Could not connect the call."
+        "CONNECT_FAILED": "Could not connect the call.",
+        "PASS": "Pass",
+        "DECLINE": "Decline"
       }
     },
     "VOICE_WIDGET": {

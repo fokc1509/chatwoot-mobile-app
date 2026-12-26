@@ -196,6 +196,7 @@ export const IncomingCallsSheet = ({
                     ) : null}
                     <View style={tailwind.style('mt-3.5 mx-4')}>
                       <IncomingCallActions
+                        call={single}
                         onDecline={declineSingle}
                         onAnswer={answerSingle}
                         answerLabel={answerLabel}

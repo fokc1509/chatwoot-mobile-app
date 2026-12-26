@@ -1,0 +1,66 @@
+import { createSelector } from '@reduxjs/toolkit';
+
+import { hasArqosMetaCalling } from '@/services/voice/arqos/arqosCallMapping';
+import type { RootState } from '@/store';
+import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
+import { selectConversationById } from '@/store/conversation/conversationSelectors';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+import type { Conversation } from '@/types';
+
+import { isBeingAnswered } from './arqosCallEvents';
+import { selectCalls } from './callSelectors';
+import type { LiveCall } from './callTypes';
+
+export const selectHasArqosMetaInbox = createSelector(selectAllInboxes, inboxes =>
+  inboxes.some(hasArqosMetaCalling),
+);
+
+/** An Arqos call rings and the user is not answering it. */
+export const isArqosCallRinging = (state: RootState, call: LiveCall) =>
+  call.backend === 'arqos' && !call.isActive && !isBeingAnswered(state, call.callSid);
+
+export const selectHasRingingArqosCall = (state: RootState) =>
+  selectCalls(state).some(call => isArqosCallRinging(state, call));
+
+/** Without an account, the call belongs to the selected one. */
+export const isInSelectedAccount = (state: RootState, call: LiveCall) =>
+  call.accountId == null || Number(call.accountId) === Number(selectCurrentUserAccountId(state));
+
+// Conversation numbers repeat across accounts, and the store only has the selected one.
+const selectArqosConversation = (state: RootState, call: LiveCall): Conversation | undefined =>
+  call.conversationDisplayId && isInSelectedAccount(state, call)
+    ? selectConversationById(state, call.conversationDisplayId)
+    : undefined;
+
+/**
+ * "Decline" only for a conversation that is known to be the user's own. Any other call came
+ * from the queue, where the button passes it on.
+ */
+export const arqosDeclineLabelKey = (
+  call: LiveCall,
+  conversation: Conversation | undefined,
+  userId: number | undefined,
+): 'CONVERSATION.CALLS.ARQOS.DECLINE' | 'CONVERSATION.CALLS.ARQOS.PASS' => {
+  const assigneeId =
+    conversation?.id === call.conversationDisplayId ? conversation?.meta?.assignee?.id : undefined;
+  return assigneeId && assigneeId === userId
+    ? 'CONVERSATION.CALLS.ARQOS.DECLINE'
+    : 'CONVERSATION.CALLS.ARQOS.PASS';
+};
+
+/** Label of the red button of an incoming call. */
+export const selectDeclineLabelKey = (state: RootState, call: LiveCall) =>
+  call.backend === 'arqos'
+    ? arqosDeclineLabelKey(call, selectArqosConversation(state, call), selectUserId(state))
+    : 'CONVERSATION.VOICE_WIDGET.REJECT_CALL';
+
+/** The conversation the call screen can open; an Arqos call needs it in the store. */
+export const selectCallConversationId = (
+  state: RootState,
+  call: LiveCall | null | undefined,
+): number | undefined =>
+  call?.backend === 'arqos' ? selectArqosConversation(state, call)?.id : call?.conversationId;
+
+/** The Arqos server has no hold, but the phone may hold the call and the user must get it back. */
+export const showsHoldControl = (call: LiveCall, isOnHold: boolean) =>
+  call.backend !== 'arqos' || isOnHold;

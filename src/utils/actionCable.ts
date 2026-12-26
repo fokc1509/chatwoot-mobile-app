@@ -60,6 +60,7 @@ import { cancelJoin, pendingJoin } from '@/services/voice/pendingJoins';
 import { systemCall, systemEndReason } from '@/services/voice/systemCall';
 
 import { arqosCallHandlers } from '@/store/call/arqosCallHandlers';
+import { arqosCallSync } from '@/store/call/arqosCallSync';
 import { callActions } from '@/store/call/callActions';
 import { clearActiveCall, clearLocalCall } from '@/store/call/callSlice';
 
@@ -108,6 +109,10 @@ class ActionCableConnector extends BaseActionCableConnector {
       // 'conversation.mentioned': this.onConversationMentioned,
       // 'first.reply.created': this.onFirstReplyCreated,
     };
+  }
+
+  protected onConnected() {
+    arqosCallSync.syncPending(store);
   }
 
   onMessageCreated = (data: Message) => {

@@ -7,6 +7,7 @@ import { Provider } from 'react-redux';
 
 import { useAppSelector } from '@/hooks';
 import { useTailwind } from '@/theme/useTailwind';
+import { selectCallConversationId } from '@/store/call/arqosCallSelectors';
 import { selectActiveCall } from '@/store/call/callSelectors';
 import { setMinimised } from '@/store/call/callSlice';
 import { store } from '@/store';
@@ -59,7 +60,7 @@ const LockScreenCall = () => {
     setLockScreenCallSurfaceVisible(ready);
   }, [ready]);
 
-  const conversationId = call?.conversationId;
+  const conversationId = useAppSelector(state => selectCallConversationId(state, call));
   const accountId = call?.accountId;
   const openConversation = useCallback(() => {
     if (conversationId) openConversationInApp(conversationId, accountId).catch(() => {});

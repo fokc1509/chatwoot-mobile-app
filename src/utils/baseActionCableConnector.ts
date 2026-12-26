@@ -72,7 +72,11 @@ class BaseActionCableConnector {
 
   private handleConnected = (): void => {
     console.log('Connected to ActionCable');
+    this.onConnected();
   };
+
+  // Runs on the first connection and on every reconnection.
+  protected onConnected(): void {}
 
   private handleDisconnected = (): void => {
     console.log('Disconnected from ActionCable');

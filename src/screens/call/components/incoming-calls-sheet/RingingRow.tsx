@@ -110,6 +110,7 @@ export const RingingRow = ({
             </Text>
           ) : null}
           <IncomingCallActions
+            call={call}
             onDecline={onDecline}
             onAnswer={onAnswer}
             answerDisabled={answerDisabled}

@@ -406,7 +406,9 @@
     "CALLS": {
       "ARQOS": {
         "GONE": "Esta ligação já foi atendida ou passou para outro corretor.",
-        "CONNECT_FAILED": "Não foi possível conectar a ligação."
+        "CONNECT_FAILED": "Não foi possível conectar a ligação.",
+        "PASS": "Passar",
+        "DECLINE": "Recusar"
       }
     },
     "VOICE_WIDGET": {

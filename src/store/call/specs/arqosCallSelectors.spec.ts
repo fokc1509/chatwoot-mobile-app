@@ -1,0 +1,99 @@
+import type { RootState } from '@/store';
+import type { Conversation } from '@/types';
+
+import {
+  arqosDeclineLabelKey,
+  selectCallConversationId,
+  selectDeclineLabelKey,
+  showsHoldControl,
+} from '../arqosCallSelectors';
+import type { LiveCall } from '../callTypes';
+
+const ME = 1;
+const PASS = 'CONVERSATION.CALLS.ARQOS.PASS';
+const DECLINE = 'CONVERSATION.CALLS.ARQOS.DECLINE';
+
+const arqosCall: LiveCall = {
+  callSid: 'wacid.1',
+  backend: 'arqos',
+  provider: 'whatsapp',
+  callDirection: 'inbound',
+  accountId: 1,
+  conversationDisplayId: 42,
+  isActive: false,
+  addedAt: 1,
+};
+const upstreamCall: LiveCall = {
+  ...arqosCall,
+  backend: undefined,
+  conversationDisplayId: undefined,
+  conversationId: 9,
+};
+const conversation = (assigneeId?: number, id = 42) =>
+  ({ id, meta: { assignee: assigneeId ? { id: assigneeId } : undefined } }) as Conversation;
+const stateWith = (conversations: Conversation[], accountId = 1) =>
+  ({
+    auth: { user: { id: ME, account_id: accountId } },
+    conversations: {
+      ids: conversations.map(entry => entry.id),
+      entities: Object.fromEntries(conversations.map(entry => [entry.id, entry])),
+    },
+  }) as unknown as RootState;
+
+describe('arqosDeclineLabelKey', () => {
+  it.each([
+    ['assigned to me', conversation(ME), DECLINE],
+    ['assigned to someone else', conversation(2), PASS],
+    ['without an assignee', conversation(), PASS],
+    ['that is unknown', undefined, PASS],
+    ['that is not the one of the call', conversation(ME, 43), PASS],
+  ])('for a conversation %s', (_, known, key) => {
+    expect(arqosDeclineLabelKey(arqosCall, known, ME)).toBe(key);
+  });
+
+  it('is Pass when the user is unknown', () => {
+    expect(arqosDeclineLabelKey(arqosCall, conversation(), undefined)).toBe(PASS);
+  });
+});
+
+describe('selectDeclineLabelKey', () => {
+  it('finds the conversation by its number', () => {
+    expect(selectDeclineLabelKey(stateWith([conversation(ME)]), arqosCall)).toBe(DECLINE);
+    expect(selectDeclineLabelKey(stateWith([]), arqosCall)).toBe(PASS);
+  });
+
+  it('does not match the same number in another account', () => {
+    expect(selectDeclineLabelKey(stateWith([conversation(ME)], 2), arqosCall)).toBe(PASS);
+  });
+
+  it('keeps the upstream label for other calls', () => {
+    const state = stateWith([conversation(ME)]);
+    expect(selectDeclineLabelKey(state, upstreamCall)).toBe(
+      'CONVERSATION.VOICE_WIDGET.REJECT_CALL',
+    );
+  });
+});
+
+describe('selectCallConversationId', () => {
+  it('opens the conversation of an Arqos call only when the app has it', () => {
+    expect(selectCallConversationId(stateWith([conversation()]), arqosCall)).toBe(42);
+    expect(selectCallConversationId(stateWith([]), arqosCall)).toBeUndefined();
+    expect(selectCallConversationId(stateWith([conversation()], 2), arqosCall)).toBeUndefined();
+  });
+
+  it('does not change other calls', () => {
+    expect(selectCallConversationId(stateWith([]), upstreamCall)).toBe(9);
+    expect(selectCallConversationId(stateWith([]), null)).toBeUndefined();
+  });
+});
+
+describe('showsHoldControl', () => {
+  it('hides hold for Arqos calls only', () => {
+    expect(showsHoldControl(arqosCall, false)).toBe(false);
+    expect(showsHoldControl(upstreamCall, false)).toBe(true);
+  });
+
+  it('lets the user resume an Arqos call that the phone put on hold', () => {
+    expect(showsHoldControl(arqosCall, true)).toBe(true);
+  });
+});

@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTailwind } from '@/theme/useTailwind';
 import i18n from '@/i18n';
+import { useAppSelector } from '@/hooks';
+import { selectCallConversationId, showsHoldControl } from '@/store/call/arqosCallSelectors';
 import type { LiveCall } from '@/store/call/callTypes';
 import type { AudioRoute } from '@/services/voice/chatwootCalls';
 import { isAwaitingTwilioContact, isOutboundCallRinging } from '@/utils/voiceCallUtils';
@@ -88,6 +90,7 @@ export const ActiveCallScreen = ({
   const tailwind = useTailwind();
   const insets = useSafeAreaInsets();
   useHardwareBackToMinimise(onLockScreen, onMinimise);
+  const conversationId = useAppSelector(state => selectCallConversationId(state, call));
 
   const hasHeadset = hasHeadsetRoute(audioRoute);
   const currentRoute = audioRoute.current;
@@ -120,7 +123,7 @@ export const ActiveCallScreen = ({
               (!isConnected || isAwaitingTwilioContact(call)) &&
               isOutboundCallRinging(call))
           }
-          onOpenConversation={call.conversationId ? onOpenConversation : undefined}
+          onOpenConversation={conversationId ? onOpenConversation : undefined}
           sidePadding={Math.max(32, sideInset)}
           bottomPadding={110 + (hasWaitingCalls ? CALL_STRIP_HEIGHT + CALL_STRIP_GAP : 0)}
         />
@@ -160,6 +163,7 @@ export const ActiveCallScreen = ({
               style={tailwind.style('p-4')}>
               {isIncoming ? (
                 <IncomingCallActions
+                  call={call}
                   onDecline={onEnd}
                   onAnswer={onAnswer ?? (() => {})}
                   declineDisabled={isEnding}
@@ -171,6 +175,7 @@ export const ActiveCallScreen = ({
                   isMuted={isMuted}
                   isOnHold={isOnHold}
                   isSpeakerOn={isSpeakerOn}
+                  showHold={showsHoldControl(call, isOnHold)}
                   isEnding={isEnding}
                   hasHeadset={hasHeadset}
                   currentRoute={currentRoute}

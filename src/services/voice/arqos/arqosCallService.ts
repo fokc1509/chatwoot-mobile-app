@@ -27,6 +27,8 @@ export class ArqosCallService {
   static async pending(): Promise<ArqosPendingCall[]> {
     const response = await apiService.get<{ calls: ArqosPendingCall[] }>('whatsapp_calls/pending', {
       ...OPT_OUT,
+      // Asked again soon; without a limit, a lost connection would hold back the next request.
+      timeout: 8_000,
     });
     return response.data.calls;
   }

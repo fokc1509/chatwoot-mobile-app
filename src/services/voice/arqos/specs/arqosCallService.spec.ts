@@ -22,7 +22,10 @@ describe('ArqosCallService', () => {
 
     await expect(ArqosCallService.pending()).resolves.toEqual(calls);
 
-    expect(get).toHaveBeenCalledWith('whatsapp_calls/pending', OPT_OUT);
+    expect(get).toHaveBeenCalledWith('whatsapp_calls/pending', {
+      ...OPT_OUT,
+      timeout: 8_000,
+    });
   });
 
   it('preAccept() posts the call id and the SDP answer', async () => {

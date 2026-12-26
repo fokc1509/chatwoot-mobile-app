@@ -4,6 +4,7 @@ import { StackActions, useNavigation } from '@react-navigation/native';
 import { TrueSheet } from '@lodev09/react-native-true-sheet';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
+import { selectCallConversationId } from '@/store/call/arqosCallSelectors';
 import { setMinimised } from '@/store/call/callSlice';
 import { selectIsCallMinimised } from '@/store/call/callSelectors';
 import { applyPendingCallAction } from '@/services/voice/callSessionCore';
@@ -28,6 +29,7 @@ export const InAppCallScreen = () => {
   }, []);
   const isMinimised = useAppSelector(selectIsCallMinimised);
   const fullScreenCall = useScreenCall();
+  const conversationId = useAppSelector(state => selectCallConversationId(state, fullScreenCall));
   useRecentsScreenshotGuard(!!fullScreenCall);
   const showing = !!fullScreenCall && !isMinimised;
 
@@ -42,7 +44,6 @@ export const InAppCallScreen = () => {
   }, [navigation, showing]);
 
   const handleOpenConversation = useCallback(() => {
-    const conversationId = fullScreenCall?.conversationId;
     if (!conversationId) return;
     hapticSelection?.();
     const targetAccountId = resolveAccountSwitch(fullScreenCall?.accountId);
@@ -58,7 +59,7 @@ export const InAppCallScreen = () => {
     const params = top?.params as { conversationId?: number } | undefined;
     if (top?.name === 'ChatScreen' && params?.conversationId === conversationId) return;
     navigation.dispatch(StackActions.push('ChatScreen', { conversationId }));
-  }, [dispatch, fullScreenCall, hapticSelection, navigation]);
+  }, [conversationId, dispatch, fullScreenCall, hapticSelection, navigation]);
 
   if (!fullScreenCall || isMinimised) return null;
   return (

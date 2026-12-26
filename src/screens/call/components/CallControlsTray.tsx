@@ -24,6 +24,7 @@ type CallControlsTrayProps = {
   isMuted: boolean;
   isOnHold: boolean;
   isSpeakerOn: boolean;
+  showHold: boolean;
   isEnding: boolean;
   hasHeadset: boolean;
   currentRoute: AudioRoute;
@@ -40,6 +41,7 @@ export const CallControlsTray = ({
   isMuted,
   isOnHold,
   isSpeakerOn,
+  showHold,
   isEnding,
   hasHeadset,
   currentRoute,
@@ -96,19 +98,21 @@ export const CallControlsTray = ({
           <SpeakerGlyph color={isSpeakerOn ? CONTROL_ON_GLYPH : CONTROL_OFF_GLYPH} size={26} />
         </CallControl>
       )}
-      <CallControl
-        label={i18n.t(
-          isOnHold ? 'CONVERSATION.VOICE_WIDGET.RESUME' : 'CONVERSATION.VOICE_WIDGET.HOLD',
-        )}
-        tone={isOnHold ? 'hold' : 'off'}
-        inactive={!isConnected}
-        onPress={onToggleHold}>
-        {isOnHold ? (
-          <ResumeGlyph color={CONTROL_HOLD_GLYPH} size={26} />
-        ) : (
-          <HoldGlyph color={isConnected ? CONTROL_OFF_GLYPH : CONTROL_DISABLED_GLYPH} size={26} />
-        )}
-      </CallControl>
+      {showHold ? (
+        <CallControl
+          label={i18n.t(
+            isOnHold ? 'CONVERSATION.VOICE_WIDGET.RESUME' : 'CONVERSATION.VOICE_WIDGET.HOLD',
+          )}
+          tone={isOnHold ? 'hold' : 'off'}
+          inactive={!isConnected}
+          onPress={onToggleHold}>
+          {isOnHold ? (
+            <ResumeGlyph color={CONTROL_HOLD_GLYPH} size={26} />
+          ) : (
+            <HoldGlyph color={isConnected ? CONTROL_OFF_GLYPH : CONTROL_DISABLED_GLYPH} size={26} />
+          )}
+        </CallControl>
+      ) : null}
       <CallControl
         label={i18n.t('CONVERSATION.VOICE_WIDGET.END_CALL')}
         tone="end"

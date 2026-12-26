@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { PERMISSIONS, requestMultiple } from 'react-native-permissions';
 
 import { store } from '@/store';
+import { selectHasArqosMetaInbox } from '@/store/call/arqosCallSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { isVoiceCallEnabled } from '@/utils/inboxUtils';
 
@@ -14,8 +15,9 @@ const callPermissions = () => {
 };
 
 export const runCallReadiness = async () => {
-  const inboxes = selectAllInboxes(store.getState());
-  if (!inboxes.some(isVoiceCallEnabled)) return;
+  const state = store.getState();
+  const inboxes = selectAllInboxes(state);
+  if (!inboxes.some(isVoiceCallEnabled) && !selectHasArqosMetaInbox(state)) return;
 
   await requestMultiple(callPermissions());
 };
