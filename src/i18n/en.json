@@ -410,7 +410,13 @@
         "ANSWER_LOCKED": "Please wait, another call is being answered.",
         "OTHER_ACCOUNT": "This call belongs to another account. Switch accounts to answer it.",
         "PASS": "Pass",
-        "DECLINE": "Decline"
+        "DECLINE": "Decline",
+        "PERMISSION_REQUESTED": "Permission request sent to the customer. You will be notified when they allow the call.",
+        "PERMISSION_APPROVED": "The customer allowed the call. Tap Call.",
+        "PERMISSION_DENIED": "The customer did not allow the call.",
+        "NO_ANSWER": "The customer did not answer.",
+        "OUTBOUND_FAILED": "Could not call from this inbox.",
+        "ENDED": "The call has ended."
       }
     },
     "VOICE_WIDGET": {

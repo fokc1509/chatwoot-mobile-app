@@ -410,7 +410,13 @@
         "ANSWER_LOCKED": "Aguarde, outra ligação está sendo atendida.",
         "OTHER_ACCOUNT": "Esta ligação é de outra conta. Troque de conta para atender.",
         "PASS": "Passar",
-        "DECLINE": "Recusar"
+        "DECLINE": "Recusar",
+        "PERMISSION_REQUESTED": "Pedido de permissão enviado ao cliente. Você será avisado quando ele autorizar.",
+        "PERMISSION_APPROVED": "O cliente autorizou a ligação. Toque em Ligar.",
+        "PERMISSION_DENIED": "O cliente não autorizou a ligação.",
+        "NO_ANSWER": "O cliente não atendeu.",
+        "OUTBOUND_FAILED": "Não foi possível ligar por esta inbox.",
+        "ENDED": "A ligação foi encerrada."
       }
     },
     "VOICE_WIDGET": {

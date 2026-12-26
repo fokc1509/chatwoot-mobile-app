@@ -1,7 +1,12 @@
 import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
-import type { ArqosCallState, ArqosPendingCall } from './arqosCallTypes';
+import type {
+  ArqosCallState,
+  ArqosConnectResponse,
+  ArqosConnectResult,
+  ArqosPendingCall,
+} from './arqosCallTypes';
 
 // Call requests handle their own errors (see classifyArqosCallError).
 // An expired session is still handled by the API interceptor, which logs out.
@@ -11,6 +16,8 @@ const OPT_OUT: AccountScopedRequestConfig = { skipGlobalErrorHandler: true };
 const TIMEOUT_MS = 8_000;
 // The server calls Meta before it answers this one.
 const PRE_ACCEPT_TIMEOUT_MS = 10_000;
+// Here it may also send the contact a permission request.
+const CONNECT_TIMEOUT_MS = 20_000;
 
 const postCallAction = async (
   action: 'pre_accept' | 'accept' | 'pass' | 'terminate',
@@ -51,6 +58,24 @@ export class ArqosCallService {
       { ...OPT_OUT, timeout: TIMEOUT_MS, ...(accountId ? { accountId } : {}) },
     );
     return response.data.additional_attributes ?? {};
+  }
+
+  /** Calls the contact of a conversation (its display id) with this device's SDP offer. */
+  static async connect(
+    conversationDisplayId: number,
+    sdp: string,
+    accountId: number,
+  ): Promise<ArqosConnectResult> {
+    const { data, status } = await apiService.post<ArqosConnectResponse>(
+      `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
+      { sdp },
+      { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
+    );
+    if (status === 202 || data.permission_required) {
+      return { kind: 'permission_required', inboxId: data.inbox_id };
+    }
+    if (!data.call_id) throw new Error('The server returned no call id');
+    return { kind: 'ringing', callId: data.call_id, inboxId: data.inbox_id };
   }
 
   /** Takes the call and sends the SDP answer; 409 when it no longer rings. */

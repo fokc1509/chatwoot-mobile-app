@@ -31,12 +31,44 @@ export type ArqosTerminatedEvent = {
   account_id: number;
 };
 
+/** `whatsapp_call.answer`: Meta's SDP answer to a call this user made, sent to all their devices. */
+export type ArqosAnswerEvent = {
+  call_id: string;
+  sdp?: string | null;
+  conversation_id: number;
+  account_id: number;
+};
+
+/** `whatsapp_call.permission_update`: the contact answered the request to be called. */
+export type ArqosPermissionUpdateEvent = {
+  conversation_id: number;
+  inbox_id: number;
+  account_id: number;
+  // APPROVED or DENIED.
+  status?: string;
+};
+
+/** Response of `whatsapp_calls/connect`; with 202 the server asked the contact for permission. */
+export type ArqosConnectResponse = {
+  call_id?: string;
+  permission_required?: boolean;
+  conversation_id: number;
+  inbox_id: number;
+  provider?: string;
+};
+
+export type ArqosConnectResult =
+  | { kind: 'ringing'; callId: string; inboxId: number }
+  | { kind: 'permission_required'; inboxId: number };
+
 /**
  * Call data in the conversation's `additional_attributes` (`call_ringer.rb`,
  * `call_status_service.rb`). The agent is the one it rings for, then the one who answered.
  */
 export type ArqosCallState = {
   call_sid?: string | null;
+  // inbound or outbound.
+  call_direction?: string | null;
   // ringing, in-progress, or a final status.
   call_status?: string | null;
   call_agent_id?: number | null;

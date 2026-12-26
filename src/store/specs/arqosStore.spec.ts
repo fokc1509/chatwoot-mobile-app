@@ -88,7 +88,14 @@ describe('root reducer', () => {
   it('registers the Arqos slices next to the slices upstream added', () => {
     const state = appReducer(undefined, { type: 'INIT' });
     expect(Object.keys(state)).toEqual(
-      expect.arrayContaining(['ligacoes', 'metaTemplates', 'copilot', 'calls', 'account']),
+      expect.arrayContaining([
+        'ligacoes',
+        'metaTemplates',
+        'arqosPermissions',
+        'copilot',
+        'calls',
+        'account',
+      ]),
     );
     expect(state.ligacoes).toMatchObject({ leads: [], accessByAccount: {} });
     expect(state.metaTemplates).toEqual({ byInbox: {}, empreendimentos: [] });
@@ -144,6 +151,7 @@ describe('persistence of the Arqos slices', () => {
     expect(JSON.parse(saved.ligacoes)).toMatchObject({ tab: 'meus_cv', leads: [lead] });
     expect(JSON.parse(saved.metaTemplates).empreendimentos).toEqual(['Alameda']);
     expect(saved).not.toHaveProperty('calls');
+    expect(saved).not.toHaveProperty('arqosPermissions');
 
     store.dispatch({ type: 'auth/logout' });
     expect(store.getState().ligacoes).toMatchObject({ leads: [], accessByAccount: {} });

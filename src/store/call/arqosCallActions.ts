@@ -1,7 +1,7 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
 
 import i18n from '@/i18n';
-import { classifyArqosCallError } from '@/services/voice/arqos/arqosCallErrors';
+import { classifyArqosCallError, isUnsettledRequest } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
@@ -70,15 +70,6 @@ const requestQuietly = async (request: CallRequest, call: CallTarget) => {
 export const passQuietly = async (call: CallTarget) => {
   const inboxId = call.inboxId ?? (await arqosCallLookup.findInboxId(call.callSid, call.accountId));
   await requestQuietly('pass', { ...call, inboxId });
-};
-
-/**
- * The claim failed without telling whether the server gave the call to this user. Any 5xx but 500
- * comes from a gateway (Cloudflare has its own, 520 to 530); 500 is the server's own refusal.
- */
-const isClaimUnsettled = (error: unknown) => {
-  const status = getHttpStatus(error);
-  return status === undefined || (status > 500 && status < 600);
 };
 
 /**
@@ -247,7 +238,7 @@ export const arqosCallActions = {
               await ArqosCallService.preAccept(inboxId, callSid, sdpAnswer, call.accountId);
               claimed = true;
             } catch (error) {
-              const isUnsettled = isClaimUnsettled(error);
+              const isUnsettled = isUnsettledRequest(error);
               if (isAbandoned()) {
                 if (!isUnsettled) throw error;
                 log('abandoned (claim unsettled)');

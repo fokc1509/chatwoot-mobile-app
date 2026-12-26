@@ -120,4 +120,43 @@ describe('ArqosCallService', () => {
 
     await expect(ArqosCallService.preAccept(7, 'c1', 'sdp')).rejects.toBe(error);
   });
+
+  describe('connect()', () => {
+    const connect = () => ArqosCallService.connect(42, 'v=0 offer', 5);
+
+    it('posts the offer to the conversation, with 20 seconds and no device', async () => {
+      post.mockResolvedValueOnce({
+        status: 200,
+        data: { call_id: 'c1', conversation_id: 42, inbox_id: 7, provider: 'meta' },
+      });
+      await expect(connect()).resolves.toEqual({ kind: 'ringing', callId: 'c1', inboxId: 7 });
+      expect(post.mock.calls).toEqual([
+        [
+          'conversations/42/whatsapp_calls/connect',
+          { sdp: 'v=0 offer' },
+          { ...OPT_OUT, timeout: 20_000, accountId: 5 },
+        ],
+      ]);
+      expect(readDeviceId).not.toHaveBeenCalled();
+    });
+
+    it('tells when the contact has to allow the call first', async () => {
+      post.mockResolvedValueOnce({
+        status: 202,
+        data: { permission_required: true, conversation_id: 42, inbox_id: 7 },
+      });
+      await expect(connect()).resolves.toEqual({ kind: 'permission_required', inboxId: 7 });
+    });
+
+    it('rejects a success without a call id', async () => {
+      post.mockResolvedValueOnce({ status: 200, data: { inbox_id: 7 } });
+      await expect(connect()).rejects.toThrow();
+    });
+
+    it('lets the caller handle a failure', async () => {
+      const error = { response: { status: 500 } };
+      post.mockRejectedValueOnce(error);
+      await expect(connect()).rejects.toBe(error);
+    });
+  });
 });
