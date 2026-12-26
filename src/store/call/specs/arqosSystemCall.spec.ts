@@ -16,7 +16,7 @@ import nativeModule from '../../../../modules/chatwoot-calls/src/ChatwootCallsMo
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync } from '../arqosCallSync';
 import { arqosSystemCall, isArqosSystemCall } from '../arqosSystemCall';
-import { addCall, dismissCall, markCallDismissed, removeCall } from '../callSlice';
+import { addCall, dismissCall, markCallDismissed, markLocalCall, removeCall } from '../callSlice';
 import { CallService } from '../callService';
 
 jest.mock('@/store', () => {
@@ -85,6 +85,7 @@ jest.mock('../../../../modules/chatwoot-calls/src/ChatwootCallsModule', () => ({
     takePendingCallAction: jest.fn(() => null),
     reportCallState: jest.fn(),
     endRingingCall: jest.fn(),
+    rememberCall: jest.fn(),
   },
 }));
 jest.mock('../callService', () => ({
@@ -714,6 +715,60 @@ describe('upstream calls', () => {
     expect(CallService.acceptWhatsappCall).toHaveBeenCalledWith(9, 'v=0 answer', 1);
     await applyAndroid(action('decline', { ...upstream, callSid: 'other', callId: 10 }));
     expect(CallService.rejectWhatsappCall).toHaveBeenCalledWith(10, 1);
+  });
+});
+
+describe('calls that JavaScript hands to the native side', () => {
+  const ringing = { callSid: SID, provider: 'whatsapp', callDirection: 'inbound' } as const;
+  const arqos = { ...ringing, backend: 'arqos', conversationDisplayId: 42 } as const;
+  const report = async (call: Parameters<typeof addCall>[0]) => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    store.dispatch(addCall(call));
+    await systemCall.reportRinging(store, calls().calls[0]);
+    return native.callKitReportIncoming.mock.calls[0][0];
+  };
+  const remember = (call: Parameters<typeof addCall>[0]) => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    detach = attachCallSessionCore();
+    store.dispatch(addCall(call));
+    store.dispatch(markLocalCall(SID));
+    return native.rememberCall.mock.calls[0];
+  };
+
+  it.each([
+    [7_200, 8],
+    [-500, 1],
+  ])('reports an Arqos call to CallKit with %p ms left as %p s', async (left, ringSeconds) => {
+    expect(await report({ ...arqos, ringExpiresAt: Date.now() + left })).toMatchObject({
+      backend: 'arqos',
+      conversationDisplayId: 42,
+      ringSeconds,
+    });
+  });
+
+  it('reports an upstream call to CallKit without the Arqos fields', async () => {
+    const sent = await report({ ...ringing, callId: 9, conversationDisplayId: 42 });
+    expect(sent).toMatchObject({ callSid: SID, callId: 9 });
+    ['backend', 'ringSeconds', 'conversationDisplayId'].forEach(key =>
+      expect(sent).not.toHaveProperty(key),
+    );
+  });
+
+  it('remembers an Arqos call on Android under the keys of the push', () => {
+    expect(remember({ ...arqos, inboxId: 7, ringExpiresAt: Date.now() + 7_200 })).toEqual([
+      SID,
+      {
+        provider: 'whatsapp',
+        inbox_id: '7',
+        backend: 'arqos',
+        conversation_display_id: '42',
+        ring_seconds: '8',
+      },
+    ]);
+  });
+
+  it('remembers an upstream call on Android as before', () => {
+    expect(remember({ ...ringing, callId: 9 })).toEqual([SID, { id: '9', provider: 'whatsapp' }]);
   });
 });
 

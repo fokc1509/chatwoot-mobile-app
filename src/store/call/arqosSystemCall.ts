@@ -63,6 +63,18 @@ export const isArqosSystemCall = (state: RootState, system: SystemReportedCall):
   return inbox ? hasArqosMetaCalling(inbox) : inboxes.some(hasArqosMetaCalling);
 };
 
+/** What the native side must know to recognize an Arqos call later; nothing for any other call. */
+export const arqosNativeFields = (call: LiveCall) =>
+  call.backend === 'arqos'
+    ? {
+        backend: call.backend,
+        conversationDisplayId: call.conversationDisplayId,
+        ringSeconds: call.ringExpiresAt
+          ? Math.max(1, Math.ceil((call.ringExpiresAt - Date.now()) / 1000))
+          : undefined,
+      }
+    : {};
+
 /** Arqos calls that the phone reported before the app knew them. */
 export const arqosSystemCall = {
   /**

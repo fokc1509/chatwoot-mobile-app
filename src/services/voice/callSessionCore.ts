@@ -1,6 +1,10 @@
 import { store } from '@/store';
 import { VOICE_CALL_FAILURES, VOICE_CALL_PROVIDERS } from '@/constants';
-import { arqosSystemCall, isArqosSystemCall } from '@/store/call/arqosSystemCall';
+import {
+  arqosNativeFields,
+  arqosSystemCall,
+  isArqosSystemCall,
+} from '@/store/call/arqosSystemCall';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -369,6 +373,7 @@ const install = () => {
         conversationId: carried.conversationId,
         inboxId: carried.inboxId,
         accountId: carried.accountId,
+        ...arqosNativeFields(carried),
       });
       startCarried(state, carried);
     } else if (!carried && carriedSid) {

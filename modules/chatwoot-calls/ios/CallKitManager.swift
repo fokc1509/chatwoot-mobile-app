@@ -161,7 +161,13 @@ final class CallKitManager: NSObject {
       if existing.accountId == nil, let accountId { existing.accountId = accountId }
       if existing.callId == nil, let callId { existing.callId = callId }
       if existing.backend == nil, let backend { existing.backend = backend }
-      if existing.ringSeconds == nil, let ringSeconds { existing.ringSeconds = ringSeconds }
+      if existing.ringSeconds == nil, let ringSeconds {
+        existing.ringSeconds = ringSeconds
+        if ringSeconds > 0, !existing.answered, !existing.outgoing {
+          existing.ringTimer?.invalidate()
+          existing.ringTimer = scheduleRingTimeout(uuid: existing.uuid, after: TimeInterval(ringSeconds))
+        }
+      }
       if existing.conversationDisplayId == nil, let conversationDisplayId {
         existing.conversationDisplayId = conversationDisplayId
       }
@@ -180,9 +186,7 @@ final class CallKitManager: NSObject {
     tracked.conversationDisplayId = conversationDisplayId
     var timeout = Self.ringTimeout
     if let ringSeconds, ringSeconds > 0 { timeout = TimeInterval(ringSeconds) }
-    tracked.ringTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
-      self?.endCall(uuid: uuid, reason: .unanswered)
-    }
+    tracked.ringTimer = scheduleRingTimeout(uuid: uuid, after: timeout)
     calls[uuid] = tracked
 
     let update = CXCallUpdate()
@@ -201,6 +205,12 @@ final class CallKitManager: NSObject {
       completion(uuid, error)
     }
     return uuid
+  }
+
+  private func scheduleRingTimeout(uuid: UUID, after timeout: TimeInterval) -> Timer {
+    Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+      self?.endCall(uuid: uuid, reason: .unanswered)
+    }
   }
 
   func startOutgoingCall(

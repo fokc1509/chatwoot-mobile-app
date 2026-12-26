@@ -134,6 +134,9 @@ export const rememberNativeCall = (
     conversationId?: number;
     inboxId?: number;
     accountId?: number;
+    backend?: string;
+    ringSeconds?: number;
+    conversationDisplayId?: number;
   },
 ) => {
   const entries: [string, unknown][] = [
@@ -142,6 +145,9 @@ export const rememberNativeCall = (
     ['conversation_id', details.conversationId],
     ['inbox_id', details.inboxId],
     ['account_id', details.accountId],
+    ['backend', details.backend],
+    ['ring_seconds', details.ringSeconds],
+    ['conversation_display_id', details.conversationDisplayId],
   ];
   const data = Object.fromEntries(
     entries.filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]),

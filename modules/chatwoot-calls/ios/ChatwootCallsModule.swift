@@ -41,6 +41,9 @@ private struct ReportCallRecord: Record {
   @Field var inboxId: Int?
   @Field var accountId: Int?
   @Field var callId: Int?
+  @Field var backend: String?
+  @Field var ringSeconds: Int?
+  @Field var conversationDisplayId: Int?
 }
 
 public class ChatwootCallsModule: Module {
@@ -366,7 +369,8 @@ public class ChatwootCallsModule: Module {
       _ = self.callKit.reportIncomingCall(
         callSid: record.callSid, provider: record.provider, displayName: record.displayName,
         handle: record.handle, conversationId: record.conversationId, inboxId: record.inboxId,
-        accountId: record.accountId, callId: record.callId
+        accountId: record.accountId, callId: record.callId, backend: record.backend,
+        ringSeconds: record.ringSeconds, conversationDisplayId: record.conversationDisplayId
       ) { uuid, error in
         if let error { promise.reject("ERR_CALLKIT", error.localizedDescription) } else { promise.resolve(uuid.uuidString) }
       }

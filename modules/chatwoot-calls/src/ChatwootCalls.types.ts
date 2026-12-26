@@ -24,7 +24,7 @@ export type SystemCall = {
   conversationId?: number;
   inboxId?: number;
   accountId?: number;
-  // Set by the push of an Arqos call.
+  // Only for an Arqos call.
   backend?: string;
   ringSeconds?: number;
   conversationDisplayId?: number;
@@ -39,6 +39,10 @@ export type SystemCallReport = {
   inboxId?: number;
   accountId?: number;
   callId?: number;
+  // Only for an Arqos call; the ring time is what is left of the turn.
+  backend?: string;
+  ringSeconds?: number;
+  conversationDisplayId?: number;
 };
 
 export type SystemCallEndReason =

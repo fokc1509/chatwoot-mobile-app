@@ -107,7 +107,7 @@ internal class IncomingCallViews(private val context: Context) {
       gravity = Gravity.CENTER
     }
     val mute = callButton(
-      if (muted) "Ativar" else "Mudo",
+      if (muted) "Ativar som" else "Mudo",
       TOGGLE,
       if (muted) R.drawable.cw_call_mic_off else R.drawable.cw_call_mic,
       GLYPH_OFF,

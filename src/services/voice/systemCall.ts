@@ -2,7 +2,11 @@ import { Platform } from 'react-native';
 
 import type { AppDispatch, RootState } from '@/store';
 import { VOICE_CALL_FAILURES, VOICE_CALL_PROVIDERS } from '@/constants';
-import { arqosSystemCall, isArqosSystemCall } from '@/store/call/arqosSystemCall';
+import {
+  arqosNativeFields,
+  arqosSystemCall,
+  isArqosSystemCall,
+} from '@/store/call/arqosSystemCall';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -212,6 +216,7 @@ export const systemCall = {
         inboxId: call.inboxId,
         accountId: call.accountId,
         callId: call.callId,
+        ...arqosNativeFields(call),
       });
       if (__DEV__) console.log('[callkit] reported incoming', systemUuid);
       if (!selectCalls(store.getState()).some(entry => entry.callSid === call.callSid)) {
