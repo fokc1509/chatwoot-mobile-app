@@ -8,7 +8,7 @@ import {
   stopAppCallAudio,
   setSpeakerOn as nativeSetSpeakerOn,
 } from '@/services/voice/chatwootCalls';
-import { MicrophoneDeniedError } from '@/services/voice/callErrors';
+import { MicrophoneDeniedError, RelayUnavailableError } from '@/services/voice/callErrors';
 
 import type { IceServer } from '@/store/call/callTypes';
 
@@ -30,6 +30,8 @@ const ICE_GATHER_EARLY_EXIT_MS = 1_500;
 const CONNECTION_LOST_GRACE_MS = 4_000;
 const LOST_STATES: string[] = ['disconnected', 'failed', 'closed'];
 const DEFAULT_ICE_SERVERS: IceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+
+export type OfferOptions = { requireRelay?: boolean; iceTransportPolicy?: 'all' | 'relay' };
 
 type Session = {
   pc: RTCPeerConnection;
@@ -85,13 +87,17 @@ export const ensureMicrophonePermission = async () => {
   }
 };
 
-const waitForIceGatheringComplete = (pc: RTCPeerConnection) =>
+// The library updates the local description before it reports a candidate.
+const hasRelay = (pc: RTCPeerConnection) => !!pc.localDescription?.sdp?.includes('typ relay');
+
+const waitForIceGatheringComplete = (pc: RTCPeerConnection, requireRelay = false) =>
   new Promise<void>(resolve => {
     if (pc.iceGatheringState === 'complete') {
       resolve();
       return;
     }
     let hasReflexive = false;
+    let earlyWindowPassed = false;
     const finish = () => {
       clearTimeout(timer);
       clearTimeout(earlyTimer);
@@ -101,13 +107,15 @@ const waitForIceGatheringComplete = (pc: RTCPeerConnection) =>
     };
     const timer = setTimeout(finish, ICE_GATHER_TIMEOUT_MS);
     const earlyTimer = setTimeout(() => {
-      if (hasReflexive) finish();
+      earlyWindowPassed = true;
+      if (requireRelay ? hasRelay(pc) : hasReflexive) finish();
     }, ICE_GATHER_EARLY_EXIT_MS);
     pc.onicecandidate = (event: unknown) => {
       const candidate = (event as { candidate?: { candidate?: string } }).candidate?.candidate;
       if (candidate && (candidate.includes('typ srflx') || candidate.includes('typ relay'))) {
         hasReflexive = true;
       }
+      if (requireRelay && earlyWindowPassed && hasRelay(pc)) finish();
     };
     pc.onicegatheringstatechange = () => {
       if (pc.iceGatheringState === 'complete') finish();
@@ -147,7 +155,10 @@ const abandonOpening = () => {
   releaseOpeningAudio();
 };
 
-const openSession = async (iceServers?: IceServer[]): Promise<Session> => {
+const openSession = async (
+  iceServers?: IceServer[],
+  iceTransportPolicy?: OfferOptions['iceTransportPolicy'],
+): Promise<Session> => {
   opening += 1;
   const attempt = opening;
   pendingMuted = false;
@@ -159,7 +170,10 @@ const openSession = async (iceServers?: IceServer[]): Promise<Session> => {
   const servers = (iceServers?.length ? iceServers : DEFAULT_ICE_SERVERS).map(server => ({
     ...server,
   }));
-  const pc = new (webrtc().RTCPeerConnection)({ iceServers: servers });
+  const pc = new (webrtc().RTCPeerConnection)({
+    iceServers: servers,
+    ...(iceTransportPolicy && { iceTransportPolicy }),
+  });
   const audioToken = Platform.OS === 'android' ? startAppCallAudio() : null;
   openingAudioToken = audioToken;
   let localStream: MediaStream | undefined;
@@ -249,13 +263,16 @@ export const webrtcEngine = {
     }
   },
 
-  async createOffer(iceServers?: IceServer[]) {
-    const opened = await openSession(iceServers);
+  async createOffer(iceServers?: IceServer[], options: OfferOptions = {}) {
+    const { requireRelay, iceTransportPolicy } = options;
+    if (requireRelay && !iceServers?.length) throw new RelayUnavailableError();
+    const opened = await openSession(iceServers, iceTransportPolicy);
     const { pc } = opened;
     try {
       const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
       await pc.setLocalDescription(offer);
-      await waitForIceGatheringComplete(pc);
+      await waitForIceGatheringComplete(pc, requireRelay);
+      if (requireRelay && !hasRelay(pc)) throw new RelayUnavailableError();
       return localSdp(pc);
     } catch (error) {
       teardown(opened);

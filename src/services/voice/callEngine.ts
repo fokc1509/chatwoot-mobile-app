@@ -4,7 +4,7 @@ import type { VoiceCallProvider } from '@/types';
 import type { IceServer } from '@/store/call/callTypes';
 
 import { MediaUnavailableError } from './callErrors';
-import { ensureMicrophonePermission, webrtcEngine } from './webrtcEngine';
+import { ensureMicrophonePermission, webrtcEngine, type OfferOptions } from './webrtcEngine';
 import {
   isNativeCallsAvailable,
   hasNativeAudioRouting,
@@ -20,7 +20,7 @@ import {
 
 export type CallEngine = {
   whatsapp: {
-    createOffer: (iceServers?: IceServer[]) => Promise<string>;
+    createOffer: (iceServers?: IceServer[], options?: OfferOptions) => Promise<string>;
     createAnswer: (sdpOffer: string, iceServers?: IceServer[]) => Promise<string>;
     applyAnswer: (sdpAnswer: string) => Promise<void>;
     hangup: () => Promise<void>;
@@ -60,9 +60,11 @@ const beginSession = (provider: VoiceCallProvider) => {
 
 export const callEngine: CallEngine = {
   whatsapp: {
-    createOffer: async iceServers => {
+    createOffer: async (iceServers, options) => {
       beginSession('whatsapp');
-      return webrtcEngine.createOffer(iceServers);
+      return options
+        ? webrtcEngine.createOffer(iceServers, options)
+        : webrtcEngine.createOffer(iceServers);
     },
     createAnswer: async (sdpOffer, iceServers) => {
       beginSession('whatsapp');

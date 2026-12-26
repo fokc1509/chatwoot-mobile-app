@@ -14,6 +14,14 @@ export class MicrophoneDeniedError extends Error {
   }
 }
 
+/** The offer has no relay candidate, so the media server could not be reached. */
+export class RelayUnavailableError extends Error {
+  constructor() {
+    super('No relay candidate for the call');
+    this.name = 'RelayUnavailableError';
+  }
+}
+
 // Thunks serialize errors without class identity.
 const isErrorNamed = (error: unknown, name: string) =>
   typeof error === 'object' && error !== null && (error as { name?: string }).name === name;
