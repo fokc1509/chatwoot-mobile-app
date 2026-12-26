@@ -14,15 +14,16 @@ etapa e a próxima ação no topo de cada um.
 
 1. A versão de celular vai para o app Arqos Atendimento, não para o Chatwoot no navegador.
 2. Primeiro o corretor; a supervisão vem depois, com desenho próprio.
-3. A nova cara **convive** com a atual: por enquanto o corretor usa as duas.
+3. A interface antiga **convive** com a nova, e trocar de uma para a outra é **opção do usuário**, por enquanto. As funções
+   e visões novas vão só para a nova; a antiga fica como está hoje.
 4. Vale **só para o atendimento**. Relacionamento é outra equipe, outra função e outro momento, no mesmo software.
 5. Cores funcionais (indicam o estado do lead); não precisa seguir o design system da Arqos.
 
 ## Objetivos
 
-1. Aba **Leads**: leads do próprio corretor, em grupos por urgência, com busca e filtro por grupo.
+1. Interface nova, ligada pelo usuário, com a aba **Leads** no lugar de Conversas: leads do próprio corretor, em grupos por urgência, com busca e filtro por grupo.
 2. Tela **Lead**: faixa de etapa, abas Conversa e Ficha, ações de atendimento e ligação.
-3. As telas atuais continuam iguais, com os mesmos dados.
+3. A interface antiga continua igual, com os mesmos dados, a um toque de distância.
 
 ## Não objetivos
 
@@ -30,35 +31,49 @@ etapa e a próxima ação no topo de cada um.
 - Mudança no servidor. Se a medição da seção "Volume" mostrar que é preciso, volta ao Felipe antes.
 - Resposta sugerida pela IA. O servidor tem a rota `captain/tasks/reply_suggestion`, do Chatwoot; falta saber se está
   configurada e se responde com as regras da Arqos. Fica para desenho próprio.
-- Tirar ou redesenhar Conversas, Caixa de entrada, Ligações e Ajustes.
+- Redesenhar Caixa de entrada, Ligações e Ajustes: na interface nova elas aparecem como são hoje.
+- Mudar ou corrigir a interface antiga, fora a opção de troca em Ajustes.
 
 ## Anti-objetivos
 
 - Qualquer mudança visível para quem não tem inbox comercial.
+- Mudança de comportamento em quem fica na interface antiga.
 - Regra de ação diferente da que o app e a web já usam.
 - Mostrar estado que o servidor não sustenta.
 
 ## Abordagens de convivência
 
-- **A. Aba nova ao lado das atuais (escolhida, proposta do Claude).** "Leads" entra na barra; Conversas fica intacta.
-  Nada a configurar, e a volta é só tocar na outra aba. Custo: cinco abas para quem também tem Ligações.
-- B. Chave em Ajustes que troca uma cara pela outra. Barra mais limpa, mas esconde a novidade e só mostra uma por vez.
+- **A. Troca de interface pelo usuário (escolhida pelo Felipe).** Uma opção em Ajustes liga a interface nova; a antiga
+  fica inteira do outro lado.
+- B. Aba nova ao lado das atuais. Descartada pelo Felipe: mistura as duas e muda a antiga.
 - C. Substituir Conversas. Contraria a decisão 3.
 
 ## Convivência
 
-- As duas versões leem e gravam no mesmo servidor, e o Chatwoot na web também. Uma ação feita numa aparece nas outras.
-- O app continua abrindo na aba em que abre hoje. Notificação e link abrem a tela de conversa atual.
-- Tocar num lead na aba Leads abre a tela Lead. O menu dela tem **Abrir na versão atual**, que leva à tela de conversa
-  de hoje na mesma conversa.
-- Desligar a novidade é uma constante em `src/constants/arqos.ts` (`ARQOS_LEADS_ENABLED`), sem outro efeito.
+- **Opção "Nova interface"** em Ajustes, só para quem tem inbox comercial. Trocar é imediato, sem sair da conta.
+- **Começa desligada**: quem atualizar o app vê a interface antiga até escolher a nova.
+- A escolha fica no aparelho, por usuário e conta, e sobrevive a fechar o app.
+- **Barra na nova**: Leads, Caixa de entrada, Ligações (quando o usuário tem acesso) e Ajustes. Abre em Leads.
+  **Barra na antiga**: a de hoje, sem mudança.
+- **Notificação e link**: na nova, conversa que atende à regra de pertencimento abre na tela Lead; qualquer outra abre na
+  tela de conversa atual. Na antiga, tudo como hoje.
+- Conversas que não são lead do corretor não aparecem em Leads. O menu de Leads tem **Voltar à interface antiga**.
+- As duas, e o Chatwoot na web, usam o mesmo servidor: o que se faz numa aparece nas outras.
+- Se o usuário perde a inbox comercial, o app volta à antiga e a opção some.
+- `ARQOS_LEADS_ENABLED`, em `src/constants/arqos.ts`, desliga a novidade para todos numa versão nova do app.
+
+### O que é compartilhado
+
+Modais de atendimento, mensagens, caixa de resposta e ligação são os mesmos componentes. Mudança pedida aqui num deles
+entra por parâmetro usado só pela interface nova; sem o parâmetro, o comportamento é o de hoje, com teste que o prove.
 
 ### Dados separados da lista atual
 
-`ConversationScreen` chama `clearAllConversations()` ao montar e a cada filtro, e guarda uma única página corrente. Se a
-aba Leads lesse a lista desse armazenamento, abrir Conversas a esvaziaria.
+Na troca de interface as duas telas podem ter dados carregados. `ConversationScreen` chama `clearAllConversations()` ao montar e a cada filtro, e guarda uma única página corrente. Se a
+aba Leads usasse esse armazenamento, uma tela apagaria ou filtraria a lista da outra.
 
 - `src/store/lead/`: slice próprio com os leads, a carga e o erro.
+- Com a interface antiga ativa, o slice de leads não carrega nem recebe eventos. Ao ligar a nova, carrega do zero.
 - O `actionCable` alimenta os dois: os eventos `conversation.created`, `conversation.updated`,
   `conversation.status_changed`, `assignee.changed` e `message.created` atualizam também o slice de leads.
 - `message.created` não traz espera, etiquetas nem situação; o grupo muda com o `conversation.updated` que vem em seguida.
@@ -71,11 +86,11 @@ aba Leads lesse a lista desse armazenamento, abrir Conversas a esvaziaria.
 
 Duas travas, ambas com regra que já existe no app:
 
-1. **Aba**: aparece se o usuário tem ao menos uma inbox com `isCommercialInbox`. Enquanto as inboxes carregam, não
+1. **Opção de troca**: aparece se o usuário tem ao menos uma inbox com `isCommercialInbox`. Enquanto as inboxes carregam, não
    aparece.
 2. **Lead**: só entra conversa de inbox com `isCommercialInbox`.
 
-O Relacionamento é outra instalação (`relacionamento.arqos.online`) e, sem inbox comercial, não mostra a aba nem se o app
+O Relacionamento é outra instalação (`relacionamento.arqos.online`) e, sem inbox comercial, não mostra a opção nem se o app
 for apontado para ela. A conferir antes de publicar: que nenhuma inbox de lá tem `automacoes_comerciais` ou o antigo
 `custom_button_labels` ligados.
 Inboxes não comerciais do próprio Atendimento (avisos, por exemplo) também ficam fora.
@@ -128,8 +143,8 @@ Alocado ao usuário nos últimos 7 dias e sem contato dele depois disso.
 - **Visita passou**: horário passado há no máximo 7 dias, sem etapa posterior, e `stage:visitaagendada` ou status
   `nao_compareceu` (o servidor tira a etiqueta no dia seguinte às 10h). O cartão oferece "Remarcar"; o
   comparecimento continua vindo do CV.
-- O modal hoje prefere `visitaAgendada` a `visitaPreReserva`. Com pré-reserva ativa, deve preencher com a pré-reserva;
-  a correção vale também para a versão atual, que usa o mesmo modal.
+- O modal hoje prefere `visitaAgendada` a `visitaPreReserva`. Com pré-reserva ativa, a interface nova preenche com
+  a pré-reserva. A antiga fica como está.
 
 ## Cartão do lead
 
@@ -171,8 +186,8 @@ cabeçalho atual. Sem "Desfazer", porque o servidor não oferece a volta.
 o corretor da conversa; se o lead responder, em geral ele volta ao mesmo corretor. Descarte sem permissão e
 segundo adiamento seguido dependem da supervisão: o lead fica na lista e o aviso diz que o pedido foi enviado.
 
-- Hoje o app avisa "Contato adiado por 15 dias" mesmo quando o adiamento virou pedido. Corrigir no fluxo comum, pela
-  etiqueta `mh-adiar-aprovacao` após recarregar a conversa; vale para as duas versões.
+- Hoje o app avisa "Contato adiado por 15 dias" mesmo quando o adiamento virou pedido. Na interface nova, o
+  aviso certo sai pela etiqueta `mh-adiar-aprovacao` após recarregar a conversa. A antiga fica como está.
 - `useAttendanceFlow().open` não devolve o resultado. A tela Lead reage à saída do lead do slice, não ao modal.
 
 ## O que muda em relação ao mockup
@@ -214,16 +229,16 @@ leads do corretor, não só a primeira página.
 ## Testes e aceite
 
 Jest nas regras puras (pertencimento, grupos, lead novo, ordem, etapa, próxima ação), no slice (paginação, troca de
-conta, evento durante a carga) e na visibilidade da aba. No aparelho, Android e iPhone, com o usuário de teste:
+conta, evento durante a carga), na escolha de interface e nos parâmetros dos componentes compartilhados. No aparelho, Android e iPhone, com o usuário de teste:
 
 1. Mensagem do lead sobe o cartão para "Precisam de você"; responder pela **web** ou por Conversas o tira de lá.
-2. Alternar entre Leads e Conversas várias vezes não esvazia nenhuma das duas.
+2. Trocar de interface várias vezes não perde dados nem sessão, e a escolha continua após fechar o app.
 3. Agendar, adiar, passar à IA e descartar têm na tela nova o mesmo efeito da atual.
-4. Usuário sem inbox comercial não vê a aba e não percebe diferença.
+4. Usuário sem inbox comercial não vê a opção. Quem fica na antiga não percebe diferença além da opção em Ajustes.
 5. Modo escuro, fonte grande, sem conexão e volta do segundo plano.
 
 ## Execução
 
 Ramo `feat/arqos-leads`, em `~/dev/cw-mobileapp-leads`, a partir de `origin/develop` (`f5e6614a`). O trabalho das ligações
 ZuckZap segue em `feat/arqos-ligacoes-zuckzap`, na pasta principal; os pontos de contato prováveis são `Tabs.tsx`,
-`actionCable.ts` e o botão de ligar. Só código JavaScript, sem módulo nativo novo.
+`actionCable.ts`, a tela de Ajustes e o botão de ligar. Só código JavaScript, sem módulo nativo novo.
