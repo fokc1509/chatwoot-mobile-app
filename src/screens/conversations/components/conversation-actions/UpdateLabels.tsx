@@ -15,6 +15,7 @@ import { selectConversationsState } from '@/store/conversation/conversationSelec
 import { LabelCell } from '@/components-next/label-section';
 import i18n from '@/i18n';
 import { useRolePermission } from '@/hooks/useRolePermission';
+import { bulkSelectableLabels } from '@/utils/arqosLabels';
 import { canChangeLabels } from '@/utils/rolePermissions';
 import { showToast } from '@/utils/toastUtils';
 import { commonLabels, toggleLabel } from './labelSelection';
@@ -89,7 +90,7 @@ export const UpdateLabels = () => {
         placeholder={i18n.t('CONVERSATION.ASSIGNEE.LABELS.SEARCH_LABELS')}
       />
       <LabelStack
-        labelList={allLabels}
+        labelList={bulkSelectableLabels(allLabels)}
         handleLabelPress={handleLabelPress}
         selectedLabels={selectedLabels}
       />

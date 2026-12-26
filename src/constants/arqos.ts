@@ -14,3 +14,24 @@ export const ARQOS_DISABLE_BULK_STATUS: boolean = true;
 
 /** Marks a contact that is not a lead. Only administrators and supervisors may take it off. */
 export const ARQOS_NOT_LEAD_LABEL = 'arqos';
+
+/**
+ * Labels tied to the status or the line of a commercial conversation: adding or removing one in
+ * bulk would be a bulk discard/resolution by another name. Source: cw-arqos
+ * `app/listeners/attendance_status_listener.rb`, with the vocabulary in
+ * `app/services/followups/attendance_status.rb` (STATUS_BY_LABEL and TERMINAL_LABELS; `cliente`
+ * and `arqos` do not change the status by themselves, but make a resolved conversation legal).
+ */
+export const ARQOS_BULK_HIDDEN_LABELS: readonly string[] = [
+  'cliente',
+  'descartado',
+  'reativacao',
+  'optout',
+  'invalido',
+  'fup-ia',
+  'inteligencia_arqos',
+  'fup-corretor',
+  'blackteam',
+  'remaxsf',
+  ARQOS_NOT_LEAD_LABEL,
+];

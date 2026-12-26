@@ -239,6 +239,15 @@ describe('BulkPickerScreen', () => {
     return renderer.root.findByType(FlatList).props.data;
   };
 
+  it('leaves out the labels that change status or line', () => {
+    const rows = renderPicker('label', [
+      { id: 1, title: 'descartado', color: '#000' },
+      { id: 2, title: 'vip', color: '#000' },
+      { id: 3, title: 'arqos', color: '#000' },
+    ]);
+    expect(rows.map((row: { title: string }) => row.title)).toEqual(['vip']);
+  });
+
   it.each(['label', 'assign'] as const)(
     'changes nothing for a custom role without the %s permission',
     async kind => {

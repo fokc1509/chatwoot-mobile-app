@@ -27,6 +27,7 @@ import { CloseIcon, TickIcon } from '@/svg-icons';
 import { useHaptic } from '@/utils';
 import { showToast } from '@/utils/toastUtils';
 import { useRolePermission } from '@/hooks/useRolePermission';
+import { bulkSelectableLabels } from '@/utils/arqosLabels';
 import { canChangeAssignee, canChangeLabels } from '@/utils/rolePermissions';
 import {
   commonLabels,
@@ -63,7 +64,8 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
   const agents = useAppSelector(state =>
     selectAssignableAgentsByInboxId(state, selectedInboxes, query),
   );
-  const labels = useAppSelector(state => filterLabels(state, query));
+  const allLabels = useAppSelector(state => filterLabels(state, query));
+  const labels = useMemo(() => bulkSelectableLabels(allLabels), [allLabels]);
   const canAssign = useRolePermission(canChangeAssignee);
   const canLabel = useRolePermission(canChangeLabels);
 
