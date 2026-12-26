@@ -78,6 +78,8 @@ final class CallKitManager: NSObject {
 
   // Match the server's unanswered-ring deadline; a push can carry its own.
   private static let ringTimeout: TimeInterval = 60
+  // Ends an answered Arqos call that JavaScript never connects.
+  private static let connectTimeout: TimeInterval = 45
 
   private override init() {
     let configuration = CXProviderConfiguration()
@@ -207,9 +209,11 @@ final class CallKitManager: NSObject {
     return uuid
   }
 
-  private func scheduleRingTimeout(uuid: UUID, after timeout: TimeInterval) -> Timer {
+  private func scheduleRingTimeout(
+    uuid: UUID, after timeout: TimeInterval, reason: CXCallEndedReason = .unanswered
+  ) -> Timer {
     Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
-      self?.endCall(uuid: uuid, reason: .unanswered)
+      self?.endCall(uuid: uuid, reason: reason)
     }
   }
 
@@ -394,7 +398,8 @@ extension CallKitManager: CXProviderDelegate {
     }
     tracked.answered = true
     tracked.ringTimer?.invalidate()
-    tracked.ringTimer = nil
+    tracked.ringTimer = tracked.backend == "arqos"
+      ? scheduleRingTimeout(uuid: action.callUUID, after: Self.connectTimeout, reason: .failed) : nil
     calls[action.callUUID] = tracked
     prepareAudioSession?(tracked.provider)
     // Active sessions receive no second activation.

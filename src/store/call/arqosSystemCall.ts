@@ -132,7 +132,12 @@ export const arqosSystemCall = {
   async closeUnadopted(store: Store, system: SystemReportedCall): Promise<void> {
     store.dispatch(markCallDismissed(system.callSid));
     callLogger.debug(`arqos unadopted: ${system.answered ? 'ended' : 'declined'}`, system.callSid);
-    if (system.answered) await endIfClaimed(system, store.getState);
-    else await passQuietly(system);
+    if (system.answered) {
+      await endIfClaimed(system, store.getState);
+      return;
+    }
+    // Android's Telecom does not know of a decline made on the notification.
+    endRingingNativeCall(system.callSid);
+    await passQuietly(system);
   },
 };

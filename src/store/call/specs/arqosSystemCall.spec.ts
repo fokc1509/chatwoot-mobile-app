@@ -717,6 +717,8 @@ describe('notification actions on Android', () => {
     expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
     // The headless task lives only as long as this promise.
     expect(applied).toBe(false);
+    // Nor does the phone keep ringing until the server replies.
+    expect(native.endRingingCall).toHaveBeenCalledWith(SID);
     finish();
     await applying;
     expect(calls().dismissedCallSids).toEqual([SID]);
@@ -741,6 +743,7 @@ describe('notification actions on Android', () => {
     await applyAndroid(action('end'));
     expectNothingSent();
     expect(service.callState).toHaveBeenCalledWith(42, 1);
+    expect(native.endRingingCall).not.toHaveBeenCalled();
     expect(native.reportCallState).toHaveBeenCalledWith('ended', SID);
   });
 });
