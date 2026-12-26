@@ -1,38 +1,33 @@
-import { Linking } from 'react-native';
-
 import I18n from '@/i18n';
+import type { AppDispatch } from '@/store';
+import { arqosOutboundActions } from '@/store/call/arqosOutboundActions';
 import { showToast } from '@/utils/toastUtils';
 
 export interface StartLeadCallParams {
-  /** Reserved for phase 5 (calls placed through the server); unused for now. */
+  accountId: number;
   displayId: number;
-  telefone: string;
+  nome: string | null;
+  telefone: string | null;
 }
 
-/** Keeps a leading `+` (if any) and drops every other non-digit character. */
-const normalizePhone = (telefone: string): string => {
-  const trimmed = telefone.trim();
-  const digits = trimmed.replace(/\D/g, '');
-  if (!digits) return '';
-  return trimmed.startsWith('+') ? `+${digits}` : digits;
-};
-
 /**
- * The single entry point that starts a call to a lead. In this phase it only
- * opens the native dialer with a `tel:` URL.
+ * The single entry point that starts a call to a lead: through the inbox of its conversation, never
+ * the phone's dialer. The call shows its own notices and screen.
  */
-export const startLeadCall = async ({
-  displayId: _displayId,
-  telefone,
-}: StartLeadCallParams): Promise<void> => {
-  const numero = normalizePhone(telefone ?? '');
-  if (!numero) {
+export const startLeadCall = (
+  dispatch: AppDispatch,
+  { accountId, displayId, nome, telefone }: StartLeadCallParams,
+) => {
+  // The server refuses it without saying why.
+  if (!telefone?.trim()) {
     showToast({ message: I18n.t('LIGACOES.ERRORS.NO_PHONE') });
     return;
   }
-  try {
-    await Linking.openURL(`tel:${numero}`);
-  } catch {
-    showToast({ message: I18n.t('LIGACOES.ERRORS.DIALER') });
-  }
+  dispatch(
+    arqosOutboundActions.start({
+      accountId,
+      conversationDisplayId: displayId,
+      caller: { name: nome, phone: telefone },
+    }),
+  );
 };

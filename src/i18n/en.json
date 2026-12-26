@@ -804,8 +804,7 @@
     "ERRORS": {
       "GENERIC": "Could not complete. Please try again.",
       "NOT_ALLOWED": "Only brokers on the sales team can do this. Your user can see the queue but cannot reserve leads.",
-      "NO_PHONE": "Lead has no phone number.",
-      "DIALER": "Could not open the dialer."
+      "NO_PHONE": "Lead has no phone number."
     },
     "HEADER": "Calls",
     "SUBTITLE": "Leads that replied to the AI in the last %{dias} days.",

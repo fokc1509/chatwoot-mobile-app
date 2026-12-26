@@ -804,8 +804,7 @@
     "ERRORS": {
       "GENERIC": "Não foi possível concluir. Tente novamente.",
       "NOT_ALLOWED": "Só corretores do time comercial podem fazer isso. Seu usuário vê a fila, mas não reserva leads.",
-      "NO_PHONE": "Lead sem telefone cadastrado.",
-      "DIALER": "Não foi possível abrir o discador."
+      "NO_PHONE": "Lead sem telefone cadastrado."
     },
     "HEADER": "Ligações",
     "SUBTITLE": "Leads que responderam à IA nos últimos %{dias} dias.",

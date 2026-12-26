@@ -15,6 +15,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import I18n from '@/i18n';
 import type { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
+import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { ligacaoActions } from '@/store/ligacao/ligacaoActions';
 import {
   selectIsLigacaoLoading,
@@ -66,6 +67,7 @@ const LigacoesScreen = () => {
   const navigation = useNavigation<Navigation>();
   const tabBarHeight = useTabBarHeight();
 
+  const accountId = useAppSelector(selectCurrentUserAccountId);
   const leads = useAppSelector(selectVisibleLeads);
   const minhaReserva = useAppSelector(selectMinhaReserva);
   const orphan = useAppSelector(selectOrphanReservation);
@@ -156,9 +158,18 @@ const LigacoesScreen = () => {
     [handleLiberar],
   );
 
-  const handleLigar = useCallback((lead: LigacaoLead, telefone: string | null) => {
-    startLeadCall({ displayId: lead.display_id, telefone: telefone ?? '' });
-  }, []);
+  const handleLigar = useCallback(
+    (lead: LigacaoLead, telefone: string | null) => {
+      if (!accountId) return;
+      startLeadCall(dispatch, {
+        accountId,
+        displayId: lead.display_id,
+        nome: lead.lead,
+        telefone,
+      });
+    },
+    [accountId, dispatch],
+  );
 
   const handleAbrir = useCallback(
     (lead: LigacaoLead) => openConversation(lead.display_id),
