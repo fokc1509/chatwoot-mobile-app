@@ -61,8 +61,17 @@ const requestQuietly = async (request: CallRequest, call: LiveCall) => {
   }
 };
 
+// Answers of the gateway, not of the server.
+const GATEWAY_ERRORS = [502, 503, 504];
+
+/** The claim failed without telling whether the server gave the call to this user. */
+const isClaimUnsettled = (error: unknown) => {
+  const status = getHttpStatus(error);
+  return status === undefined ? !isCanceledError(error) : GATEWAY_ERRORS.includes(status);
+};
+
 /**
- * For a claim that got no response: the server may have given the call to this user, and then
+ * For a claim whose outcome is unknown: the server may have given the call to this user, and then
  * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
  */
 const endIfClaimed = async (call: LiveCall, getState: () => RootState) => {
@@ -182,17 +191,17 @@ export const arqosCallActions = {
               await ArqosCallService.preAccept(inboxId, callSid, sdpAnswer, call.accountId);
               claimed = true;
             } catch (error) {
-              const isUnanswered = getHttpStatus(error) === undefined && !isCanceledError(error);
+              const isUnsettled = isClaimUnsettled(error);
               if (isAbandoned()) {
-                if (!isUnanswered) throw error;
-                log('abandoned (claim without a response)');
+                if (!isUnsettled) throw error;
+                log('abandoned (claim unsettled)');
                 endIfClaimed(call, getState);
                 await drop();
                 return { status: 'already_ended' };
               }
               const kind = isCanceledError(error) ? 'session' : classifyArqosCallError(error);
               log(`claim refused: ${kind} (${getHttpStatus(error)})`);
-              if (isUnanswered) endIfClaimed(call, getState);
+              if (isUnsettled) endIfClaimed(call, getState);
               await drop(
                 {
                   gone: 'CONVERSATION.CALLS.ARQOS.GONE',

@@ -483,6 +483,25 @@ describe('a claim without a response', () => {
     expect(service.terminate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [502, 1],
+    [503, 1],
+    [504, 1],
+    [500, 0],
+  ])('after a %i makes %i lookups', async (status, lookups) => {
+    service.preAccept.mockReset().mockRejectedValueOnce(httpError(status));
+    service.callState.mockResolvedValue(MINE);
+    const { calls, answer } = build();
+    await answer();
+    await flush();
+    expectClean(calls());
+    expect(service.callState).toHaveBeenCalledTimes(lookups);
+    expect(service.terminate).toHaveBeenCalledTimes(lookups);
+    expect(showToast.mock.calls).toEqual([
+      [{ message: 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED' }],
+    ]);
+  });
+
   it('makes the same lookup, without a notice or a pass, when the user had given up', async () => {
     const claim = deferred();
     service.preAccept.mockReset().mockReturnValueOnce(claim.promise);
