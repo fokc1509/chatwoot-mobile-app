@@ -6,7 +6,8 @@ Data: 25/12/2026; situação atualizada em 26/12/2026. A fase 5 é o corretor re
 áudio. Mas ele fala com o sistema de ligações do Chatwoot, e a Arqos usa outro, feito em casa. A etapa 1 ligou as telas
 prontas ao nosso servidor para **receber ligações da Meta com o app aberto**, e a etapa 2, para **tocar com o app
 fechado**: as duas passaram no teste no iPhone. A etapa 3, **ligar para o cliente**, está pronta no app e espera um build
-novo e o teste. Depois faltam o áudio da wzz e validar no Android.
+novo e o teste. A etapa 4, **ligações pela ZuckZap (wzz)** com o app aberto, também está pronta no app; faltam o
+laboratório, o build e o teste. Depois falta validar no Android.
 
 ## Situação em 26/12/2026
 
@@ -15,6 +16,7 @@ novo e o teste. Depois faltam o áudio da wzz e validar no Android.
 | 1. Receber pela Meta, app aberto  | **Testada no iPhone em 26/12/2026: todos os itens passaram**                                     |
 | 2. Receber pela Meta, app fechado | **Testada no iPhone em 26/12/2026: funcionou.** Os ajustes feitos depois entram no próximo build |
 | 3. Ligar para o cliente pela Meta | Pronta no app; **faltam o build e o teste no aparelho**                                          |
+| 4. ZuckZap (wzz), app aberto      | Pronta no app em 26/12/2026; **faltam o laboratório, o build e o teste**                         |
 | Demais                            | Não começadas; veja "Etapas que faltam"                                                          |
 
 ### Etapa 1: app aberto
@@ -89,6 +91,81 @@ O que a etapa 3 faz:
 isso o aviso acima), se o corretor ouve o som de chamada, se os limites de tempo do app estão bons e se a inbox da fila tem
 ligação pela Meta.
 
+### Etapa 4: ligações pela ZuckZap (wzz)
+
+Pronta no app em 26/12/2026, no ramo `feat/arqos-ligacoes-zuckzap`, sem mudança nas partes nativas. **Não rodou em aparelho
+nem contra um servidor:** só passou nos testes automáticos. O roteiro está em
+[desenvolvimento.md](desenvolvimento.md#ligações-por-zuckzap-laboratório) e o desenho, em
+[2026-12-26-arqos-ligacoes-zuckzap-design.md](../superpowers/specs/2026-12-26-arqos-ligacoes-zuckzap-design.md).
+
+O que a etapa 4 faz, com o app aberto:
+
+- toca, atende, passa e encerra ligações da ZuckZap, nas mesmas telas da Meta;
+- liga pela conversa, pelos detalhes do contato e pela Fila; o tempo só conta quando o contato atende;
+- mostra o texto do servidor quando a ZuckZap recusa a ligação;
+- ignora a linha sem conversor: não toca e não mostra o botão;
+- nas versões de desenvolvimento, mostra as medidas da ligação e permite forçar a retransmissão.
+
+**Do que depende:**
+
+- **do laboratório do conversor**, no servidor: a peça que traduz o áudio da ZuckZap para WebRTC, com TURN, em um Chatwoot
+  descartável;
+- **do PR #193 do servidor** (aberto em 26/12/2026), que avisa quando o contato atende. Se o aviso se perder, o app descobre
+  consultando a situação da ligação;
+- **de o servidor gravar qual aparelho atendeu** (`call_device_id`). Sem isso, uma resposta perdida ao atender fecha a tela
+  no app, e o contato fica em silêncio até o conversor desligar, em cerca de 30 segundos;
+- de um build novo, com OK do dono.
+
+#### Contrato combinado com o servidor
+
+Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereços ficam dentro da conta.
+
+| Pedido                                                                                      | Resposta                                                                                                  |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `GET inboxes/:id/whatsapp_calls/rtc_config`                                                 | `{ enabled, ice_servers, expires_at }`. Com `enabled: false`, o app ignora a inbox na wzz                 |
+| `POST inboxes/:id/whatsapp_calls/rtc_offer`, com `call_id`, `sdp`, `device_id` e `offer_id` | `{ call_id, sdp, offer_id }`. O `device_id` é obrigatório                                                 |
+| `POST inboxes/:id/whatsapp_calls/accept`, com `call_id` e `device_id`                       | `{ rtc: "active" }`, ou `{ rtc: "none" }` se falta conectar o som                                         |
+| `POST conversations/:id/whatsapp_calls/connect`, sem `sdp`                                  | `{ call_id, conversation_id, inbox_id, provider: "wzz", pickup_event: true }`; 422 traz o texto da recusa |
+| `GET inboxes/:id/whatsapp_calls/status?call_id=…`                                           | `{ state }`: `calling`, `ringing`, `connecting`, `active` (atendida) ou `ended`                           |
+
+- **Receber:** aviso `whatsapp_call.incoming` → `rtc_config` → o corretor atende → `rtc_offer` → `accept`. O `accept` sai
+  quando o som conecta, 3 s depois da resposta do `rtc_offer` ou 1 s antes do fim da vez, o que vier primeiro.
+- **Pouco tempo de vez:** o `rtc_offer` não segura a vez. Se faltarem menos de 4 s, o app manda o `accept` primeiro e conecta
+  o som depois.
+- **Ligar:** `rtc_config` → `connect` → `rtc_offer` → aviso `whatsapp_call.accepted`. Como reserva, o app consulta `status` a
+  cada 4 s. Não há pedido de permissão.
+- **Repetição:** o `rtc_offer` é repetido até 2 vezes, com o mesmo `offer_id`, quando não há resposta ou ela é 502, 503, 504
+  ou 520 a 524. Os outros erros são finais, inclusive o 500. A repetição para no fim da vez ou, depois de atender e ao ligar,
+  em 20 s.
+- **Falha antes de atender:** `pass`, e a ligação segue para o próximo. **Depois de atender, ou ao ligar:** `terminate`.
+- **409 no `rtc_offer`:** a ligação acabou ou foi atendida em outro lugar. O app só fecha a tela, sem `pass` nem
+  `terminate`.
+- **422 no `accept`:** `terminate`, porque a ZuckZap pode ter atendido.
+- **Resposta perdida no `accept`:** o app consulta a conversa. A ligação é dele se estiver em curso, com este usuário e este
+  aparelho em `call_device_id`. Se ainda estiver tocando para ele, manda `pass`. Se estiver com outro, só fecha a tela.
+- **`whatsapp_call.accepted` depois de `whatsapp_call.terminated`:** ignorado.
+- **Sem som:** o app encerra em 20 s; o conversor, em 30 s sem o app.
+
+#### O que fica fora da etapa 4
+
+- **Trocar de rede no meio da ligação:** falta o app fazer uma oferta nova; o contrato já permite.
+- **Tocar com o app fechado:** o servidor ainda não manda push de ligação da wzz.
+- **Linha da ZuckZap acoplada a uma inbox da Meta**, e a convivência das duas na mesma inbox.
+- **Áudio PCM direto no app:** é o plano B, se o conversor for reprovado no teste.
+
+#### Adiados nas revisões da etapa 4
+
+- **Duas ofertas do mesmo aparelho:** se a vez está acabando com a primeira oferta em andamento, o app atende e manda outra,
+  com `offer_id` novo. Confirmar com o servidor que ele aceita isso;
+- **Viva-voz:** se o corretor o desligar nos segundos em que o som é refeito depois de atender, ele pode voltar ligado;
+- **Botão ausente:** se a consulta do conversor falhar, como ao abrir sem internet, o botão só aparece quando o app pergunta de
+  novo: quando a conexão com o servidor volta, quando o corretor sai do app e volta, ou quando chega uma ligação;
+- **Ligação de outra conta:** se o app não conhece a inbox e a ligação ainda toca, ele não manda nada, e a vez acaba
+  sozinha;
+- **App fechado à força entre `connect` e `rtc_offer`:** o conversor ainda não conhece a ligação e não a encerra. O servidor
+  precisa vigiar isso antes de liberar aos corretores;
+- **Registro de depuração:** o registro de áudio que já existia mostra endereços IP. Só roda no perfil `development`.
+
 ### A resolver antes de liberar aos corretores
 
 Vindos da etapa 1:
@@ -119,7 +196,8 @@ Os itens são os da tabela em "O que falta".
 
 1. **Testar a etapa 3 no iPhone:** gerar o build novo e seguir o roteiro (itens 3 e 11).
 2. **Servidor avisar o momento em que o cliente atende:** o app já está pronto para o aviso; falta o servidor enviá-lo.
-3. **Áudio da wzz** (item 4), que também será a alternativa para ligar quando a Meta não servir.
+3. **Testar a etapa 4 (wzz) no laboratório:** pronta no app; faltam o laboratório, o build e o teste. Ela troca o áudio nativo
+   do item 4, que fica como plano B. Depois vêm a troca de rede no meio da ligação e o toque com o app fechado.
 4. **Validar no Android**, incluindo a tela cheia e os limites de bateria dos fabricantes (item 5).
 5. **Resolver os itens adiados** da lista acima.
 6. **Conferir quem a roleta chama com o app fechado:** o corretor do time só é chamado se o servidor o considerar online
@@ -131,7 +209,7 @@ ele divergir desta seção, vale esta seção.
 **Como ler este documento**
 
 - Foi feito lendo código. Nenhuma ligação foi testada em aparelho, e a configuração de produção não foi consultada.
-- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, e a 3, em `feat/arqos-ligacoes-ajustes`). "Servidor" é o `cw-arqos` na versão
+- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, a 3, em `feat/arqos-ligacoes-ajustes`, e a 4, em `feat/arqos-ligacoes-zuckzap`). "Servidor" é o `cw-arqos` na versão
   `v4.20.2-arqos7.27.4`; todos os caminhos marcados "servidor" são dessa versão.
 - "Hipótese" marca o que não dá para confirmar no código. "Não encontrei" diz o que foi procurado.
 
@@ -237,11 +315,12 @@ Cada inbox escolhe um provedor. Fonte (servidor): `app/models/whatsapp_calling_c
   endereços no servidor, os avisos e a ordem dos passos para atender. Fontes: `src/services/voice/webrtcEngine.ts`;
   servidor: `app/javascript/dashboard/composables/useWhatsappCall.js`.
 - **wzz:** o áudio não é WebRTC. São pedaços de som sem compressão passando por uma conexão com o nosso servidor. O app
-  não tem nada que toque e grave som assim; é a maior peça nova. Fontes (servidor):
+  não tem nada que toque e grave som assim; seria a maior peça nova. (Mudou em 26/12/2026: um conversor no servidor
+  transforma esse som em WebRTC, e o app reaproveita o motor de áudio da Meta. Veja a etapa 4.) Fontes (servidor):
   `app/javascript/dashboard/api/channel/wzzPcmClient.js`, `app/services/wzz_calling/stream_bridge.rb`.
 
 Desde a etapa 1, o app reconhece os avisos de ligação recebida da Arqos (`whatsapp_call.incoming`, `.withdrawn` e
-`.terminated`), só para a Meta. Antes, só conhecia os do Chatwoot (`voice_call.*`). Fonte: `src/utils/actionCable.ts`.
+`.terminated`); na etapa 1, só para a Meta, e na etapa 4, também para a wzz com conversor. Antes, só conhecia os do Chatwoot (`voice_call.*`). Fonte: `src/utils/actionCable.ts`.
 
 ### Roleta de 15 segundos
 
@@ -325,6 +404,7 @@ Andamento em 26/12/2026:
 - **Item 1:** feito para Android e iPhone físico. A etapa 2 exige builds novos.
 - **Item 2 (só Meta) e a parte de receber do item 3:** feitos e testados no iPhone.
 - **A parte de ligar do item 3 e o item 11:** feitos no app, sem o discador; faltam o build e o teste.
+- **Item 4:** trocado pelo conversor no servidor (etapa 4). Pronto no app; faltam o laboratório, o build e o teste.
 - **Itens 6, 7 e 8, e a parte do app no item 10:** feitos e testados no iPhone.
 - **Item 5:** a parte do app está implementada, sem teste em aparelho Android.
 - **Item 9c:** o app já segue o tempo de toque que o servidor mandar; a duração da vez não mudou.
@@ -376,7 +456,7 @@ Detalhes que sustentam a tabela:
   `src/store/settings/settingsSelectors.ts`, que não atrapalham as ligações.
 - **Item 13:** web e app usam só STUN, um serviço que descobre o endereço do aparelho na internet, mas não repassa áudio. Não encontrei TURN no
   código do servidor. Que a rede das operadoras vá exigi-lo é hipótese. A wzz não precisa: o áudio já passa pelo
-  servidor. Fontes: `src/services/voice/webrtcEngine.ts`; servidor:
+  servidor. (Mudou com a etapa 4: pelo conversor, a wzz no app precisa de TURN.) Fontes: `src/services/voice/webrtcEngine.ts`; servidor:
   `app/javascript/dashboard/api/channel/whatsappWebRTCClient.js`.
 - **Item 14:** o defeito existe no Expo 57.0.7 com React Native 0.86.0. A correção veio no Expo 57.0.9 com React
   Native 0.86.2 e entrou no app em 26/12/2026 (Expo 57.0.7 → 57.0.34, React Native 0.86.0 → 0.86.3). Falta um build
