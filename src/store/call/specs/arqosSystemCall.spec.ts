@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import type { AppDispatch } from '@/store';
 import { store } from '@/store';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
-import type { ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
+import type { ArqosCallState, ArqosPendingCall } from '@/services/voice/arqos/arqosCallTypes';
 import type { CallKitActionEvent, SystemCall } from '@/services/voice/chatwootCalls';
 import { applyPendingCallAction, attachCallSessionCore } from '@/services/voice/callSessionCore';
 import { pendingJoin } from '@/services/voice/pendingJoins';
@@ -41,6 +41,9 @@ jest.mock('@/store', () => {
     }),
   };
 });
+jest.mock('@/utils/subscriptionDeviceId', () => ({
+  getSubscriptionDeviceId: jest.fn(async () => 'app:me'),
+}));
 jest.mock('@/utils/toastUtils', () => ({ showToast: jest.fn() }));
 jest.mock('@/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
 jest.mock('react-native-permissions', () => ({ openSettings: jest.fn() }));
@@ -206,6 +209,10 @@ const endEvent = (overrides: Partial<SystemCall> = {}): CallKitActionEvent => ({
   ...system(overrides),
   type: 'end',
 });
+const loadInbox = (provider: string) => {
+  const inbox = { id: 7, callingEnabled: true, whatsappCallingConfig: { provider } };
+  store.dispatch({ type: 'test/inboxes', state: { ids: [7], entities: { 7: inbox } } });
+};
 const applyAndroid = (...actions: PendingCallAction[]) => {
   jest.replaceProperty(Platform, 'OS', 'android');
   native.takePendingCallAction.mockImplementation(() => {
@@ -278,6 +285,13 @@ describe('isArqosSystemCall', () => {
   it('leaves to upstream a call that the store knows by its id', () => {
     store.dispatch(addCall({ callSid: SID, callId: 9, callDirection: 'inbound' }));
     expect(is({})).toBe(false);
+  });
+
+  it('recognizes a call in a wzz inbox, by its configuration alone', () => {
+    loadInbox('wzz');
+    expect(is({})).toBe(true);
+    expect(is({ inboxId: undefined })).toBe(true);
+    expect(is({ callId: 9 })).toBe(false);
   });
 
   it('leaves to upstream a call of an upstream inbox next to a Meta one', () => {
@@ -820,6 +834,116 @@ describe('notification actions on Android', () => {
     expect(service.callState).toHaveBeenCalledWith(42, 1);
     expect(native.endRingingCall).not.toHaveBeenCalled();
     expect(native.reportCallState).toHaveBeenCalledWith('ended', SID);
+  });
+});
+
+describe('the end of an answered call that the app lost', () => {
+  afterEach(expectNoUpstream);
+  const LOOKUPS_MS = 3_000;
+  const state = (overrides: Partial<ArqosCallState> = {}): ArqosCallState => ({
+    call_sid: SID,
+    call_direction: 'inbound',
+    call_status: 'in-progress',
+    call_agent_id: 1,
+    ...overrides,
+  });
+  const close = async (overrides: Partial<SystemCall> = {}) => {
+    const closing = arqosSystemCall.closeUnadopted(store, system({ answered: true, ...overrides }));
+    await flush();
+    for (let i = 0; i < 6; i += 1) await wait(LOOKUPS_MS);
+    await closing;
+  };
+
+  describe('in a wzz inbox', () => {
+    beforeEach(() => loadInbox('wzz'));
+
+    it('ends it when this device answered', async () => {
+      service.callState.mockResolvedValue(state({ call_device_id: 'app:me' }));
+      await close();
+      expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+      expect(service.pass).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Partial<ArqosCallState>]>([
+      ['on the web panel', { call_device_id: null }],
+      ['on another device', { call_device_id: 'app:other' }],
+      ['by a server without the converter', {}],
+      ['by someone else', { call_agent_id: 2, call_device_id: 'app:me' }],
+      ['and replaced by another call', { call_sid: 'other', call_device_id: 'app:me' }],
+      ['and over', { call_status: 'completed', call_device_id: 'app:me' }],
+    ])('sends nothing when it was answered %s', async (_, overrides) => {
+      service.callState.mockResolvedValue(state(overrides));
+      await close();
+      expectNothingSent();
+    });
+
+    it('passes it on when it still rings for the user', async () => {
+      service.callState.mockResolvedValue(state({ call_status: 'ringing' }));
+      await close();
+      expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+      expect(service.terminate).not.toHaveBeenCalled();
+    });
+
+    it('ends it when the claim lands during the lookups', async () => {
+      service.callState
+        .mockResolvedValue(state({ call_device_id: 'app:me' }))
+        .mockResolvedValueOnce(state({ call_status: 'ringing' }))
+        .mockResolvedValueOnce(state({ call_status: 'ringing' }));
+      await close();
+      expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+      expect(service.pass).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the server cannot tell', async () => {
+      service.callState.mockRejectedValue(new Error('Network Error'));
+      await close();
+      expectNothingSent();
+    });
+
+    // Android does not say who made the call.
+    it.each(['ringing', 'in-progress'])(
+      'ends a call the user made, never passing it on: %s',
+      async status => {
+        service.callState
+          .mockResolvedValue(state({ call_direction: 'outbound', call_status: status }))
+          .mockRejectedValueOnce(new Error('Network Error'));
+        await close();
+        expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+        expect(service.pass).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sends nothing for a call the user made that is over', async () => {
+      service.callState.mockResolvedValue(
+        state({ call_direction: 'outbound', call_status: 'completed' }),
+      );
+      await close();
+      expectNothingSent();
+    });
+  });
+
+  // Such as right after a restart, or in another account.
+  describe('in an unknown inbox', () => {
+    beforeEach(() => store.dispatch({ type: 'test/inboxes', state: { ids: [], entities: {} } }));
+
+    it.each<[string, Partial<ArqosCallState>, number]>([
+      ['a Meta call', {}, 1],
+      ['a wzz call answered here', { call_device_id: 'app:me' }, 1],
+      ['a wzz call answered on the web panel', { call_device_id: null }, 0],
+      ['a wzz call answered on another device', { call_device_id: 'app:other' }, 0],
+    ])('%s', async (_, overrides, requests) => {
+      service.callState.mockResolvedValue(state(overrides));
+      await close();
+      expect(service.terminate).toHaveBeenCalledTimes(requests);
+      expect(service.pass).not.toHaveBeenCalled();
+    });
+  });
+
+  it('declines a ringing wzz call with a pass', async () => {
+    loadInbox('wzz');
+    await close({ answered: false });
+    expect(service.pass.mock.calls).toEqual([[7, SID, 1]]);
+    expect(service.callState).not.toHaveBeenCalled();
   });
 });
 

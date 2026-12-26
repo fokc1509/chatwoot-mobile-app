@@ -1,19 +1,31 @@
 import { createSelector } from '@reduxjs/toolkit';
 
-import { hasArqosMetaCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { hasArqosMetaCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import type { Conversation } from '@/types';
+import type { Inbox } from '@/types/Inbox';
 
 import { isBeingAnswered } from './arqosCallEvents';
+import { selectHasConverter } from './arqosConverterSlice';
 import { selectCalls } from './callSelectors';
 import type { LiveCall } from './callTypes';
 
+/** Only for what belongs to Meta calls, such as the VoIP push; otherwise `selectHasArqosCalling`. */
 export const selectHasArqosMetaInbox = createSelector(selectAllInboxes, inboxes =>
   inboxes.some(hasArqosMetaCalling),
 );
+
+/** The app can call through the inbox: with Meta, or with ZuckZap (`wzz`) and a converter. */
+export const canCallThroughInbox = (state: RootState, inbox: Inbox | undefined): boolean =>
+  hasArqosMetaCalling(inbox) ||
+  (hasArqosWzzCalling(inbox) && selectHasConverter(state, inbox?.id) === true);
+
+/** Some inbox can call in the app: through Meta, or through wzz with a converter. */
+export const selectHasArqosCalling = (state: RootState): boolean =>
+  selectAllInboxes(state).some(inbox => canCallThroughInbox(state, inbox));
 
 /** An Arqos call rings for the user, who is not answering it. */
 export const isArqosCallRinging = (state: RootState, call: LiveCall) =>

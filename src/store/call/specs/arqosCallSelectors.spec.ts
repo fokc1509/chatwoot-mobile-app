@@ -1,10 +1,14 @@
 import type { RootState } from '@/store';
 import type { Conversation } from '@/types';
+import type { Inbox } from '@/types/Inbox';
 
 import {
   arqosDeclineLabelKey,
+  canCallThroughInbox,
   selectCallConversationId,
   selectDeclineLabelKey,
+  selectHasArqosCalling,
+  selectHasArqosMetaInbox,
   showsHoldControl,
 } from '../arqosCallSelectors';
 import type { LiveCall } from '../callTypes';
@@ -42,6 +46,39 @@ const stateWith = (conversations: Conversation[], accountId = 1) =>
       entities: Object.fromEntries(conversations.map(entry => [entry.id, entry])),
     },
   }) as unknown as RootState;
+
+describe('calling in the app', () => {
+  const inbox = (id: number, provider: string, callingEnabled = true) =>
+    ({ id, callingEnabled, whatsappCallingConfig: { provider } }) as Inbox;
+  const withInboxes = (inboxes: Inbox[], arqosConverters: Record<number, boolean> = {}) =>
+    ({
+      inboxes: {
+        ids: inboxes.map(({ id }) => id),
+        entities: Object.fromEntries(inboxes.map(entry => [entry.id, entry])),
+      },
+      arqosConverters,
+    }) as unknown as RootState;
+
+  it.each<[string, Inbox, Record<number, boolean>, boolean, boolean]>([
+    ['Meta', inbox(7, 'meta'), {}, true, true],
+    ['Meta switched off', inbox(7, 'meta', false), {}, false, false],
+    ['wzz with converter', inbox(7, 'wzz'), { 7: true }, true, false],
+    ['wzz switched off', inbox(7, 'wzz', false), { 7: true }, false, false],
+    ['wzz without converter', inbox(7, 'wzz'), { 7: false }, false, false],
+    ['wzz unknown', inbox(7, 'wzz'), { 8: true }, false, false],
+    ['no calling', { id: 7 } as Inbox, { 7: true }, false, false],
+  ])('%s', (_, entry, converters, canCall, isMeta) => {
+    const state = withInboxes([{ id: 1 } as Inbox, entry], converters);
+    expect(canCallThroughInbox(state, entry)).toBe(canCall);
+    expect(selectHasArqosCalling(state)).toBe(canCall);
+    expect(selectHasArqosMetaInbox(state)).toBe(isMeta);
+  });
+
+  it('is not possible without an inbox', () => {
+    expect(canCallThroughInbox(withInboxes([]), undefined)).toBe(false);
+    expect(selectHasArqosCalling(withInboxes([], { 7: true }))).toBe(false);
+  });
+});
 
 describe('arqosDeclineLabelKey', () => {
   it.each([

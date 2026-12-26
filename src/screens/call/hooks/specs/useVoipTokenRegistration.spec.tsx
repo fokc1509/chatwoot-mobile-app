@@ -6,7 +6,7 @@ import { settingsActions } from '@/store/settings/settingsActions';
 
 import { useVoipTokenRegistration } from '../useVoipTokenRegistration';
 
-let mockState: { inboxes?: unknown } = {};
+let mockState: { inboxes?: unknown; arqosConverters?: Record<number, boolean> } = {};
 let mockServerSupportsVoip = true;
 
 jest.mock('@/store', () => ({ store: { getState: () => mockState } }));
@@ -30,6 +30,7 @@ const ARQOS_INBOX = {
   callingEnabled: true,
   whatsappCallingConfig: { provider: 'meta' },
 };
+const WZZ_INBOX = { ...ARQOS_INBOX, whatsappCallingConfig: { provider: 'wzz' } };
 const UPSTREAM_INBOX = { channelType: INBOX_TYPES.WHATSAPP, voiceEnabled: true };
 const PLAIN_INBOX = { channelType: INBOX_TYPES.API };
 
@@ -43,11 +44,15 @@ test.each([
   ['an Arqos Meta inbox on a server without upstream VoIP push', ARQOS_INBOX, false, 1],
   ['an upstream calling inbox', UPSTREAM_INBOX, true, 1],
   ['an upstream calling inbox on a server without VoIP push', UPSTREAM_INBOX, false, 0],
+  ['an Arqos wzz inbox with converter', WZZ_INBOX, true, 0],
   ['no calling inbox', PLAIN_INBOX, true, 0],
 ])('%s', async (_name, inbox, serverSupportsVoip, registrations) => {
   jest.clearAllMocks();
   mockServerSupportsVoip = serverSupportsVoip;
-  mockState = { inboxes: { ids: [7], entities: { 7: { id: 7, ...inbox } } } };
+  mockState = {
+    inboxes: { ids: [7], entities: { 7: { id: 7, ...inbox } } },
+    arqosConverters: { 7: true },
+  };
   await act(async () => {
     create(<Host />);
   });

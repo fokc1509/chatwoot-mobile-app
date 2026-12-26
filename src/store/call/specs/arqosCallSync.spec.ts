@@ -16,6 +16,7 @@ import callReducer, {
 import type { LiveCallInput } from '../callTypes';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync, reconcileArqosPending } from '../arqosCallSync';
+import converterReducer, { converterKnown } from '../arqosConverterSlice';
 
 jest.mock('@/services/voice/arqos/arqosCallService', () => ({
   ArqosCallService: { pending: jest.fn() },
@@ -66,6 +67,7 @@ const build = (inboxes: { id: number }[] = [META_INBOX]) =>
   configureStore({
     reducer: combineReducers({
       calls: callReducer,
+      arqosConverters: converterReducer,
       auth: (
         state: { user: User } = { user: { id: 1, account_id: 1 } },
         action: { type: string; user?: User },
@@ -187,10 +189,35 @@ describe('reconcileArqosPending', () => {
 describe('arqosCallSync.syncPending', () => {
   it.each([
     ['no inbox', []],
-    ['no inbox that calls through Meta', [{ id: 1 }, WZZ_INBOX]],
+    ['no calling inbox', [{ id: 1 }, { ...META_INBOX, callingEnabled: false }]],
+    ['only a wzz inbox not asked about yet', [{ id: 1 }, WZZ_INBOX]],
   ])('makes no request with %s', async (_, inboxes) => {
     await sync(build(inboxes));
     expect(fetchPending).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('with only a wzz inbox whose converter is %s, makes %d requests', async (enabled, count) => {
+    const store = build([WZZ_INBOX]);
+    store.dispatch(converterKnown({ inboxId: 8, enabled }));
+    await sync(store);
+    expect(fetchPending).toHaveBeenCalledTimes(count);
+  });
+
+  it('rings a pending wzz call and ignores the one the user makes', async () => {
+    const store = build([WZZ_INBOX]);
+    store.dispatch(converterKnown({ inboxId: 8, enabled: true }));
+    const wzz = { provider: 'wzz', sdp: null, inbox_id: 8 };
+    fetchPending.mockResolvedValueOnce([
+      pendingCall(wzz),
+      pendingCall({ ...wzz, call_id: 'out', direction: 'outbound', ring_seconds: 0 }),
+    ]);
+    await sync(store);
+    expect(store.getState().calls.calls).toEqual([
+      expect.objectContaining({ callSid: SID, media: 'wzz', ringExpiresAt: NOW + 12_000 }),
+    ]);
   });
 
   it('makes no request when signed out', async () => {

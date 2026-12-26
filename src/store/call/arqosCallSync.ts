@@ -11,7 +11,7 @@ import {
   isArqosCallRinging,
   isInSelectedAccount,
   selectArqosSession,
-  selectHasArqosMetaInbox,
+  selectHasArqosCalling,
 } from './arqosCallSelectors';
 import { endedByServer } from './arqosSystemEnd';
 import { selectCalls } from './callSelectors';
@@ -67,7 +67,7 @@ export const arqosCallSync = {
   async syncPending(store: Store, { isPoll = false } = {}): Promise<void> {
     const state = store.getState();
     const session = selectArqosSession(state);
-    if (!session || !selectHasArqosMetaInbox(state)) return;
+    if (!session || !selectHasArqosCalling(state)) return;
     if (inFlight?.session === session) {
       if (!isPoll) inFlight.syncAgain = true;
       return;

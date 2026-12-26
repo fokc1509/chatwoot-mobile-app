@@ -7,18 +7,26 @@ import type { ArqosCallPermission } from '../arqosPermissionSlice';
 import type { CallState } from '../callTypes';
 
 const META = { id: 7, callingEnabled: true, whatsappCallingConfig: { provider: 'meta' } };
+const WZZ = { ...META, whatsappCallingConfig: { provider: 'wzz' } };
 
 type Overrides = {
   inbox?: object;
   calls?: Partial<CallState>;
   permissions?: Record<string, ArqosCallPermission>;
+  converters?: Record<number, boolean>;
 };
-const stateWith = ({ inbox = META, calls = {}, permissions = {} }: Overrides = {}) =>
+const stateWith = ({
+  inbox = META,
+  calls = {},
+  permissions = {},
+  converters = {},
+}: Overrides = {}) =>
   ({
     auth: { user: { id: 1, account_id: 1 } },
     inboxes: { ids: [7], entities: { 7: inbox } },
     calls: { calls: [], placingCall: null, isJoining: false, ...calls },
     arqosPermissions: permissions,
+    arqosConverters: converters,
   }) as unknown as RootState;
 
 /** As the server sends it. */
@@ -48,9 +56,20 @@ describe('selectArqosCallButton', () => {
       stateWith({ inbox: { ...META, callingEnabled: false } }),
       conversation(),
     ],
+    ['an answer about the converter of a wzz inbox', stateWith({ inbox: WZZ }), conversation()],
     [
-      'Meta as the provider',
-      stateWith({ inbox: { ...META, whatsappCallingConfig: { provider: 'wzz' } } }),
+      'a converter in a wzz inbox',
+      stateWith({ inbox: WZZ, converters: { 7: false } }),
+      conversation('APPROVED'),
+    ],
+    [
+      'a converter in this wzz inbox',
+      stateWith({ inbox: WZZ, converters: { 8: true } }),
+      conversation(),
+    ],
+    [
+      'calling in a wzz inbox with converter',
+      stateWith({ inbox: { ...WZZ, callingEnabled: false }, converters: { 7: true } }),
       conversation(),
     ],
     [
@@ -70,7 +89,19 @@ describe('selectArqosCallButton', () => {
   ])('is busy during %s, even when approved', (_, calls) => {
     const state = stateWith({ calls, permissions: { '1:42': 'approved' } });
     expect(selectArqosCallButton(state, conversation())).toBe('busy');
+    const wzz = stateWith({ inbox: WZZ, converters: { 7: true }, calls });
+    expect(selectArqosCallButton(wzz, conversation())).toBe('busy');
   });
+
+  it.each([undefined, 'APPROVED', 'REQUESTED', 'DENIED'])(
+    'needs no permission in a wzz inbox with converter: %s',
+    status => {
+      const state = { inbox: WZZ, converters: { 7: true } };
+      expect(selectArqosCallButton(stateWith(state), conversation(status))).toBe('idle');
+      const known = stateWith({ ...state, permissions: { '1:42': 'waiting' } });
+      expect(selectArqosCallButton(known, conversation(status))).toBe('idle');
+    },
+  );
 
   it.each([
     ['APPROVED', 'approved'],

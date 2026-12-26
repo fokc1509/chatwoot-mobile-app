@@ -2,11 +2,12 @@ import { AppState, AppStateStatus } from 'react-native';
 
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
-import {
-  selectHasArqosMetaInbox,
-  selectHasRingingArqosCall,
-} from '@/store/call/arqosCallSelectors';
+import { hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { selectHasArqosCalling, selectHasRingingArqosCall } from '@/store/call/arqosCallSelectors';
 import { arqosCallSync } from '@/store/call/arqosCallSync';
+import { probeConverters } from '@/store/call/arqosConverter';
+import { selectHasConverter } from '@/store/call/arqosConverterSlice';
+import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 
 type Store = {
   dispatch: AppDispatch;
@@ -17,9 +18,10 @@ type Store = {
 export const ARQOS_CALL_POLL_INTERVAL_MS = 3 * 1000;
 
 /**
- * Keeps the ringing Arqos calls in step with the server: once the account's Meta inboxes are
+ * Keeps the ringing Arqos calls in step with the server: once the account's calling inboxes are
  * known, when the app comes back to the foreground, and repeatedly while a call rings. The
- * realtime connection does it on its own when it connects. Returns the unsubscribe function.
+ * realtime connection does it on its own when it connects. Also asks which wzz inboxes have the
+ * converter, when they become known and in the foreground. Returns the unsubscribe function.
  */
 export const registerArqosCallSync = (store: Store): (() => void) => {
   const sync = () => {
@@ -35,22 +37,60 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
     poll = null;
   };
 
-  const update = () => {
+  let account = selectCurrentUserAccountId(store.getState());
+  // After an account switch, the store keeps the inboxes of the old account until the new ones
+  // arrive. Asked in the new account, the server would say that they have no converter.
+  let oldInboxes: ReturnType<typeof selectAllInboxes> | null = null;
+  let probedIds = '';
+  const probe = ({ isRepeat = false } = {}) => {
     const state = store.getState();
-    const accountId = selectHasArqosMetaInbox(state)
+    const inboxes = selectAllInboxes(state);
+    const selected = selectCurrentUserAccountId(state);
+    if (selected !== account) {
+      account = selected;
+      oldInboxes = inboxes;
+      probedIds = '';
+    }
+    if (inboxes === oldInboxes) return;
+    oldInboxes = null;
+    const ids = inboxes
+      .filter(hasArqosWzzCalling)
+      .map(({ id }) => id)
+      .join();
+    const isNew = ids !== probedIds;
+    probedIds = ids;
+    if (ids && (isNew || isRepeat)) probeConverters(store);
+  };
+
+  let converters: number[] = [];
+  /** Whether a wzz inbox turned out to have the converter since the last time. */
+  const hasNewConverter = (state: RootState) => {
+    const known = converters;
+    converters = selectAllInboxes(state)
+      .filter(inbox => hasArqosWzzCalling(inbox) && selectHasConverter(state, inbox.id))
+      .map(({ id }) => id);
+    return converters.some(id => !known.includes(id));
+  };
+
+  const update = () => {
+    probe();
+    const state = store.getState();
+    const accountId = selectHasArqosCalling(state)
       ? (selectCurrentUserAccountId(state) ?? null)
       : null;
-    const accountChanged = accountId !== syncedAccountId;
+    const isSyncDue = hasNewConverter(state) || accountId !== syncedAccountId;
     syncedAccountId = accountId;
     if (!selectHasRingingArqosCall(state)) stopPolling();
     else if (!poll) poll = setInterval(pollPending, ARQOS_CALL_POLL_INTERVAL_MS);
-    if (accountChanged && accountId) sync();
+    if (isSyncDue && accountId) sync();
   };
 
   update();
   const unsubscribe = store.subscribe(update);
   const subscription = AppState.addEventListener('change', (status: AppStateStatus) => {
-    if (status === 'active') sync();
+    if (status !== 'active') return;
+    sync();
+    probe({ isRepeat: true });
   });
   return () => {
     unsubscribe();

@@ -3,6 +3,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import i18n from '@/i18n';
 import { classifyArqosCallError, isUnsettledRequest } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import type { ArqosCallState } from '@/services/voice/arqos/arqosCallTypes';
 import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
 import { callLogger } from '@/services/voice/callLogger';
@@ -12,6 +13,7 @@ import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtc
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
+import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast } from '@/utils/toastUtils';
 
 import { isAnswerable, isBeingAnswered } from './arqosCallEvents';
@@ -65,7 +67,7 @@ type CallTarget = Pick<LiveCall, 'callSid' | 'inboxId' | 'accountId' | 'conversa
 type CallRequest = 'accept' | 'pass' | 'terminate';
 
 // The call is over, or goes on, whatever the server answers: nothing to tell the user.
-const requestQuietly = async (request: CallRequest, call: CallTarget) => {
+export const requestQuietly = async (request: CallRequest, call: CallTarget) => {
   if (!call.inboxId) return;
   try {
     await ArqosCallService[request](call.inboxId, call.callSid, call.accountId);
@@ -81,9 +83,15 @@ export const passQuietly = async (call: CallTarget) => {
   await requestQuietly('pass', { ...call, inboxId });
 };
 
+/** A ZuckZap call that the user answered on the web panel or on another device. */
+const isAnsweredElsewhere = async ({ call_device_id: answeredBy }: ArqosCallState) =>
+  answeredBy !== undefined &&
+  (answeredBy === null || answeredBy !== (await getSubscriptionDeviceId().catch(() => undefined)));
+
 /**
  * For a claim whose outcome is unknown: the server may have given the call to this user, and then
  * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
+ * For Meta calls, or when the provider is unknown; a ZuckZap call goes through `findClaim`.
  */
 export const endIfClaimed = async (call: CallTarget, getState: () => RootState) => {
   const { conversationDisplayId, callSid, accountId } = call;
@@ -103,6 +111,7 @@ export const endIfClaimed = async (call: CallTarget, getState: () => RootState) 
         return;
       }
       if (isMine && state.call_status === 'in-progress') {
+        if (await isAnsweredElsewhere(state)) return;
         await requestQuietly('terminate', call);
         return;
       }
