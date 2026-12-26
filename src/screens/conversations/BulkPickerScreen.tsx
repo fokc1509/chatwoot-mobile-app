@@ -26,6 +26,8 @@ import { filterLabels } from '@/store/label/labelSelectors';
 import { CloseIcon, TickIcon } from '@/svg-icons';
 import { useHaptic } from '@/utils';
 import { showToast } from '@/utils/toastUtils';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canChangeAssignee, canChangeLabels } from '@/utils/rolePermissions';
 import {
   commonLabels,
   toggleLabel,
@@ -62,6 +64,8 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
     selectAssignableAgentsByInboxId(state, selectedInboxes, query),
   );
   const labels = useAppSelector(state => filterLabels(state, query));
+  const canAssign = useRolePermission(canChangeAssignee);
+  const canLabel = useRolePermission(canChangeLabels);
 
   useEffect(() => {
     if (kind === 'assign' && selectedInboxes.length > 0) {
@@ -71,6 +75,10 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
 
   const assign = useCallback(
     async (agentId: number) => {
+      if (!canAssign) {
+        showToast({ message: i18n.t('ERRORS.NOT_ALLOWED') });
+        return;
+      }
       haptic?.();
       await dispatch(
         conversationActions.bulkAction({
@@ -82,11 +90,15 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
       showToast({ message: i18n.t('CONVERSATION.ASSIGN_CHANGE') });
       navigation.goBack();
     },
-    [haptic, dispatch, selectedIds, navigation],
+    [canAssign, haptic, dispatch, selectedIds, navigation],
   );
 
   const handleLabelPress = useCallback(
     (title: string) => {
+      if (!canLabel) {
+        showToast({ message: i18n.t('ERRORS.NOT_ALLOWED') });
+        return;
+      }
       haptic?.();
       const result = toggleLabel(selectedLabels, title);
       setSelectedLabels(result.selected);
@@ -98,7 +110,7 @@ const BulkPickerScreen = ({ route, navigation }: BulkPickerScreenProps) => {
         }),
       );
     },
-    [selectedLabels, haptic, dispatch, selectedIds],
+    [canLabel, selectedLabels, haptic, dispatch, selectedIds],
   );
 
   const rows = useMemo<PickerRow[]>(

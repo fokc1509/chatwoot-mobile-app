@@ -16,6 +16,8 @@ import { showToast } from '@/utils/toastUtils';
 import i18n from '@/i18n';
 import { CONVERSATION_EVENTS } from '@/constants/analyticsEvents';
 import AnalyticsHelper from '@/utils/analyticsUtils';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canChangeTeam } from '@/utils/rolePermissions';
 import { filterTeams } from '@/store/team/teamSelectors';
 
 type TeamCellProps = {
@@ -32,14 +34,22 @@ const TeamCell = (props: TeamCellProps) => {
   const { actionsModalSheetRef } = useRefsContext();
   const selectedConversation = useAppSelector(selectSelectedConversation);
 
+  const canAssign = useRolePermission(canChangeTeam);
+
   const handleAssigneePress = async () => {
     if (!selectedConversation?.id) return;
-    await dispatch(
+    if (!canAssign) {
+      showToast({ message: i18n.t('ERRORS.NOT_ALLOWED') });
+      return;
+    }
+    const result = await dispatch(
       conversationActions.assignConversation({
         conversationId: selectedConversation?.id,
         teamId: value.id === teamId ? undefined : value.id,
       }),
     );
+    // Arqos: the API interceptor already told the user why.
+    if (conversationActions.assignConversation.rejected.match(result)) return;
     AnalyticsHelper.track(CONVERSATION_EVENTS.TEAM_CHANGED);
     showToast({
       message: i18n.t('CONVERSATION.TEAM_CHANGE'),

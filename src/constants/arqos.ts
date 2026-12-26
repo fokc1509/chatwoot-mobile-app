@@ -11,3 +11,6 @@ export const ARQOS_HIDE_UPSTREAM_TEMPLATES: boolean = true;
  * the bulk selection bar has no Status action and no status change reaches several conversations.
  */
 export const ARQOS_DISABLE_BULK_STATUS: boolean = true;
+
+/** Marks a contact that is not a lead. Only administrators and supervisors may take it off. */
+export const ARQOS_NOT_LEAD_LABEL = 'arqos';

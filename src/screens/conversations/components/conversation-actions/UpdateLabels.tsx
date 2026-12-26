@@ -14,6 +14,9 @@ import { conversationActions } from '@/store/conversation/conversationActions';
 import { selectConversationsState } from '@/store/conversation/conversationSelectors';
 import { LabelCell } from '@/components-next/label-section';
 import i18n from '@/i18n';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canChangeLabels } from '@/utils/rolePermissions';
+import { showToast } from '@/utils/toastUtils';
 import { commonLabels, toggleLabel } from './labelSelection';
 
 type LabelStackProps = {
@@ -57,7 +60,13 @@ export const UpdateLabels = () => {
 
   const allLabels = useAppSelector(state => filterLabels(state, searchTerm));
 
+  const canLabel = useRolePermission(canChangeLabels);
+
   const handleLabelPress = (_selectedLabel: string) => {
+    if (!canLabel) {
+      showToast({ message: i18n.t('ERRORS.NOT_ALLOWED') });
+      return;
+    }
     const result = toggleLabel(selectedLabels, _selectedLabel);
     setSelectedLabels(result.selected);
     dispatch(

@@ -9,7 +9,8 @@ import i18n from '@/i18n';
 
 type AssigneePanelProps = {
   assignee: Agent | null;
-  onPress: () => void;
+  /** Without it the row is read-only. */
+  onPress?: () => void;
 };
 
 const assigneeAvatar = (assignee: Agent | null) => {
@@ -34,6 +35,7 @@ const AssigneePanel = ({ assignee, onPress }: AssigneePanelProps) => {
   return (
     <Pressable
       onPress={onPress}
+      disabled={!onPress}
       style={({ pressed }) => [tailwind.style(pressed ? 'bg-gray-100' : '', 'rounded-t-[13px]')]}>
       <Animated.View style={tailwind.style('flex-row items-center justify-between pl-3')}>
         {assigneeAvatar(assignee)}
@@ -47,15 +49,17 @@ const AssigneePanel = ({ assignee, onPress }: AssigneePanelProps) => {
             )}>
             {assigneeName}
           </Animated.Text>
-          <Animated.View style={tailwind.style('flex-row items-center pr-3')}>
-            <Animated.Text
-              style={tailwind.style(
-                'text-base font-inter-normal-20 leading-[22px] tracking-[0.16px] text-gray-900',
-              )}>
-              {assigneeActionText}
-            </Animated.Text>
-            <Icon icon={<CaretRight />} size={20} />
-          </Animated.View>
+          {onPress ? (
+            <Animated.View style={tailwind.style('flex-row items-center pr-3')}>
+              <Animated.Text
+                style={tailwind.style(
+                  'text-base font-inter-normal-20 leading-[22px] tracking-[0.16px] text-gray-900',
+                )}>
+                {assigneeActionText}
+              </Animated.Text>
+              <Icon icon={<CaretRight />} size={20} />
+            </Animated.View>
+          ) : null}
         </Animated.View>
       </Animated.View>
     </Pressable>

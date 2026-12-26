@@ -3,6 +3,8 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import * as DropdownMenu from 'zeego/dropdown-menu';
 import { ARQOS_DISABLE_BULK_STATUS } from '@/constants/arqos';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canChangeAssignee, canChangeLabels } from '@/utils/rolePermissions';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { setCurrentState } from '@/store/conversation/conversationHeaderSlice';
 import { clearSelection, selectSelectedIds } from '@/store/conversation/conversationSelectedSlice';
@@ -36,6 +38,9 @@ export const IOSActionBar = ({ barLeft, bottom }: { barLeft: number; bottom: num
   const haptic = useHaptic();
   const selectedIds = useAppSelector(selectSelectedIds);
   const hasSelection = selectedIds.length > 0;
+
+  const canLabel = useRolePermission(canChangeLabels);
+  const canAssign = useRolePermission(canChangeAssignee);
 
   const { getBulkStatusIds } = useRequiredAttributes();
 
@@ -79,26 +84,30 @@ export const IOSActionBar = ({ barLeft, bottom }: { barLeft: number; bottom: num
         ),
         { bottom, left: barLeft },
       ]}>
-      <Pressable
-        disabled={!hasSelection}
-        onPress={() => openPicker('label')}
-        style={({ pressed }) => tailwind.style('rounded-full', pressed && 'bg-blackA-A3')}>
-        <ToolbarButton
-          label={i18n.t('CONVERSATION.BULK.LABEL')}
-          glyph={TagGlyph}
-          enabled={hasSelection}
-        />
-      </Pressable>
-      <Pressable
-        disabled={!hasSelection}
-        onPress={() => openPicker('assign')}
-        style={({ pressed }) => tailwind.style('rounded-full', pressed && 'bg-blackA-A3')}>
-        <ToolbarButton
-          label={i18n.t('CONVERSATION.BULK.ASSIGN')}
-          glyph={PersonCircleGlyph}
-          enabled={hasSelection}
-        />
-      </Pressable>
+      {canLabel ? (
+        <Pressable
+          disabled={!hasSelection}
+          onPress={() => openPicker('label')}
+          style={({ pressed }) => tailwind.style('rounded-full', pressed && 'bg-blackA-A3')}>
+          <ToolbarButton
+            label={i18n.t('CONVERSATION.BULK.LABEL')}
+            glyph={TagGlyph}
+            enabled={hasSelection}
+          />
+        </Pressable>
+      ) : null}
+      {canAssign ? (
+        <Pressable
+          disabled={!hasSelection}
+          onPress={() => openPicker('assign')}
+          style={({ pressed }) => tailwind.style('rounded-full', pressed && 'bg-blackA-A3')}>
+          <ToolbarButton
+            label={i18n.t('CONVERSATION.BULK.ASSIGN')}
+            glyph={PersonCircleGlyph}
+            enabled={hasSelection}
+          />
+        </Pressable>
+      ) : null}
       {!ARQOS_DISABLE_BULK_STATUS &&
         menu(
           <ToolbarButton

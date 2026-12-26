@@ -9,12 +9,20 @@ type LabelStackProps = {
   filteredLabels: Label[];
   selectedLabels: string[];
   handleLabelPress: (label: string) => void;
+  /** Selected labels the user may not take off. */
+  lockedLabels?: string[];
   isStandAloneComponent?: boolean;
 };
 
 export const LabelStack = (props: LabelStackProps) => {
   const tailwind = useTailwind();
-  const { filteredLabels, selectedLabels, isStandAloneComponent = true, handleLabelPress } = props;
+  const {
+    filteredLabels,
+    selectedLabels,
+    isStandAloneComponent = true,
+    handleLabelPress,
+    lockedLabels = [],
+  } = props;
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} style={tailwind.style('my-1 pl-3')}>
@@ -25,6 +33,7 @@ export const LabelStack = (props: LabelStackProps) => {
             {...{ value, index }}
             handleLabelPress={handleLabelPress}
             isActive={selectedLabels.includes(value.title)}
+            isDisabled={selectedLabels.includes(value.title) && lockedLabels.includes(value.title)}
             isLastItem={index === filteredLabels.length - 1 && isStandAloneComponent ? true : false}
           />
         );

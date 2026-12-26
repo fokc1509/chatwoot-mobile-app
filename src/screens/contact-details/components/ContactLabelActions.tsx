@@ -17,14 +17,13 @@ export const ContactLabelActions = (props: ContactLabelActionsProps) => {
   const dispatch = useAppDispatch();
   const contactLabelSheetRef = useRef<SheetRef>(null);
 
-  const handleLabelsUpdate = (updatedLabels: string[]) => {
+  const handleLabelsUpdate = (updatedLabels: string[]) =>
     dispatch(
       contactLabelActions.updateContactLabels({
         contactId: contactId,
         labels: updatedLabels,
       }),
-    );
-  };
+    ).unwrap();
 
   return (
     <LabelActions

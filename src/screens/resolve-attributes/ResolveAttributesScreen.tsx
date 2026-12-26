@@ -32,6 +32,9 @@ import {
   getMissingRequiredAttributes,
   getSavedAttributeValue,
 } from '@/utils/attributeUtils';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canEditConversationAttributes } from '@/utils/rolePermissions';
+import { classifyUnauthorized } from '@/utils/unauthorized';
 import type { CustomAttribute } from '@/types';
 
 import { AndroidAttributeField } from './AndroidAttributeField';
@@ -76,6 +79,7 @@ const ResolveAttributesScreen = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [hasTriedSubmit, setHasTriedSubmit] = useState(false);
   const isSubmitted = useRef(false);
+  const canEdit = useRolePermission(canEditConversationAttributes);
 
   // A dismissed form still runs the macro; the server leaves the conversation open
   // while required attributes are empty.
@@ -123,8 +127,9 @@ const ResolveAttributesScreen = () => {
 
   const incompleteCount = attributes.filter(attribute => errors[attribute.attributeKey]).length;
   const introKey = hasTriedSubmit ? 'NEEDS_ATTENTION' : 'INTRO';
-  const intro =
-    incompleteCount === 0
+  const intro = !canEdit
+    ? i18n.t('ERRORS.NOT_ALLOWED')
+    : incompleteCount === 0
       ? i18n.t('CONVERSATION.REQUIRED_ATTRIBUTES.ALL_FILLED')
       : i18n.t(
           `CONVERSATION.REQUIRED_ATTRIBUTES.${introKey}_${incompleteCount === 1 ? 'ONE' : 'OTHER'}`,
@@ -169,6 +174,7 @@ const ResolveAttributesScreen = () => {
   };
 
   const handleSubmit = async () => {
+    if (!canEdit) return;
     setTouchedKeys(attributes.map(attribute => attribute.attributeKey));
     setHasTriedSubmit(true);
     if (isSaving || attributes.some(attribute => errors[attribute.attributeKey])) return;
@@ -186,8 +192,11 @@ const ResolveAttributesScreen = () => {
           ),
         }),
       ).unwrap();
-    } catch {
-      showToast({ message: i18n.t('CONVERSATION.REQUIRED_ATTRIBUTES.SAVE_ERROR') });
+    } catch (error) {
+      // The API interceptor already told the user about a permission refusal.
+      if (classifyUnauthorized(error) !== 'forbidden') {
+        showToast({ message: i18n.t('CONVERSATION.REQUIRED_ATTRIBUTES.SAVE_ERROR') });
+      }
       setIsSaving(false);
       return;
     }
@@ -227,7 +236,7 @@ const ResolveAttributesScreen = () => {
               <GlassPillButton
                 label={i18n.t('CONVERSATION.RESOLVE')}
                 onPress={handleSubmit}
-                disabled={isSaving}
+                disabled={isSaving || !canEdit}
                 isLoading={isSaving}
               />
             }
@@ -246,7 +255,9 @@ const ResolveAttributesScreen = () => {
             )}>
             {intro}
           </Text>
-          <View style={tailwind.style('rounded-[13px] bg-white overflow-hidden')}>
+          <View
+            pointerEvents={canEdit ? 'auto' : 'none'}
+            style={tailwind.style('rounded-[13px] bg-white overflow-hidden')}>
             {attributes.map((attribute, index) => (
               <IOSAttributeRow
                 key={attribute.attributeKey}
@@ -285,9 +296,11 @@ const ResolveAttributesScreen = () => {
         <Text style={tailwind.style('text-sm leading-5 font-inter-420-20 text-gray-900')}>
           {intro}
         </Text>
-        {attributes.map(attribute => (
-          <AndroidAttributeField key={attribute.attributeKey} {...fieldProps(attribute)} />
-        ))}
+        <View pointerEvents={canEdit ? 'auto' : 'none'} style={tailwind.style('gap-5')}>
+          {attributes.map(attribute => (
+            <AndroidAttributeField key={attribute.attributeKey} {...fieldProps(attribute)} />
+          ))}
+        </View>
       </KeyboardAwareScrollView>
       <View
         style={tailwind.style(
@@ -297,7 +310,7 @@ const ResolveAttributesScreen = () => {
         <Button
           text={i18n.t('CONVERSATION.REQUIRED_ATTRIBUTES.RESOLVE')}
           handlePress={handleSubmit}
-          disabled={isSaving}
+          disabled={isSaving || !canEdit}
           isLoading={isSaving}
         />
       </View>

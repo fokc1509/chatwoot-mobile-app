@@ -10,9 +10,10 @@ import selectedReducer, {
 import type { RootState } from '@/store';
 import type { Conversation } from '@/types';
 
-import { ConversationSettingsPanel } from '../components';
+import { AddParticipantList, ConversationSettingsPanel } from '../components';
 import { ConversationActions } from '../ConversationActions';
 
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
   return { __esModule: true, default: { View } };
@@ -74,21 +75,50 @@ jest.mock('../../components/attendance/AttendanceFlowHost', () => ({
   useAttendanceFlow: () => ({ open: jest.fn() }),
 }));
 
+// Reads the role permissions of the signed-in user from `auth`.
+const authWith =
+  (account: Record<string, unknown> = {}) =>
+  () => ({
+    user: { account_id: 7, accounts: [{ id: 7, role: 'agent', permissions: [], ...account }] },
+  });
+const CUSTOM_ROLE = { custom_role_id: 3 };
+
+const renderActions = (account?: Record<string, unknown>) => {
+  const store = configureStore({
+    reducer: combineReducers({ auth: authWith(account), selectedConversation: selectedReducer }),
+  });
+  mockStore = store;
+  store.dispatch(toggleSelection({ conversation: { id: 10, inboxId: 5 } as Conversation }));
+  let renderer!: TestRenderer.ReactTestRenderer;
+  act(() => {
+    renderer = TestRenderer.create(<ConversationActions />);
+  });
+  return { root: renderer.root, state: () => store.getState() as unknown as RootState };
+};
+
 describe('changing the assignee inside a conversation', () => {
   it('targets that conversation while others are selected in the list', () => {
-    const store = configureStore({
-      reducer: combineReducers({ selectedConversation: selectedReducer }),
-    });
-    mockStore = store;
-    store.dispatch(toggleSelection({ conversation: { id: 10, inboxId: 5 } as Conversation }));
-    let renderer!: TestRenderer.ReactTestRenderer;
-    act(() => {
-      renderer = TestRenderer.create(<ConversationActions />);
-    });
-    act(() => renderer.root.findByType(ConversationSettingsPanel).props.onChangeAssignee());
+    const { root, state } = renderActions();
+    act(() => root.findByType(ConversationSettingsPanel).props.onChangeAssignee());
 
-    const state = store.getState() as unknown as RootState;
-    expect(selectSelectedIds(state)).toEqual([]);
-    expect(selectSelectedConversation(state)?.id).toBe(20);
+    expect(selectSelectedIds(state())).toEqual([]);
+    expect(selectSelectedConversation(state())?.id).toBe(20);
+  });
+});
+
+describe('role permissions inside a conversation', () => {
+  it.each([
+    ['conversation_agent_manage', [true, false, false]],
+    ['conversation_team_manage', [false, true, false]],
+    ['conversation_participant_manage', [false, false, true]],
+    ['conversation_manage', [false, false, false]],
+  ])('offers only what %s allows', (permission, expected) => {
+    const { root } = renderActions({ ...CUSTOM_ROLE, permissions: [permission] });
+    const settings = root.findByType(ConversationSettingsPanel).props;
+    expect([
+      !!settings.onChangeAssignee,
+      !!settings.onChangeTeamAssignee,
+      root.findByType(AddParticipantList).props.canManage,
+    ]).toEqual(expected);
   });
 });

@@ -3,6 +3,8 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { FlatList } from 'react-native';
 import BulkPickerScreen from '../BulkPickerScreen';
 import { useAppDispatch, useAppSelector } from '@/hooks';
+import { selectUser } from '@/store/auth/authSelectors';
+import { showToast } from '@/utils/toastUtils';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { selectConversationsState } from '@/store/conversation/conversationSelectors';
 import {
@@ -10,6 +12,8 @@ import {
   selectSelectedInboxes,
   selectSelectedConversations,
 } from '@/store/conversation/conversationSelectedSlice';
+
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 
 jest.mock('@/store/conversation/conversationActions', () => ({
   conversationActions: {
@@ -75,6 +79,11 @@ jest.mock('@/svg-icons', () => ({
   TickIcon: () => null,
 }));
 
+const userWith = (account: Record<string, unknown> = {}) => ({
+  account_id: 7,
+  accounts: [{ id: 7, role: 'agent', permissions: [], ...account }],
+});
+
 describe('BulkPickerScreen', () => {
   const dispatch = jest.fn();
   const navigation = { goBack: jest.fn(), navigate: jest.fn() };
@@ -107,6 +116,7 @@ describe('BulkPickerScreen', () => {
     };
 
     (useAppSelector as unknown as jest.Mock).mockImplementation((selector: unknown) => {
+      if (selector === selectUser) return userWith();
       if (selector === selectSelectedIds) return [10, 20];
       if (selector === selectSelectedInboxes) return [1];
       if (selector === selectSelectedConversations) return selectedConversations;
@@ -171,6 +181,7 @@ describe('BulkPickerScreen', () => {
   it('assigns agent and navigates back when kind is assign', async () => {
     const agents = [{ id: 42, name: 'Agent Smith', thumbnail: null }];
     (useAppSelector as unknown as jest.Mock).mockImplementation((selector: unknown) => {
+      if (selector === selectUser) return userWith();
       if (selector === selectSelectedIds) return [10];
       if (selector === selectSelectedInboxes) return [1];
       if (selector === selectSelectedConversations) return [{ id: 10, inboxId: 1 }];
@@ -204,4 +215,41 @@ describe('BulkPickerScreen', () => {
     );
     expect(navigation.goBack).toHaveBeenCalled();
   });
+
+  const renderPicker = (
+    kind: 'assign' | 'label',
+    items: unknown[],
+    account?: Record<string, unknown>,
+  ) => {
+    const user = userWith(account);
+    (useAppSelector as unknown as jest.Mock).mockImplementation((selector: unknown) => {
+      if (selector === selectUser) return user;
+      if (selector === selectSelectedIds) return [10];
+      if (selector === selectSelectedInboxes) return [1];
+      if (selector === selectSelectedConversations) return [{ id: 10, labels: ['arqos'] }];
+      if (selector === selectConversationsState) return { entities: {} };
+      return items;
+    });
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      renderer = TestRenderer.create(
+        <BulkPickerScreen route={{ params: { kind } } as never} navigation={navigation as never} />,
+      );
+    });
+    return renderer.root.findByType(FlatList).props.data;
+  };
+
+  it.each(['label', 'assign'] as const)(
+    'changes nothing for a custom role without the %s permission',
+    async kind => {
+      const rows = renderPicker(kind, [{ id: 2, title: 'vip', name: 'Ana' }], {
+        custom_role_id: 3,
+      });
+      await act(async () => {
+        await rows[0].onPress();
+      });
+      expect(conversationActions.bulkAction).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledWith({ message: 'ERRORS.NOT_ALLOWED' });
+    },
+  );
 });

@@ -12,18 +12,23 @@ type LabelCellProps = {
   handleLabelPress: (labelText: string) => void;
   isLastItem: boolean;
   isActive?: boolean;
+  isDisabled?: boolean;
 };
 
 export const LabelCell = (props: LabelCellProps) => {
   const tailwind = useTailwind();
-  const { value, isLastItem, handleLabelPress, isActive = false } = props;
+  const { value, isLastItem, handleLabelPress, isActive = false, isDisabled = false } = props;
 
   const handleOnPress = () => {
     handleLabelPress(value.title);
   };
 
   return (
-    <Pressable onPress={handleOnPress} style={tailwind.style('flex flex-row items-center pl-1.5')}>
+    <Pressable
+      onPress={handleOnPress}
+      disabled={isDisabled}
+      accessibilityState={{ selected: isActive, disabled: isDisabled }}
+      style={tailwind.style('flex flex-row items-center pl-1.5', isDisabled ? 'opacity-50' : '')}>
       <Animated.View style={tailwind.style('h-4 w-4 rounded-full', `bg-[${value.color}]`)} />
       <Animated.View
         style={tailwind.style(

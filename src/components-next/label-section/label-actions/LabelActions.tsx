@@ -1,5 +1,5 @@
 import { useTailwind } from '@/theme/useTailwind';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -18,23 +18,41 @@ import { useIsInDetailPane } from '@/navigation/split/SplitViewContext';
 
 interface LabelActionsProps {
   labels: string[];
-  onLabelsUpdate: (updatedLabels: string[]) => Promise<void> | void;
+  /** Rejects when the labels were not saved, so the ticks go back. */
+  onLabelsUpdate: (updatedLabels: string[]) => Promise<unknown>;
   sheetRef?: React.RefObject<SheetRef | null>;
   titleText?: string;
   addLabelText?: string;
   searchPlaceholderText?: string;
+  /** The role may not change labels: shows them without the picker. */
+  readOnly?: boolean;
+  /** Selected labels the user may not take off. */
+  lockedLabels?: string[];
 }
 
 export const LabelActions = (props: LabelActionsProps) => {
   const tailwind = useTailwind();
   const isInPane = useIsInDetailPane() || IOS_DESIGN;
-  const { labels, onLabelsUpdate, sheetRef, titleText, addLabelText, searchPlaceholderText } =
-    props;
+  const {
+    labels,
+    onLabelsUpdate,
+    sheetRef,
+    titleText,
+    addLabelText,
+    searchPlaceholderText,
+    readOnly = false,
+    lockedLabels,
+  } = props;
   const [searchTerm, setSearchTerm] = useState('');
 
   const [selectedLabels, setSelectedLabels] = useState(labels);
 
+  // What the server is known to hold, and the last change sent to it.
+  const savedLabelsRef = useRef(labels);
+  const lastUpdateRef = useRef(0);
+
   useEffect(() => {
+    savedLabelsRef.current = labels;
     setSelectedLabels(labels);
   }, [labels]);
 
@@ -65,16 +83,22 @@ export const LabelActions = (props: LabelActionsProps) => {
   };
 
   const handleAddOrUpdateLabels = async (label: string) => {
-    setSelectedLabels(prevLabels => {
-      const updatedLabels = prevLabels.includes(label)
-        ? prevLabels.filter(item => item !== label)
-        : [...prevLabels, label];
-
-      onLabelsUpdate(updatedLabels);
-
-      return updatedLabels;
-    });
+    const updatedLabels = selectedLabels.includes(label)
+      ? selectedLabels.filter(item => item !== label)
+      : [...selectedLabels, label];
+    const update = ++lastUpdateRef.current;
+    setSelectedLabels(updatedLabels);
+    try {
+      await onLabelsUpdate(updatedLabels);
+      savedLabelsRef.current = updatedLabels;
+    } catch {
+      // The API interceptor shows the reason. A newer change carries the whole list and decides.
+      if (update === lastUpdateRef.current) setSelectedLabels(savedLabelsRef.current);
+    }
   };
+
+  if (readOnly && selectedLabelItems.length === 0) return null;
+
   return (
     <Animated.View>
       <Animated.View style={tailwind.style('pl-4')}>
@@ -89,41 +113,46 @@ export const LabelActions = (props: LabelActionsProps) => {
         {selectedLabelItems.map((label, index) => (
           <LabelItem key={index} index={index} item={label} />
         ))}
-        <Pressable
-          onPress={handleAddLabelPress}
-          style={({ pressed }) => [
-            isInPane ? null : styles.labelShadow,
-            tailwind.style(
-              'flex flex-row items-center bg-white px-3 py-[7px] rounded-lg mr-2 mt-3',
-              pressed ? 'bg-blue-100' : '',
-            ),
-          ]}>
-          <Icon icon={<LabelTag />} size={16} />
-          <Animated.Text
-            style={tailwind.style(
-              'text-md font-inter-medium-24 leading-[17px] tracking-[0.24px] pl-1.5 text-blue-800',
-            )}>
-            {addLabelText}
-          </Animated.Text>
-        </Pressable>
+        {readOnly ? null : (
+          <Pressable
+            onPress={handleAddLabelPress}
+            style={({ pressed }) => [
+              isInPane ? null : styles.labelShadow,
+              tailwind.style(
+                'flex flex-row items-center bg-white px-3 py-[7px] rounded-lg mr-2 mt-3',
+                pressed ? 'bg-blue-100' : '',
+              ),
+            ]}>
+            <Icon icon={<LabelTag />} size={16} />
+            <Animated.Text
+              style={tailwind.style(
+                'text-md font-inter-medium-24 leading-[17px] tracking-[0.24px] pl-1.5 text-blue-800',
+              )}>
+              {addLabelText}
+            </Animated.Text>
+          </Pressable>
+        )}
       </Animated.View>
-      <Sheet ref={addLabelSheetRef} height={316} scrollable onDismiss={() => setSearchTerm('')}>
-        <SearchBar
-          onSubmitEditing={handleOnSubmitEditing}
-          onChangeText={handleChangeText}
-          placeholder={searchPlaceholderText}
-          returnKeyLabel="done"
-          returnKeyType="done"
-        />
-        <ScrollView showsVerticalScrollIndicator={false}>
-          <LabelStack
-            filteredLabels={filteredLabels}
-            selectedLabels={selectedLabels}
-            isStandAloneComponent={allLabels.length > 3}
-            handleLabelPress={handleAddOrUpdateLabels}
+      {readOnly ? null : (
+        <Sheet ref={addLabelSheetRef} height={316} scrollable onDismiss={() => setSearchTerm('')}>
+          <SearchBar
+            onSubmitEditing={handleOnSubmitEditing}
+            onChangeText={handleChangeText}
+            placeholder={searchPlaceholderText}
+            returnKeyLabel="done"
+            returnKeyType="done"
           />
-        </ScrollView>
-      </Sheet>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <LabelStack
+              filteredLabels={filteredLabels}
+              selectedLabels={selectedLabels}
+              isStandAloneComponent={allLabels.length > 3}
+              handleLabelPress={handleAddOrUpdateLabels}
+              lockedLabels={lockedLabels}
+            />
+          </ScrollView>
+        </Sheet>
+      )}
     </Animated.View>
   );
 };

@@ -17,6 +17,8 @@ import { showToast } from '@/utils/toastUtils';
 import i18n from '@/i18n';
 import { CONVERSATION_EVENTS } from '@/constants/analyticsEvents';
 import AnalyticsHelper from '@/utils/analyticsUtils';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canManageParticipants } from '@/utils/rolePermissions';
 import { conversationParticipantActions } from '@/store/conversation-participant/conversationParticipantActions';
 
 type ParticipantCellProps = {
@@ -63,6 +65,7 @@ const ParticipantStack = ({
   const isFetchingParticipants = useAppSelector(isConversationParticipantsFetching);
 
   const dispatch = useAppDispatch();
+  const canManage = useRolePermission(canManageParticipants);
 
   const selectedConversation = useAppSelector(selectSelectedConversation);
 
@@ -81,6 +84,10 @@ const ParticipantStack = ({
 
   const handleAssigneePress = async (item: Agent & { isParticipant: boolean }) => {
     if (!activeConversationParticipants) {
+      return;
+    }
+    if (!canManage) {
+      showToast({ message: i18n.t('ERRORS.NOT_ALLOWED') });
       return;
     }
 
@@ -104,7 +111,7 @@ const ParticipantStack = ({
           message: i18n.t('CONVERSATION.PARTICIPANT_CHANGE'),
         });
       } catch {
-        showToast({ message: i18n.t('ERRORS.COMMON_ERROR') });
+        // Arqos: the API interceptor already told the user why.
       }
     }
   };

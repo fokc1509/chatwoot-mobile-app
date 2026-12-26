@@ -17,6 +17,7 @@ import type { Conversation } from '@/types';
 
 import { ActionTabs } from '../ActionTabs';
 
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 const mockArqos = { ARQOS_DISABLE_BULK_STATUS: true };
 jest.mock('@/constants/arqos', () => ({
   get ARQOS_DISABLE_BULK_STATUS() {
@@ -55,9 +56,18 @@ jest.mock('../IOSActionBar', () => ({ IOSActionBar: 'IOSActionBar' }));
 
 const conversation = (id: number) => ({ id, inboxId: 5 }) as Conversation;
 
-const pressEveryButton = (marked: number[]) => {
+// Reads the role permissions of the signed-in user from `auth`.
+const authWith =
+  (account: Record<string, unknown> = {}) =>
+  () => ({
+    user: { account_id: 7, accounts: [{ id: 7, role: 'agent', permissions: [], ...account }] },
+  });
+const CUSTOM_ROLE = { custom_role_id: 3 };
+
+const pressEveryButton = (marked: number[], account?: Record<string, unknown>) => {
   const store = configureStore({
     reducer: combineReducers({
+      auth: authWith(account),
       selectedConversation: selectedReducer,
       conversationHeader: headerReducer,
       conversationAction: actionReducer,
@@ -94,6 +104,16 @@ describe('bulk action bar in select mode', () => {
 
   it('offers labels and assignment only, with no Status action', () => {
     expect(pressEveryButton([10, 11])).toEqual(['Label', 'Assign']);
+  });
+
+  it('hides each action the custom role may not do', () => {
+    const only = (permission: string) => ({ ...CUSTOM_ROLE, permissions: [permission] });
+    expect(pressEveryButton([10], only('conversation_label_manage'))).toEqual(['Label']);
+    expect(pressEveryButton([10], only('conversation_agent_manage'))).toEqual(['Assign']);
+  });
+
+  it('renders no bar when the custom role may do nothing in bulk', () => {
+    expect(pressEveryButton([10], CUSTOM_ROLE)).toEqual([]);
   });
 
   it('keeps the upstream Status action when the Arqos switch is off', () => {

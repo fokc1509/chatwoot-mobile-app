@@ -20,11 +20,12 @@ type ListItemProps = {
   index: number;
   onRemove: (agent: Agent) => void;
   removeDisabled: boolean;
+  canRemove: boolean;
 };
 
 const ListItem = (props: ListItemProps) => {
   const tailwind = useTailwind();
-  const { listItem, index, onRemove, removeDisabled } = props;
+  const { listItem, index, onRemove, removeDisabled, canRemove } = props;
   return (
     <Pressable
       key={index}
@@ -49,13 +50,15 @@ const ListItem = (props: ListItemProps) => {
             )}>
             {listItem.name}
           </Animated.Text>
-          <Pressable
-            hitSlop={16}
-            disabled={removeDisabled}
-            onPress={() => onRemove(listItem)}
-            style={removeDisabled ? tailwind.style('opacity-50') : undefined}>
-            <Icon icon={<CloseIcon />} size={20} />
-          </Pressable>
+          {canRemove ? (
+            <Pressable
+              hitSlop={16}
+              disabled={removeDisabled}
+              onPress={() => onRemove(listItem)}
+              style={removeDisabled ? tailwind.style('opacity-50') : undefined}>
+              <Icon icon={<CloseIcon />} size={20} />
+            </Pressable>
+          ) : null}
         </Animated.View>
       </Animated.View>
     </Pressable>
@@ -86,13 +89,15 @@ const ParticipantOverflowCell = ({ count }: { count: number }) => {
 type AddParticipantListProps = {
   conversationParticipants: Agent[];
   onAddParticipant: () => void;
+  /** False when the role may not change participants: the list is read-only. */
+  canManage: boolean;
   conversationId: number;
 };
 
 export const AddParticipantList = (props: AddParticipantListProps) => {
   const tailwind = useTailwind();
   const isInPane = useIsInDetailPane() || IOS_DESIGN;
-  const { conversationParticipants, onAddParticipant, conversationId } = props;
+  const { conversationParticipants, onAddParticipant, canManage, conversationId } = props;
   const dispatch = useAppDispatch();
   const isRemovingParticipantRef = useRef(false);
   const [isRemovingParticipant, setIsRemovingParticipant] = useState(false);
@@ -112,7 +117,7 @@ export const AddParticipantList = (props: AddParticipantListProps) => {
       AnalyticsHelper.track(CONVERSATION_EVENTS.PARTICIPANT_CHANGED);
       showToast({ message: i18n.t('CONVERSATION.PARTICIPANT_CHANGE') });
     } catch {
-      showToast({ message: i18n.t('ERRORS.COMMON_ERROR') });
+      // Arqos: the API interceptor already told the user why.
     } finally {
       isRemovingParticipantRef.current = false;
       setIsRemovingParticipant(false);
@@ -120,6 +125,7 @@ export const AddParticipantList = (props: AddParticipantListProps) => {
   };
 
   const overflowCount = conversationParticipants?.length;
+  if (!canManage && !overflowCount) return null;
   return (
     <Animated.View>
       <Animated.View style={tailwind.style('pl-4 pb-3')}>
@@ -145,35 +151,41 @@ export const AddParticipantList = (props: AddParticipantListProps) => {
                   index,
                   onRemove: handleRemoveParticipant,
                   removeDisabled: isRemovingParticipant,
+                  canRemove: canManage,
                 }}
               />
             );
           })}
         {overflowCount > 4 && <ParticipantOverflowCell count={overflowCount - 4} />}
-        <Pressable
-          disabled={isRemovingParticipant}
-          onPress={onAddParticipant}
-          style={({ pressed }) => [
-            tailwind.style(
-              'rounded-b-[13px]',
-              pressed ? 'bg-blue-100' : '',
-              isRemovingParticipant ? 'opacity-50' : '',
-            ),
-          ]}>
-          <Animated.View style={tailwind.style('flex flex-row items-center ml-3')}>
-            <Animated.View style={tailwind.style('p-0.5')}>
-              <Icon icon={<AddParticipant stroke={tailwind.color('text-blue-800')} />} size={24} />
+        {canManage ? (
+          <Pressable
+            disabled={isRemovingParticipant}
+            onPress={onAddParticipant}
+            style={({ pressed }) => [
+              tailwind.style(
+                'rounded-b-[13px]',
+                pressed ? 'bg-blue-100' : '',
+                isRemovingParticipant ? 'opacity-50' : '',
+              ),
+            ]}>
+            <Animated.View style={tailwind.style('flex flex-row items-center ml-3')}>
+              <Animated.View style={tailwind.style('p-0.5')}>
+                <Icon
+                  icon={<AddParticipant stroke={tailwind.color('text-blue-800')} />}
+                  size={24}
+                />
+              </Animated.View>
+              <Animated.View style={tailwind.style('flex-1 py-[11px] ml-2')}>
+                <Animated.Text
+                  style={tailwind.style(
+                    'text-base font-inter-420-20 leading-[22px] tracking-[0.16px] text-blue-800',
+                  )}>
+                  {i18n.t('CONVERSATION_PARTICIPANTS.ADD_PARTICIPANT')}
+                </Animated.Text>
+              </Animated.View>
             </Animated.View>
-            <Animated.View style={tailwind.style('flex-1 py-[11px] ml-2')}>
-              <Animated.Text
-                style={tailwind.style(
-                  'text-base font-inter-420-20 leading-[22px] tracking-[0.16px] text-blue-800',
-                )}>
-                {i18n.t('CONVERSATION_PARTICIPANTS.ADD_PARTICIPANT')}
-              </Animated.Text>
-            </Animated.View>
-          </Animated.View>
-        </Pressable>
+          </Pressable>
+        ) : null}
       </Animated.View>
     </Animated.View>
   );

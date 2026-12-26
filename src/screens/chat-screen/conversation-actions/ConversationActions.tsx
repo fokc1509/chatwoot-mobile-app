@@ -43,6 +43,8 @@ import {
   AttendanceMenuItem,
   attendanceMenuItems,
 } from '@/store/attendance/attendanceMenu';
+import { canChangeAssignee, canChangeTeam, canManageParticipants } from '@/utils/rolePermissions';
+import { useRolePermission } from '@/hooks/useRolePermission';
 import { useAttendanceFlow } from '../components/attendance/AttendanceFlowHost';
 
 export type ConversationActionType = 'mute' | 'status' | 'unmute';
@@ -64,6 +66,9 @@ export const ConversationActions = () => {
     conversation ? selectInboxById(state, conversation.inboxId) : undefined,
   );
   const attendanceFlow = useAttendanceFlow();
+  const mayChangeAssignee = useRolePermission(canChangeAssignee);
+  const mayChangeTeam = useRolePermission(canChangeTeam);
+  const mayManageParticipants = useRolePermission(canManageParticipants);
 
   const { status, muted: isMuted, meta, priority = null } = conversation || {};
   const { assignee, team } = meta || {};
@@ -168,8 +173,8 @@ export const ConversationActions = () => {
             assignee={assignee || null}
             team={currentTeam || null}
             priority={priority || null}
-            onChangeAssignee={onChangeAssignee}
-            onChangeTeamAssignee={onChangeTeamAssignee}
+            onChangeAssignee={mayChangeAssignee ? onChangeAssignee : undefined}
+            onChangeTeamAssignee={mayChangeTeam ? onChangeTeamAssignee : undefined}
             onChangePriority={onChangePriority}
           />
         </Animated.View>
@@ -180,6 +185,7 @@ export const ConversationActions = () => {
           <AddParticipantList
             conversationParticipants={conversationParticipants}
             onAddParticipant={onAddParticipant}
+            canManage={mayManageParticipants}
             conversationId={conversationId}
           />
         </Animated.View>

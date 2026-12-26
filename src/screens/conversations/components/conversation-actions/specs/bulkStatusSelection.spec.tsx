@@ -17,6 +17,7 @@ import type { Conversation } from '@/types';
 
 import { UpdateStatus } from '../UpdateStatus';
 
+jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 const mockArqos = { ARQOS_DISABLE_BULK_STATUS: true };
 jest.mock('@/constants/arqos', () => ({
   get ARQOS_DISABLE_BULK_STATUS() {
@@ -88,9 +89,17 @@ jest.mock('@/screens/resolve-attributes/useRequiredAttributes', () => ({
   }),
 }));
 
-const renderInSelectMode = (element: React.ReactElement) => {
+// Reads the role permissions of the signed-in user from `auth`.
+const authWith =
+  (account: Record<string, unknown> = {}) =>
+  () => ({
+    user: { account_id: 7, accounts: [{ id: 7, role: 'agent', permissions: [], ...account }] },
+  });
+
+const renderInSelectMode = (element: React.ReactElement, account?: Record<string, unknown>) => {
   const store = configureStore({
     reducer: combineReducers({
+      auth: authWith(account),
       selectedConversation: selectedReducer,
       conversationHeader: headerReducer,
     }),
@@ -115,6 +124,21 @@ describe('bulk status change disabled (Arqos)', () => {
       .map(node => node.props.label);
     expect(labels).toEqual(['CONVERSATION.BULK.LABEL', 'CONVERSATION.BULK.ASSIGN']);
     expect(root.findAllByType(DropdownMenu.Item)).toHaveLength(0);
+  });
+
+  it.each([
+    ['conversation_label_manage', ['CONVERSATION.BULK.LABEL']],
+    ['conversation_agent_manage', ['CONVERSATION.BULK.ASSIGN']],
+    ['conversation_manage', []],
+  ])('shows in the iOS bar only what %s allows', (permission, expected) => {
+    const { root } = renderInSelectMode(<IOSActionBar barLeft={0} bottom={0} />, {
+      custom_role_id: 3,
+      permissions: [permission],
+    });
+    const labels = root
+      .findAll(node => (node.type as unknown) === 'ToolbarButton')
+      .map(node => node.props.label);
+    expect(labels).toEqual(expected);
   });
 
   it('changes no status from the sheet while conversations are marked', () => {

@@ -1,7 +1,5 @@
 import type { Inbox } from '@/types/Inbox';
 import type { Message } from '@/types/Message';
-import type { User } from '@/types/User';
-import { getCurrentAccount, getUserPermissions } from '@/utils/permissionUtils';
 import type {
   AttendanceActionBody,
   DiscardBucket,
@@ -29,22 +27,8 @@ export const LINHA_CORRETOR_LABEL = 'fup-corretor';
 // Lead parked until a launch (`helper/attendanceFlow.js` AGUARDANDO_LANCAMENTO_LABEL).
 export const AGUARDANDO_LANCAMENTO_LABEL = 'aguardando-lancamento';
 
-export const DIRECT_DISCARD_PERMISSION = 'conversation_direct_discard';
-
-// Same rule as the web client (useCustomRolePermissions.canDirectDiscard) and the server
-// (attendance_actions_controller#direct_discard_allowed?): administrators and agents
-// without a custom role discard directly; a custom role needs conversation_direct_discard.
-export const canDirectDiscard = (
-  user: User | null | undefined,
-  accountId: number | null,
-): boolean => {
-  if (!user) return false;
-  const account = getCurrentAccount(user, accountId);
-  if (!account) return false;
-  if (account.role === 'administrator') return true;
-  if (!account.custom_role_id) return true;
-  return getUserPermissions(user, accountId).includes(DIRECT_DISCARD_PERMISSION);
-};
+// Same rule on the server (attendance_actions_controller#direct_discard_allowed?).
+export { canDirectDiscard } from '@/utils/rolePermissions';
 
 // Port of `helper/attendanceFlow.js` FRAME_FLOWS: a button's declared frame decides.
 const FRAME_FLOWS: Record<string, OptionFlow> = {

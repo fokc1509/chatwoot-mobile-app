@@ -10,6 +10,8 @@ import { useContainerWidth, useRefsContext } from '@/context';
 import { IOS_DESIGN, useHaptic, useScaleAnimation } from '@/utils';
 import { Icon } from '../common';
 import { useAppDispatch, useAppSelector } from '@/hooks';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canChangeAssignee, canChangeLabels } from '@/utils/rolePermissions';
 import { setActionState } from '@/store/conversation/conversationActionSlice';
 import { selectSelectedIds } from '@/store/conversation/conversationSelectedSlice';
 import { ACTION_TAB_HEIGHT, IOS_BAR_WIDTH } from './actionTabsLayout';
@@ -95,6 +97,9 @@ export const ActionTabs = () => {
   const { actionsModalSheetRef } = useRefsContext();
   const hasSelection = useAppSelector(selectSelectedIds).length > 0;
 
+  const canLabel = useRolePermission(canChangeLabels);
+  const canAssign = useRolePermission(canChangeAssignee);
+
   const handleBulkChangeStatus = () => {
     if (!hasSelection) return;
     dispatch(setActionState('Status'));
@@ -112,16 +117,12 @@ export const ActionTabs = () => {
   };
 
   const bulkSelectActions = [
-    {
-      action: 'change_status',
-      icon: <ActionLabelTag />,
-      onPress: handleBulkSetLabels,
-    },
-    {
-      action: 'assign_agent',
-      icon: <ActionUserIcon />,
-      onPress: handleBulkChangeAssignee,
-    },
+    ...(canLabel
+      ? [{ action: 'change_status', icon: <ActionLabelTag />, onPress: handleBulkSetLabels }]
+      : []),
+    ...(canAssign
+      ? [{ action: 'assign_agent', icon: <ActionUserIcon />, onPress: handleBulkChangeAssignee }]
+      : []),
     ...(ARQOS_DISABLE_BULK_STATUS
       ? []
       : [
@@ -132,6 +133,10 @@ export const ActionTabs = () => {
           },
         ]),
   ];
+
+  // The role allows no bulk action: select mode is left from the list header.
+  if (bulkSelectActions.length === 0) return null;
+  const barJustify = bulkSelectActions.length === 1 ? 'justify-center' : 'justify-between';
 
   if (IOS_DESIGN) {
     return (
@@ -146,13 +151,13 @@ export const ActionTabs = () => {
       style={Platform.select({
         ios: [
           tailwind.style(
-            'flex flex-row rounded-[30px] items-center absolute justify-between w-[220px] px-6 py-[15px]',
+            `flex flex-row rounded-[30px] items-center absolute ${barJustify} w-[220px] px-6 py-[15px]`,
             `h-[${ACTION_TAB_HEIGHT}px] bottom-[${bottom + 8}px] left-[${barLeft}px]`,
           ),
         ],
         android: [
           tailwind.style(
-            'flex flex-row rounded-[30px] items-center absolute justify-between w-[220px] px-6 py-[15px] bg-white',
+            `flex flex-row rounded-[30px] items-center absolute ${barJustify} w-[220px] px-6 py-[15px] bg-white`,
             `h-[${ACTION_TAB_HEIGHT}px] bottom-[${bottom + 8}px] left-[${barLeft}px]`,
           ),
         ],

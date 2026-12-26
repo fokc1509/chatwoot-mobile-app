@@ -25,6 +25,8 @@ import { showToast } from '@/utils/toastUtils';
 import i18n from '@/i18n';
 import { CONVERSATION_EVENTS } from '@/constants/analyticsEvents';
 import AnalyticsHelper from '@/utils/analyticsUtils';
+import { useRolePermission } from '@/hooks/useRolePermission';
+import { canChangeAssignee } from '@/utils/rolePermissions';
 import { selectUserId } from '@/store/auth/authSelectors';
 
 type AssigneeCellProps = {
@@ -82,6 +84,8 @@ export const UpdateAssignee = () => {
 
   const userId = useAppSelector(selectUserId);
 
+  const canAssign = useRolePermission(canChangeAssignee);
+
   const isSelfAssign = assigneeId === userId;
 
   const isMultipleConversationsSelected = selectedIds.length !== 0;
@@ -102,18 +106,24 @@ export const UpdateAssignee = () => {
   };
 
   const handleAssigneePress = async (agent: Agent) => {
+    if (!canAssign) {
+      showToast({ message: i18n.t('ERRORS.NOT_ALLOWED') });
+      return;
+    }
     if (isMultipleConversationsSelected) {
       const payload = { type: 'Conversation', ids: selectedIds, fields: { assignee_id: agent.id } };
       await dispatch(conversationActions.bulkAction(payload));
       actionsModalSheetRef.current?.dismiss();
     } else {
       if (!selectedConversation?.id) return;
-      await dispatch(
+      const result = await dispatch(
         conversationActions.assignConversation({
           conversationId: selectedConversation?.id,
           assigneeId: agent.id === assigneeId ? 0 : agent.id,
         }),
       );
+      // Arqos: the API interceptor already told the user why.
+      if (conversationActions.assignConversation.rejected.match(result)) return;
       AnalyticsHelper.track(CONVERSATION_EVENTS.ASSIGNEE_CHANGED);
       showToast({
         message: i18n.t('CONVERSATION.ASSIGN_CHANGE'),

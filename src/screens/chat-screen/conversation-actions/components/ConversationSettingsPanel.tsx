@@ -14,8 +14,9 @@ type ConversationSettingsPanelProps = {
   priority: ConversationPriority;
   team: Team | null;
   assignee: Agent | null;
-  onChangeAssignee: () => void;
-  onChangeTeamAssignee: () => void;
+  /** Left out when the role may not change it: the row only shows the current value. */
+  onChangeAssignee?: () => void;
+  onChangeTeamAssignee?: () => void;
   onChangePriority: () => void;
 };
 
