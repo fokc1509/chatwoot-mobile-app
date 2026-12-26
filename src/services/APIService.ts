@@ -11,12 +11,13 @@ import { Platform } from 'react-native';
 import { getStore } from '@/store/storeAccessor';
 import I18n from '@/i18n';
 import { showToast } from '@/utils/toastUtils';
+import { classifyUnauthorized } from '@/utils/unauthorized';
 
 declare module 'axios' {
   interface AxiosRequestConfig {
     /**
      * When true, a failed request is rejected as-is: no logout on 401 and no
-     * generic toast. The caller is responsible for handling the error.
+     * toast. The caller is responsible for handling the error.
      */
     skipGlobalErrorHandler?: boolean;
   }
@@ -141,7 +142,12 @@ class APIService {
         if (error.config?.skipGlobalErrorHandler) {
           return Promise.reject(error);
         }
-        if (error.response?.status === 401) {
+        if (
+          error.response?.status === 401 &&
+          classifyUnauthorized(error.response.data) === 'forbidden'
+        ) {
+          showToast({ message: I18n.t('ERRORS.NOT_ALLOWED') });
+        } else if (error.response?.status === 401) {
           const store = getStore();
           store.dispatch({ type: 'auth/logout' });
         } else {

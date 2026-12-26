@@ -667,6 +667,7 @@
   },
   "ERRORS": {
     "COMMON_ERROR": "Não foi possível conectar ao servidor Woot, por favor tente novamente mais tarde",
+    "NOT_ALLOWED": "Seu perfil não permite essa ação.",
     "UNABLE_TO_OPEN_LINK": "Não foi possível abrir este link",
     "OfFLINE": "Você precisa se conectar ao Wi-Fi ou a uma rede celular para ficar online novamente",
     "CANNOT_FETCH": "Ocorreu um erro ao buscar as informações, por favor, tente novamente",

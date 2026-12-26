@@ -26,7 +26,7 @@ jest.mock('@/utils/toastUtils', () => ({
 }));
 
 const failingAdapter =
-  (status: number) =>
+  (status: number, data: unknown = {}) =>
   (config: InternalAxiosRequestConfig): Promise<never> =>
     Promise.reject(
       new AxiosError(
@@ -39,7 +39,7 @@ const failingAdapter =
           statusText: '',
           headers: {},
           config,
-          data: {},
+          data,
         },
       ),
     );
@@ -88,6 +88,28 @@ describe('APIService response interceptor', () => {
   it('still dispatches auth/logout on 401 without the flag', async () => {
     await expect(requestWith(401)).rejects.toMatchObject({ response: { status: 401 } });
     expect(mockDispatch).toHaveBeenCalledWith({ type: 'auth/logout' });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('tells the user and keeps the session on a permission refusal', async () => {
+    const refusal = { error: 'You are not authorized to do this action' };
+    await expect(requestWith(401, { adapter: failingAdapter(401, refusal) })).rejects.toMatchObject(
+      { response: { status: 401, data: refusal } },
+    );
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ message: 'ERRORS.NOT_ALLOWED' });
+  });
+
+  it('leaves a permission refusal to the caller when skipGlobalErrorHandler is set', async () => {
+    const refusal = { error: 'You are not authorized to do this action' };
+    await expect(
+      requestWith(401, {
+        adapter: failingAdapter(401, refusal),
+        skipGlobalErrorHandler: true,
+      }),
+    ).rejects.toMatchObject({ response: { status: 401 } });
+    expect(mockDispatch).not.toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
   });
 

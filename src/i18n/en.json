@@ -667,6 +667,7 @@
   },
   "ERRORS": {
     "COMMON_ERROR": "Could not connect to Chatwoot Server, Please try again later",
+    "NOT_ALLOWED": "Your role does not allow this action.",
     "UNABLE_TO_OPEN_LINK": "Could not open this link",
     "OfFLINE": "You must connect to Wi-fi or a cellular network to get online again",
     "CANNOT_FETCH": "There was an error fetching the information, please try again",
