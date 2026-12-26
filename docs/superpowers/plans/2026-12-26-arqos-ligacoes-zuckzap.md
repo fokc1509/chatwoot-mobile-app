@@ -404,3 +404,8 @@ These override the tasks above where they differ.
 - Outbound pickup fallback for wzz: poll `GET inboxes/:inbox_id/whatsapp_calls/status?call_id=` (`{ state }`; `active` = answered, `ended` = over) instead of the conversation, at the same cadence.
 - `rtc_offer` 409 (ended, or answered on another device or on the web panel): close locally without `terminate` and without `pass`. `device_id` is mandatory in `rtc_offer`.
 - After a lost `accept` response, a call still ringing for this agent gets `pass`. `accept` is sent at the earliest of: connected; 3 s after the answer was applied; 1 s before the end of the turn.
+- The `call_device_id` rule applies only when the call's own provider is `wzz`.
+- Switching to `accept` first with an offer already sent: `accept`, then the same `rtc_offer` again (same `offer_id`, same SDP). A new `offer_id` only with a new connection.
+- `accept` 500: look the conversation up; `in-progress` for this user with no `call_device_id` key gets `terminate`.
+- "No converter" (404 or `enabled: false`) is remembered for 2 hours per inbox.
+- The status poll starts after the answer is applied; `ended` still sends `terminate`.
