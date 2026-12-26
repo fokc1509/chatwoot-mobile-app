@@ -18,6 +18,7 @@ import {
   webrtcEngine,
 } from '@/services/voice/webrtcEngine';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
+import { InboxService } from '@/store/inbox/inboxService';
 import { showToast as toast } from '@/utils/toastUtils';
 
 import { arqosCallHandlers } from '../arqosCallHandlers';
@@ -56,7 +57,11 @@ jest.mock('@/store', () => {
     auth: (state: { user: unknown } = { user }, action: { type: string }) =>
       action.type === 'auth/logout' ? { user: null } : state,
     inboxes: (state = both, action: { type: string }) =>
-      action.type === 'test/metaOnly' ? metaOnly : state,
+      ({
+        'test/metaOnly': metaOnly,
+        'test/noInboxes': { ids: [], entities: {} },
+        'inboxes/fetchInboxes/fulfilled': both,
+      })[action.type] ?? state,
     // 44 is not loaded.
     conversations: (
       state = {
@@ -81,6 +86,7 @@ jest.mock('react-native-permissions', () => ({ openSettings: jest.fn() }));
 jest.mock('@/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
 jest.mock('react-native-device-info', () => ({ isEmulatorSync: () => false }));
 jest.mock('@/utils/subscriptionDeviceId', () => ({ getSubscriptionDeviceId: jest.fn() }));
+jest.mock('@/store/inbox/inboxService', () => ({ InboxService: { index: jest.fn() } }));
 jest.mock('@/services/voice/callerInfo', () => ({
   selectCallerInfo: () => ({ name: 'Ana', phone: '', inboxName: '', avatar: '' }),
 }));
@@ -922,6 +928,34 @@ describe('outboundMedia', () => {
     expect(find({ inboxId: 99 })).toEqual(META);
     expect(service.callState).not.toHaveBeenCalled();
     expect(service.rtcConfig).not.toHaveBeenCalled();
+    expect(InboxService.index).not.toHaveBeenCalled();
+  });
+
+  describe('with an empty list of inboxes, which may just not be loaded', () => {
+    const load = InboxService.index as jest.Mock;
+    beforeEach(() => {
+      load.mockReset().mockResolvedValue({ payload: [] });
+      store.dispatch({ type: 'test/noInboxes' });
+    });
+
+    it.each([
+      [8, WZZ],
+      [7, META],
+    ])('loads it before it decides: inbox %s', async (inboxId, media) => {
+      await expect(find({ inboxId })).resolves.toEqual(media);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('is unavailable, and calls nobody, when it cannot be loaded', async () => {
+      const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      load.mockRejectedValue(noResponse);
+      await expect(start()).resolves.toBe('failed');
+      logError.mockRestore();
+      expect(service.connectRtc).not.toHaveBeenCalled();
+      expect(service.connect).not.toHaveBeenCalled();
+      expect(engine.createOffer).not.toHaveBeenCalled();
+      expect(notices()).toEqual([text('OUTBOUND_FAILED')]);
+    });
   });
 
   it('places nothing without a converter', async () => {

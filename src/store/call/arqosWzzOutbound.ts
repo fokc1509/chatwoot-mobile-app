@@ -5,6 +5,7 @@ import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
+import { inboxActions } from '@/store/inbox/inboxActions';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
@@ -21,16 +22,14 @@ export type OutboundMedia =
   | { kind: 'wzz'; inboxId: number }
   | { kind: 'unavailable' };
 
-/**
- * How the audio of a call to this conversation travels. Never rejects. Without a wzz inbox in the
- * account the answer is immediate, and nothing is requested.
- */
-export const outboundMedia = (
+const decideMedia = (
   params: StartArqosCallParams,
   store: Store,
 ): OutboundMedia | Promise<OutboundMedia> => {
   const { accountId, conversationDisplayId } = params;
   const inboxes = selectAllInboxes(store.getState());
+  // Not loaded: whether the call would go through ZuckZap is unknown.
+  if (!inboxes.length) return { kind: 'unavailable' };
   if (!inboxes.some(hasArqosWzzCalling)) return { kind: 'meta' };
 
   const mediaOf = (inboxId: number | undefined): OutboundMedia | Promise<OutboundMedia> => {
@@ -54,6 +53,18 @@ export const outboundMedia = (
       return { kind: 'unavailable' };
     },
   );
+};
+
+/**
+ * How the audio of a call to this conversation travels. Never rejects. In an account whose inboxes
+ * are loaded, none of them wzz, the answer is immediate and nothing is requested.
+ */
+export const outboundMedia = (
+  params: StartArqosCallParams,
+  store: Store,
+): OutboundMedia | Promise<OutboundMedia> => {
+  if (selectAllInboxes(store.getState()).length) return decideMedia(params, store);
+  return store.dispatch(inboxActions.fetchInboxes()).then(() => decideMedia(params, store));
 };
 
 type WzzOfferOptions = {
