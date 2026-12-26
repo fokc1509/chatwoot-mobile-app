@@ -314,6 +314,14 @@ describe('Auth Slice', () => {
       expect(authReducer(loggedInState, fulfilled).user?.name).toBe('New Name');
     });
 
+    it('leaves another signed-in user untouched', () => {
+      const otherUser = {
+        ...loggedInState,
+        user: { ...loggedInState.user, id: loggedInState.user.id + 1 },
+      };
+      expect(authReducer(otherUser, fulfilled)).toEqual(otherUser);
+    });
+
     it('does not bring the user back when it arrives after a logout', () => {
       const loggedOut = authReducer(loggedInState, logout());
       expect(authReducer(loggedOut, fulfilled).user).toBeNull();

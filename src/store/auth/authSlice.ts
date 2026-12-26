@@ -30,13 +30,15 @@ const initialState: AuthState = {
   verificationChannel: null,
 };
 const mergeProfile = (state: AuthState, action: PayloadAction<ProfileResponse>) => {
-  // Arqos: a response that lands after a logout must not bring the user back.
-  if (!state.user) return;
+  // The server sends the user itself, not the `{ user }` that ProfileResponse declares.
+  const profile = action.payload as unknown as User;
+  // Arqos: a late response must neither bring a logged-out user back nor merge into another one.
+  if (!state.user || Number(profile.id) !== Number(state.user.id)) return;
   // Keep the locally selected account if a switch's profile refresh resolves with a
   // stale account_id, but only while it's still a member account; otherwise adopt the
   // refreshed active account (e.g. access to the previous account was removed).
   const activeAccountId = state.user.account_id;
-  const mergedUser = { ...state.user, ...action.payload } as User;
+  const mergedUser = { ...state.user, ...profile };
   const keepLocalAccount =
     activeAccountId != null &&
     (mergedUser.accounts ?? []).some(account => Number(account.id) === Number(activeAccountId));
