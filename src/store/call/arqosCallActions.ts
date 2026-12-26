@@ -18,6 +18,7 @@ import { showToast } from '@/utils/toastUtils';
 import { isBeingAnswered } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
 import { isInSelectedAccount } from './arqosCallSelectors';
+import { endedSystemCalls } from './arqosEndedSystemCalls';
 import { callActions, keepAudioChoices, type JoinCallResult } from './callActions';
 import {
   selectActiveCall,
@@ -185,7 +186,9 @@ export const arqosCallActions = {
       // only takes the first reason.
       const endOnSystem = (reason: SystemCallEndReason) => {
         const systemUuid = findArqosCall(getState(), callSid)?.systemUuid;
-        if (systemUuid) endSystemCall(systemUuid, reason);
+        if (!systemUuid) return;
+        endedSystemCalls.add(systemUuid);
+        endSystemCall(systemUuid, reason);
       };
       const drop = async (noticeKey?: string, reason: SystemCallEndReason = 'failed') => {
         endOnSystem(reason);

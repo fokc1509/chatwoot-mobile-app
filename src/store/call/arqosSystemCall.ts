@@ -19,6 +19,7 @@ import {
 import { isArqosPlaceholder } from './arqosCallEvents';
 import { arqosCallLookup, type ArqosLookupResult } from './arqosCallLookup';
 import { isInSelectedAccount } from './arqosCallSelectors';
+import { endedSystemCalls } from './arqosEndedSystemCalls';
 import { selectCalls, selectDismissedCallSids } from './callSelectors';
 import { addCall, markCallDismissed, setSystemUuid } from './callSlice';
 import type { CallerSnapshot, LiveCall } from './callTypes';
@@ -100,6 +101,10 @@ export const arqosSystemCall = {
       // JavaScript restarted, which lost the audio of a call the user had made.
       if (uuid) endSystemCall(uuid, 'failed');
       await arqosSystemCall.closeUnadopted(store, system);
+      return 'gone';
+    }
+    if (endedSystemCalls.has(uuid)) {
+      callLogger.debug('arqos adopt: ended here', callSid);
       return 'gone';
     }
     if (selectDismissedCallSids(store.getState()).includes(callSid)) {

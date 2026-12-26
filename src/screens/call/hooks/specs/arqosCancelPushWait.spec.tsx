@@ -241,6 +241,48 @@ describe('a ringing call that the server ends', () => {
   });
 });
 
+describe('the end that waits', () => {
+  beforeEach(async () => {
+    await start();
+    await ring();
+    await withdraw();
+    expect(mockEnds).toEqual([]);
+  });
+  const expectTheEnd = async () => {
+    await pass(1_500);
+    expect(mockEnds).toEqual([[SID, 'unanswered']]);
+  };
+
+  it('still comes after a logout', async () => {
+    await act(async () => {
+      store.dispatch({ type: 'test/reset' });
+    });
+    await expectTheEnd();
+  });
+
+  it('still comes after the call screen unmounts', async () => {
+    await act(async () => host.unmount());
+    await expectTheEnd();
+  });
+
+  it('is dropped on a reset of CallKit, which has no call left to end', async () => {
+    await act(async () => mockEmit({ type: 'reset' }));
+    await pass(5_000);
+    expect(mockEnds).toEqual([]);
+  });
+
+  it('gives way to a decline, which passes the call exactly once', async () => {
+    await act(async () => {
+      await jest
+        .requireMock('../../../../../modules/chatwoot-calls/src/ChatwootCallsModule')
+        .default.callKitRequestEnd(`uuid-${SID}`);
+    });
+    await pass(5_000);
+    expect((ArqosCallService.pass as jest.Mock).mock.calls).toEqual([[7, SID, 1]]);
+    expect(mockEnds).toEqual([[SID, 'by the user']]);
+  });
+});
+
 describe('ends without a wait', () => {
   it('when the user declines', async () => {
     await start();

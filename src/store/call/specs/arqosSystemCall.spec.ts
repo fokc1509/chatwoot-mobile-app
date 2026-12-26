@@ -15,6 +15,7 @@ import { showToast as toast } from '@/utils/toastUtils';
 import nativeModule from '../../../../modules/chatwoot-calls/src/ChatwootCallsModule';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync } from '../arqosCallSync';
+import { endedSystemCalls } from '../arqosEndedSystemCalls';
 import { arqosSystemCall, isArqosSystemCall } from '../arqosSystemCall';
 import { addCall, dismissCall, markCallDismissed, markLocalCall, removeCall } from '../callSlice';
 import { CallService } from '../callService';
@@ -228,6 +229,8 @@ const expectNoUpstream = () =>
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   jest.clearAllMocks();
+  // The tests use one uuid for all their calls.
+  endedSystemCalls.clear();
   store.dispatch({ type: 'test/reset' });
   service.pending.mockReset().mockResolvedValue([]);
   service.preAccept.mockReset().mockResolvedValue(undefined);
@@ -584,6 +587,35 @@ describe('answering on iOS', () => {
 });
 
 // The server also withdraws the call from the device that answered it.
+describe('a call answered on the lock screen that started the app', () => {
+  // The native side lists the call and, once JavaScript listens, repeats the events it kept.
+  const start = async (call: SystemCall) => {
+    const { incoming, callKit } = attachIos([call]);
+    await flush();
+    incoming(call);
+    await flush();
+    callKit({ type: 'answer', uuid: call.uuid, callSid: SID });
+    await flush();
+    return incoming;
+  };
+
+  it('of another account gives its notice once', async () => {
+    await start(system({ accountId: 2, answered: true }));
+    expect(showToast.mock.calls).toEqual([[OTHER_ACCOUNT]]);
+    expect(calls()).toMatchObject({ calls: [], isJoining: false, localCallSid: null });
+    expect(native.callKitEndCall.mock.calls).toEqual([['uuid', 'failed']]);
+    expectNothingSent();
+  });
+
+  it('of another account rings again when the system reports it anew', async () => {
+    const incoming = await start(system({ accountId: 2, answered: true }));
+    incoming(system({ accountId: 2, uuid: 'uuid-2' }));
+    expect(calls().calls).toEqual([
+      expect.objectContaining({ callSid: SID, systemUuid: 'uuid-2' }),
+    ]);
+  });
+});
+
 describe('a withdrawal of the call this device answers', () => {
   afterEach(expectNoUpstream);
   const withdraw = () =>
