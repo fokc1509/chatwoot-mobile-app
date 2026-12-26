@@ -402,3 +402,5 @@ These override the tasks above where they differ.
 - Ignore `whatsapp_call.accepted` for a call that has already ended.
 - The `rtc_offer` retries never outlive the caller's deadline (ring time before `accept`; the 20 s watchdog after it).
 - Outbound pickup fallback for wzz: poll `GET inboxes/:inbox_id/whatsapp_calls/status?call_id=` (`{ state }`; `active` = answered, `ended` = over) instead of the conversation, at the same cadence.
+- `rtc_offer` 409 (ended, or answered on another device or on the web panel): close locally without `terminate` and without `pass`. `device_id` is mandatory in `rtc_offer`.
+- After a lost `accept` response, a call still ringing for this agent gets `pass`. `accept` is sent at the earliest of: connected; 3 s after the answer was applied; 1 s before the end of the turn.
