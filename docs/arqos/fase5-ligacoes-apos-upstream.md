@@ -379,7 +379,8 @@ Detalhes que sustentam a tabela:
   servidor. Fontes: `src/services/voice/webrtcEngine.ts`; servidor:
   `app/javascript/dashboard/api/channel/whatsappWebRTCClient.js`.
 - **Item 14:** o defeito existe no Expo 57.0.7 com React Native 0.86.0. A correção veio no Expo 57.0.9 com React
-  Native 0.86.2.
+  Native 0.86.2 e entrou no app em 26/12/2026 (Expo 57.0.7 → 57.0.34, React Native 0.86.0 → 0.86.3). Falta um build
+  para confirmar.
 
 **Ordem recomendada:** Android antes do iPhone, porque não depende da Apple. Primeiro os itens 1 e 2, depois o provedor
 que você escolher (3 ou 4), depois 5, 9b (se você escolher), 9c e 10. O item 9a pode ser feito já. O iPhone (6, 7 e 8) vem em seguida, reaproveitando tudo.

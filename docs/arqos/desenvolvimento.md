@@ -37,8 +37,8 @@ O ramo `feat/arqos-upstream-sync` juntou a versão 4.11.7 do app oficial do Chat
 | O quê                       | Antes  | Agora                                                      |
 | --------------------------- | ------ | ---------------------------------------------------------- |
 | Versão do app               | 4.4.0  | 4.11.7                                                     |
-| Expo                        | 52     | 57 (57.0.7)                                                |
-| React Native                | 0.76.9 | 0.86.0                                                     |
+| Expo                        | 52     | 57 (57.0.34)                                               |
+| React Native                | 0.76.9 | 0.86.3                                                     |
 | React                       | 18.3.1 | 19.2.3                                                     |
 | Node na máquina de trabalho | —      | 20.19.4+, 22.13+, 24.3+ ou 25+ (exigência do React Native) |
 | iPhone                      | —      | iOS 16.4 ou mais novo                                      |
@@ -79,8 +79,9 @@ foi começada. O que falta está em [fase5-ligacoes-apos-upstream.md](fase5-liga
 - No iPhone, verificar se o app dev abre e se conecta ao Metro. O `expo-dev-client` (a peça que recebe o código ao vivo do
   Metro) com o novo modo de abertura do
   oficial (`SceneDelegate`) é uma combinação nunca testada.
-- O Expo 57.0.7 com React Native 0.86.0 tem um defeito de consumo de memória. Está corrigido a partir do Expo 57.0.9
-  com React Native 0.86.2. A correção ficou fora deste ramo por decisão e deve entrar antes da publicação.
+- O Expo 57.0.7 com React Native 0.86.0 tem um defeito de consumo de memória, corrigido a partir do Expo 57.0.9 com
+  React Native 0.86.2. A correção entrou em 26/12/2026: Expo 57.0.7 → 57.0.34 e React Native 0.86.0 → 0.86.3. Falta
+  um build para confirmar.
 
 ## 1. Conta Expo e ligação do projeto
 
