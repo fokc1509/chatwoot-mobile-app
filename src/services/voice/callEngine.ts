@@ -23,6 +23,9 @@ import {
   type AudioRoute,
 } from '@/services/voice/chatwootCalls';
 
+/** `earpiece` also stands for just leaving the speaker. */
+export type RouteRequest = { route: AudioRoute; connection: number };
+
 export type CallEngine = {
   whatsapp: {
     createOffer: (iceServers?: IceServer[], options?: OfferOptions) => Promise<string>;
@@ -43,6 +46,8 @@ export type CallEngine = {
   connection: () => number;
   /** How many times a route was asked for through the app. */
   routeRequests: () => number;
+  /** The last of them, and the `connection()` it was made on. */
+  requestedRoute: () => RouteRequest | null;
   setMuted: (muted: boolean) => Promise<void>;
   setSpeaker: (enabled: boolean) => Promise<void>;
   setHold: (hold: boolean) => Promise<void>;
@@ -57,6 +62,7 @@ let activeProvider: VoiceCallProvider | null = null;
 let session = 0;
 let connection = 0;
 let routeRequests = 0;
+let requestedRoute: RouteRequest | null = null;
 // Disconnects invalidate connects awaiting microphone permission.
 let twilioStarts = 0;
 
@@ -128,6 +134,7 @@ export const callEngine: CallEngine = {
   session: () => session,
   connection: () => connection,
   routeRequests: () => routeRequests,
+  requestedRoute: () => requestedRoute,
   setMuted: async muted => {
     if (activeProvider === 'twilio') twilioSetMuted(muted);
     else await webrtcEngine.setMuted(muted);
@@ -138,11 +145,13 @@ export const callEngine: CallEngine = {
   },
   setSpeaker: async enabled => {
     routeRequests += 1;
+    requestedRoute = { route: enabled ? 'speaker' : 'earpiece', connection };
     if (activeProvider === 'twilio') nativeSetSpeakerOn(enabled);
     else await webrtcEngine.setSpeaker(enabled);
   },
   setAudioRoute: async route => {
     routeRequests += 1;
+    requestedRoute = { route, connection };
     nativeSetAudioRoute(route);
     if (Platform.OS === 'android' && !hasNativeAudioRouting() && activeProvider !== 'twilio') {
       await webrtcEngine.setSpeaker(route === 'speaker');

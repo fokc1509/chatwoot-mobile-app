@@ -447,6 +447,122 @@ describe('an attempt', () => {
     expect(service.rtcConfig).toHaveBeenCalledTimes(2);
   });
 
+  it('is abandoned with its open request when the network goes away', async () => {
+    const test = await build();
+    const first = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(first.promise);
+    report('failed');
+    await flush();
+    const canRetry = offers()[0][5]!;
+    expect(canRetry()).toBe(true);
+    network(NONE, WIFI);
+    expect(canRetry()).toBe(false);
+    first.resolve('late answer');
+    await wait(5_000);
+    expect(engine.applyAnswer).not.toHaveBeenCalled();
+    expect(test.on.onAnswered).not.toHaveBeenCalled();
+    expect(offers()).toHaveLength(1);
+    network(WIFI, NONE);
+    await flush();
+    expect(offers()).toHaveLength(2);
+  });
+
+  it('waits for the network when the first report was offline', async () => {
+    watchNetworkMock.mockImplementation(listener => {
+      network = listener;
+      listener(NONE, null);
+      return unsubscribe;
+    });
+    const test = await build();
+    expect(test.isReconnecting()).toBe(false);
+    report('failed');
+    await wait(3_000);
+    expect(test.isReconnecting()).toBe(true);
+    expect(steps).toEqual([]);
+    network(WIFI, NONE);
+    await flush();
+    expect(offers()).toHaveLength(1);
+  });
+
+  it('keeps the limit of the loss after a second network change', async () => {
+    await build();
+    const lostAt = Date.now();
+    network(CELLULAR, WIFI);
+    await wait(3_000);
+    network(WIFI, CELLULAR);
+    await flush();
+    expect(offers().map(args => args[4])).toEqual([lostAt + LIMIT, lostAt + LIMIT]);
+  });
+
+  it('is not needed when the last connection completes after 8 seconds', async () => {
+    const test = await build();
+    report('failed');
+    await wait(8_500);
+    expect(test.isReconnecting()).toBe(true);
+    report('connected');
+    expect(test.isReconnecting()).toBe(false);
+    await wait(30_000);
+    expect(service.rtcConfig).toHaveBeenCalledTimes(1);
+    expectNothingEnded(test);
+  });
+
+  it('is dropped when the last connection completes while the servers are asked for', async () => {
+    const test = await build();
+    report('failed');
+    await flush();
+    const config = deferred<{ enabled: true; iceServers: typeof SERVERS }>();
+    service.rtcConfig.mockReturnValueOnce(config.promise);
+    await wait(9_000);
+    expect(service.rtcConfig).toHaveBeenCalledTimes(2);
+    report('connected');
+    config.resolve({ enabled: true, iceServers: SERVERS });
+    await wait(30_000);
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+    expectNothingEnded(test);
+  });
+
+  it('stops when the call ends in the callback of the answer', async () => {
+    const test = await build();
+    test.on.onAnswered.mockImplementation(() => {
+      test.store.dispatch(removeCall(SID));
+      report('released');
+    });
+    report('failed');
+    await flush();
+    expect(test.on.onAnswered).toHaveBeenCalledTimes(1);
+    expectStopped(test);
+    await wait(30_000);
+    expect(offers()).toHaveLength(1);
+    expectNothingEnded(test);
+  });
+
+  it('goes on when the callback of the answer throws', async () => {
+    const test = await build();
+    test.on.onAnswered.mockImplementationOnce(() => {
+      throw new Error('v=0 candidate');
+    });
+    report('failed');
+    await wait(9_000);
+    expect(offers()).toHaveLength(2);
+    report('connected');
+    await flush();
+    expect(test.isReconnecting()).toBe(false);
+    expectNothingEnded(test);
+  });
+
+  it('logs the status of a failure, or its step', async () => {
+    await build();
+    service.rtcOffer.mockRejectedValueOnce(httpError(502));
+    engine.applyAnswer.mockRejectedValueOnce(new Error('v=0 candidate'));
+    report('failed');
+    await wait(1_000);
+    const logged = debug.mock.calls.filter(([text]) => text.includes('failed'));
+    expect(logged).toEqual([
+      ['reconnect: failed (502)', SID],
+      ['reconnect: failed (answer)', SID],
+    ]);
+  });
+
   it('is dropped when the old connection recovers before it was closed', async () => {
     const test = await build();
     const config = deferred<{ enabled: true; iceServers: typeof SERVERS }>();
@@ -547,6 +663,40 @@ describe('the limit of 20 seconds', () => {
     await flush();
     expect(engine.replaceConnection).not.toHaveBeenCalled();
     expectEndedOnce(test);
+  });
+
+  it('ends the call when the new connection only completes past it', async () => {
+    const test = await build();
+    report('failed');
+    await flush();
+    jest.setSystemTime(Date.now() + LIMIT);
+    report('connected');
+    await flush();
+    expectEndedOnce(test);
+  });
+
+  it('ends the call when the answer is only applied past it', async () => {
+    const test = await build();
+    const applying = deferred();
+    engine.applyAnswer.mockReturnValueOnce(applying.promise);
+    report('failed');
+    await flush();
+    report('connected');
+    jest.setSystemTime(Date.now() + LIMIT);
+    applying.resolve();
+    await flush();
+    expect(test.on.onAnswered).not.toHaveBeenCalled();
+    expectEndedOnce(test);
+  });
+
+  it('keeps an old connection that recovered during the 2 seconds, however late', async () => {
+    const test = await build();
+    report('disconnected');
+    jest.setSystemTime(Date.now() + LIMIT);
+    report('connected');
+    await wait(30_000);
+    expectNothingEnded(test);
+    expect(steps).toEqual([]);
   });
 
   it('starts again with a loss after a success', async () => {
@@ -800,6 +950,90 @@ describe('audio choices', () => {
     report('connected');
     await flush();
     expect(engine.setSpeaker.mock.calls).toEqual([[false]]);
+  });
+
+  it('include a speaker that the user turned on while offline', async () => {
+    const test = await build();
+    network(NONE, WIFI);
+    await callEngine.setSpeaker(true);
+    // The phone tells the new route a while later.
+    await wait(400);
+    setRoute(test, 'speaker');
+    await wait(400);
+    network(WIFI, NONE);
+    await flush();
+    setRoute(test, 'earpiece');
+    await wait(400);
+    engine.setSpeaker.mockClear();
+    report('connected');
+    await flush();
+    expect(engine.setSpeaker).toHaveBeenCalledWith(true);
+  });
+
+  it('include a speaker turned on in an attempt that another one followed', async () => {
+    const test = await build();
+    service.rtcOffer.mockReturnValueOnce(new Promise(() => {}));
+    network(CELLULAR, WIFI);
+    await flush();
+    await callEngine.setAudioRoute('speaker');
+    setRoute(test, 'speaker');
+    network(WIFI, CELLULAR);
+    await flush();
+    setRoute(test, 'earpiece');
+    engine.setSpeaker.mockClear();
+    report('connected');
+    await flush();
+    expect(engine.setSpeaker).toHaveBeenCalledWith(true);
+  });
+
+  it('include a speaker that the store never saw on, asked for on a closed connection', async () => {
+    const test = await build();
+    network(NONE, WIFI);
+    await callEngine.setSpeaker(true);
+    network(WIFI, NONE);
+    await flush();
+    engine.setSpeaker.mockClear();
+    report('connected');
+    await flush();
+    expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+    expect(test.isReconnecting()).toBe(false);
+  });
+
+  it('do not ask again for a speaker asked for on the new connection', async () => {
+    await build();
+    report('failed');
+    await flush();
+    await callEngine.setSpeaker(true);
+    report('connected');
+    await flush();
+    expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+  });
+
+  it('follow the last route that the user asked for', async () => {
+    const test = await build();
+    report('failed');
+    await flush();
+    await callEngine.setSpeaker(true);
+    setRoute(test, 'speaker');
+    await wait(400);
+    await callEngine.setAudioRoute('bluetooth');
+    setRoute(test, 'bluetooth');
+    engine.setSpeaker.mockClear();
+    report('connected');
+    await flush();
+    expect(engine.setSpeaker).not.toHaveBeenCalled();
+  });
+
+  it('leave off a speaker that the user asked for and then left outside the app', async () => {
+    const test = await build();
+    const stop = followSpeaker(test.getState);
+    await callEngine.setSpeaker(true);
+    setRoute(test, 'speaker');
+    await wait(200);
+    setRoute(test, 'earpiece');
+    await wait(200);
+    setRoute(test, 'bluetooth');
+    expect(stop()).toBe(false);
   });
 
   it('are not touched when the call ended', async () => {

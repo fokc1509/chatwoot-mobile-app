@@ -60,6 +60,10 @@ type Attempt = {
 
 let stopCurrent: (() => void) | null = null;
 
+/**
+ * After it, a call that goes on has neither the engine's 4 s hang-up nor the 20 s limit from here:
+ * the caller must hang up or watch it again.
+ */
 export const stopWatchingWzzCall = () => stopCurrent?.();
 
 /**
@@ -208,7 +212,7 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
 
       own.step = 'answer';
       await callEngine.whatsapp.applyAnswer(fixAnswerSetup(answer));
-      if (!isWanted()) return;
+      if (!isWanted() || isTimeOver()) return;
     } catch (error) {
       if (isWanted()) fail(own.step, error);
       return;
@@ -217,17 +221,20 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
     own.step = 'connection';
     if (loss) loss.canKeepConnection = true;
     log('answered');
-    options.onAnswered?.();
-    // The callback may have ended the call.
-    if (!isWanted()) return;
-    // It may have connected, or failed, before the answer was fully applied.
-    if (connectionState !== 'new') onConnection(connectionState);
-    if (!isWanted()) return;
     own.timer = setTimeout(() => {
       if (!isWanted()) return;
       log('failed (no connection)');
       retryLater();
     }, CONNECT_LIMIT_MS);
+    try {
+      options.onAnswered?.();
+    } catch {
+      log('failed (answer callback)');
+    }
+    // The callback may have ended the call.
+    if (!isWanted()) return;
+    // It may have connected, or failed, before the answer was fully applied.
+    if (connectionState !== 'new') onConnection(connectionState);
   };
 
   const tryToConnect = () => {
@@ -262,8 +269,8 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
     connectionState = state;
     if (state === 'connected') {
       if (!loss?.canKeepConnection) return;
-      if (loss.stopSpeaker) finish();
-      else endLoss();
+      if (!loss.stopSpeaker) endLoss();
+      else if (!isTimeOver()) finish();
     } else if (state === 'disconnected') {
       if (loss) return;
       loss = openLoss();
