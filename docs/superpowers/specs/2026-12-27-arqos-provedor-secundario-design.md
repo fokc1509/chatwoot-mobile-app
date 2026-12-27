@@ -61,6 +61,19 @@ e os textos em `docs/arqos/contratos/provedor-secundario-textos.md`. Resumo do q
 - `incoming`, `pending` e `permission_update` ganham `line`; ausente vale `primary`.
 - `rtc_config?line=`; os demais pedidos de uma ligação seguem com `inbox_id` + `call_id`.
 
+Atualização de 27/12 13:09 (sessão do servidor; o contrato vigente passa a ser a seção 4 do desenho
+do servidor, `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md` no repositório
+`cw-arqos`):
+
+- A secundária é sempre um número que já tem caixa de entrada própria; para o app continua
+  `secondary: { provider, enabled, rtc_bridge } | null`, e `enabled: false` significa que a outra
+  caixa desligou as ligações.
+- 202 com `alternate: null` e `permission_requested: false`: o envio do pedido falhou; o app não
+  mostra "pedido enviado", mostra o aviso de `permission_request_failed`.
+- A Meta limita a um pedido de autorização por 24 h: `permission_rate_limited` é caso comum.
+- Token inválido da ZuckZap confirmado (HTTP 401 → `line_token_invalid`); WhatsApp desconectado
+  ainda não observado.
+
 ## Como o app fica
 
 - **Linha da ligação.** Cada ligação no app passa a ter `line`. A discagem começa sempre pela
