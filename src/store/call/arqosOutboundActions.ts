@@ -5,16 +5,19 @@ import i18n from '@/i18n';
 import {
   classifyArqosConnectError,
   classifyArqosRtcError,
+  connectFailure,
   isUnsettledRequest,
   notDialedText,
   serverErrorText,
 } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type {
+  AlternateOffer,
   ArqosAnswerEvent,
   ArqosConnectResult,
   ArqosPermissionUpdateEvent,
   ArqosPickupEvent,
+  CallLine,
 } from '@/services/voice/arqos/arqosCallTypes';
 import { arqosOutboundCall, fixAnswerSetup } from '@/services/voice/arqos/arqosOutbound';
 import { callEngine } from '@/services/voice/callEngine';
@@ -24,6 +27,7 @@ import { setWebrtcConnectedHandler } from '@/services/voice/webrtcEngine';
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
+import { inboxActions } from '@/store/inbox/inboxActions';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { reportOutboundFailure } from '@/utils/voiceCallFeedback';
@@ -35,7 +39,9 @@ import {
   startConnecting,
   stopConnecting,
 } from './arqosCallActions';
+import { toastArqosFailure } from './arqosCallNotices';
 import { outboundEnd } from './arqosOutboundEnd';
+import { requestPermission } from './arqosPermissionRequest';
 import {
   permissionCleared,
   permissionRequested,
@@ -73,11 +79,28 @@ export type StartArqosCallParams = {
   accountId: number;
   conversationDisplayId: number;
   inboxId?: number;
+  // Absent: the primary.
+  line?: CallLine;
   // Shown on the call screen; see arqosCallerOf.
   caller?: CallerSnapshot | null;
 };
 
+// The `code` of a refusal that may come with an alternate.
+const ALTERNATE_REASONS = [
+  'line_token_invalid',
+  'line_disconnected',
+  'provider_unreachable',
+] as const;
+
+/** The line cannot call and the server offers another. Nothing was shown or sent to the contact. */
+export type ArqosAlternateOffered = {
+  status: 'alternate_offered';
+  reason: 'permission_required' | (typeof ALTERNATE_REASONS)[number];
+  alternate: AlternateOffer;
+};
+
 export type StartArqosCallResult =
+  | ArqosAlternateOffered
   | 'ringing'
   | 'permission_required'
   | 'forbidden'
@@ -329,7 +352,7 @@ const sendWzzOffer = async (
 /** Keeps the connection of the call that rings here, from now to its end. */
 const watchPlaced = (
   store: Store,
-  call: { callSid: string; inboxId: number; accountId: number },
+  call: { callSid: string; inboxId: number; accountId: number; line: CallLine },
 ) => {
   const { callSid } = call;
   const current = placed;
@@ -381,7 +404,7 @@ const place = async (
   params: StartArqosCallParams,
   { dispatch, getState }: Store,
 ): Promise<StartArqosCallResult> => {
-  const { accountId, conversationDisplayId, inboxId, caller } = params;
+  const { accountId, conversationDisplayId, inboxId, line = 'primary', caller } = params;
   const target = { accountId, conversationDisplayId };
   const userId = selectUserId(getState());
   const isSameUser = () => selectUserId(getState()) === userId;
@@ -425,6 +448,7 @@ const place = async (
       inboxId: callInboxId,
       caller,
       ...(isWzz() ? { media: 'wzz' as const } : {}),
+      ...(line === 'secondary' ? { line } : {}),
     });
     if (isCancelled()) {
       log('cancelled', callSid);
@@ -475,7 +499,7 @@ const place = async (
       applyOutboundAnswer({ dispatch, getState }, { call_id: callSid, sdp: sdpAnswer });
     if (accepted) applyOutboundPickup({ dispatch, getState }, { call_id: callSid });
     if (isWzz()) {
-      watchPlaced({ dispatch, getState }, { callSid, inboxId: callInboxId, accountId });
+      watchPlaced({ dispatch, getState }, { callSid, inboxId: callInboxId, accountId, line });
     }
     return 'ringing';
   };
@@ -483,27 +507,41 @@ const place = async (
   const connect = async (sdpOffer: string): Promise<StartArqosCallResult> => {
     let result: ArqosConnectResult;
     try {
-      result = isWzz()
-        ? await ArqosCallService.connectRtc(conversationDisplayId, accountId)
-        : await ArqosCallService.connect(conversationDisplayId, sdpOffer, accountId);
+      result = await ArqosCallService.connect(conversationDisplayId, {
+        ...(isWzz() ? { provider: 'wzz' } : { provider: 'meta', sdp: sdpOffer }),
+        line,
+        accountId,
+      });
     } catch (error) {
       const kind = isWzz() ? classifyArqosRtcError(error) : classifyArqosConnectError(error);
       log(`refused: ${kind} (${getHttpStatus(error)})`);
+      const failure = connectFailure(error);
+      const { code, alternate } = failure;
+      // How an older server, which sends no `dialed`, tells that it did not dial.
       const notDialed = isWzz() ? notDialedText(error) : undefined;
+      const isRefused = failure.dialed === false || code === 'lines_busy' || !!notDialed;
       // Also for what `classifyArqosRtcError` does not count, such as a canceled request: the
       // contact's phone may ring all the same.
-      if (!notDialed && isUnsettledRequest(error) && isSameUser()) {
+      const mayRing = code === 'dial_unconfirmed' || (!isRefused && isUnsettledRequest(error));
+      if (mayRing && isSameUser()) {
         outboundEnd.lookUp({ ...target, inboxId: wzzInboxId ?? inboxId }, getState);
       }
       await releaseMedia();
+      // The next call has to know the new lines.
+      if (code === 'line_changed' && isSameUser()) await dispatch(inboxActions.fetchInboxes());
       if (isCancelled()) return 'cancelled';
       if (kind === 'forbidden') {
         notify('ERRORS.NOT_ALLOWED');
         return 'forbidden';
       }
-      const reason = isWzz() ? (notDialed ?? serverErrorText(error)) : undefined;
-      if (reason) showToast({ message: reason });
-      else if (kind !== 'session') notify(`${TEXTS}.OUTBOUND_FAILED`);
+      if (kind === 'session') return 'failed';
+      const reason = ALTERNATE_REASONS.find(known => known === code);
+      if (alternate && reason && !mayRing) {
+        return { status: 'alternate_offered', reason, alternate };
+      }
+      // Without a code, from an older server, only what it wrote about a ZuckZap call is for users.
+      const olderText = isWzz() ? (notDialed ?? serverErrorText(error)) : undefined;
+      toastArqosFailure(code ? failure : { text: olderText });
       return 'failed';
     }
     if (result.kind === 'ringing') {
@@ -538,9 +576,17 @@ const place = async (
       notify(`${TEXTS}.OUTBOUND_FAILED`);
       return 'failed';
     }
+    const { requested, alternate, line: requestedLine } = result;
     // The contact got the request even if the user gave up.
-    if (isSameUser()) dispatch(permissionRequested(target));
+    if (requested && !alternate && isSameUser()) {
+      dispatch(permissionRequested({ ...target, line: requestedLine }));
+    }
     if (isCancelled()) return 'cancelled';
+    if (alternate) return { status: 'alternate_offered', reason: 'permission_required', alternate };
+    if (!requested) {
+      notify(`${TEXTS}.PERMISSION_REQUEST_FAILED`);
+      return 'failed';
+    }
     notify(`${TEXTS}.PERMISSION_REQUESTED`);
     return 'permission_required';
   };
@@ -562,7 +608,7 @@ const place = async (
         media = session;
       };
       if (found.kind === 'wzz') {
-        sdpOffer = await createWzzOffer(found.inboxId, accountId, { isCancelled, ownMedia });
+        sdpOffer = await createWzzOffer(found.inboxId, accountId, { line, isCancelled, ownMedia });
         // The session forgets a mute tapped before it opened, and the contact may hear it before
         // the pickup is known here.
         if (!isCancelled()) await callEngine.setMuted(selectIsMuted(getState()));
@@ -608,9 +654,10 @@ export const resetOutboundCalls = () => {
 /** Calls that the user makes through the Arqos server. */
 export const arqosOutboundActions = {
   /**
-   * Calls the contact of a conversation. Shows its own notices, except when another call is in
-   * progress. Ending it before it rings is upstream's `cancelPlacingCall`; from then on, any end
-   * of the call itself.
+   * Calls the contact of a conversation by a line of its inbox. Shows its own notices, except when
+   * another call is in progress or when the server offers another line: then the caller asks the
+   * user, and may start again at once, because nothing of this call is left. Ending it before it
+   * rings is upstream's `cancelPlacingCall`; from then on, any end of the call itself.
    */
   start: createAsyncThunk<StartArqosCallResult, StartArqosCallParams, { state: RootState }>(
     'calls/arqosStart',
@@ -635,4 +682,5 @@ export const arqosOutboundActions = {
       return placement;
     },
   ),
+  requestPermission,
 };

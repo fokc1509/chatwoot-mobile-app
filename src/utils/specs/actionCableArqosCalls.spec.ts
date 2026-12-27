@@ -374,6 +374,9 @@ test('an answer to a permission request reaches the store', async () => {
   (ArqosCallService.connect as jest.Mock).mockResolvedValueOnce({
     kind: 'permission_required',
     inboxId: 7,
+    line: 'primary',
+    requested: true,
+    alternate: null,
   });
   await store
     .dispatch(arqosOutboundActions.start({ accountId: 1, conversationDisplayId: 42, inboxId: 7 }))

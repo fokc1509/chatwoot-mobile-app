@@ -143,7 +143,20 @@ const deferred = <T = void>() => {
   return { promise, resolve, reject };
 };
 const httpError = (status: number, data?: unknown) => ({ response: { status, data } });
-const RINGING: ArqosConnectResult = { kind: 'ringing', callId: SID, inboxId: 7 };
+const RINGING: ArqosConnectResult = {
+  kind: 'ringing',
+  callId: SID,
+  inboxId: 7,
+  line: 'primary',
+  provider: 'meta',
+};
+const PERMISSION_REQUIRED: ArqosConnectResult = {
+  kind: 'permission_required',
+  inboxId: 7,
+  line: 'primary',
+  requested: true,
+  alternate: null,
+};
 const PLACED = {
   call_sid: SID,
   call_direction: 'outbound',
@@ -257,7 +270,9 @@ describe('placing a call', () => {
       caller: { name: 'Ana' },
     });
     await flush();
-    expect(service.connect.mock.calls).toEqual([[42, 'v=0 offer', 1]]);
+    expect(service.connect.mock.calls).toEqual([
+      [42, { provider: 'meta', sdp: 'v=0 offer', line: 'primary', accountId: 1 }],
+    ]);
     response.resolve(RINGING);
     await expect(starting).resolves.toBe('ringing');
     expect(calls()).toMatchObject({ placingCall: null, localCallSid: SID });
@@ -384,9 +399,7 @@ describe('a call that cannot be placed', () => {
 
 describe('a contact who has to allow the call first', () => {
   const event = { conversation_id: 42, inbox_id: 7, account_id: 1 };
-  beforeEach(() =>
-    service.connect.mockResolvedValueOnce({ kind: 'permission_required', inboxId: 7 }),
-  );
+  beforeEach(() => service.connect.mockResolvedValueOnce(PERMISSION_REQUIRED));
 
   it('releases the microphone, keeps no call and waits', async () => {
     await expect(start()).resolves.toBe('permission_required');
@@ -480,7 +493,7 @@ describe('a contact who has to allow the call first', () => {
     const starting = start();
     await flush();
     await run(callActions.cancelPlacingCall());
-    response.resolve({ kind: 'permission_required', inboxId: 7 });
+    response.resolve(PERMISSION_REQUIRED);
     await expect(starting).resolves.toBe('cancelled');
     expect(permission()).toBe('waiting');
     expect(showToast).not.toHaveBeenCalled();

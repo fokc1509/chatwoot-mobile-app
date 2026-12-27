@@ -83,14 +83,13 @@ export type ArqosConnectResponse = {
   [ARQOS_PICKUP.responseFlag]?: boolean;
 };
 
-/** The optional fields of a line are always there when `connect` was given one. */
 export type ArqosConnectResult =
   | {
       kind: 'ringing';
       callId: string;
       inboxId: number;
-      line?: CallLine;
-      provider?: LineProvider;
+      line: CallLine;
+      provider: LineProvider;
       // The server will tell when the contact picks up.
       hasPickupEvent?: boolean;
     }
@@ -100,11 +99,11 @@ export type ArqosConnectResult =
   | {
       kind: 'permission_required';
       inboxId: number;
-      line?: CallLine;
+      line: CallLine;
       // The contact got the request. False with an `alternate`, which the user may prefer, or when
       // sending it failed.
-      requested?: boolean;
-      alternate?: AlternateOffer | null;
+      requested: boolean;
+      alternate: AlternateOffer | null;
     };
 
 /** Answer to a request to call the contact; `approved`: they had already allowed it. */

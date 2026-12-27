@@ -132,86 +132,14 @@ describe('ArqosCallService', () => {
   });
 
   describe('connect()', () => {
-    const connect = () => ArqosCallService.connect(42, 'v=0 offer', 5);
-
-    it('posts the offer to the conversation, with this device and 20 seconds', async () => {
-      post.mockResolvedValueOnce({
-        status: 200,
-        data: { call_id: 'c1', conversation_id: 42, inbox_id: 7, provider: 'meta' },
-      });
-      await expect(connect()).resolves.toEqual({ kind: 'ringing', callId: 'c1', inboxId: 7 });
-      expect(post.mock.calls).toEqual([
-        [
-          'conversations/42/whatsapp_calls/connect',
-          { sdp: 'v=0 offer', device_id: DEVICE },
-          { ...OPT_OUT, timeout: 20_000, accountId: 5 },
-        ],
-      ]);
-    });
-
-    it('calls without the device when its id cannot be read', async () => {
-      readDeviceId.mockRejectedValue(new Error('no id'));
-      post.mockResolvedValueOnce({
-        status: 200,
-        data: { call_id: 'c1', inbox_id: 7, provider: 'meta' },
-      });
-      await expect(connect()).resolves.toMatchObject({ kind: 'ringing' });
-      expect(post.mock.calls[0][1]).toStrictEqual({ sdp: 'v=0 offer' });
-    });
-
-    it.each([
-      [true, { hasPickupEvent: true }],
-      [false, {}],
-    ])('tells if the server will say when the contact picks up (%p)', async (flag, expected) => {
-      post.mockResolvedValueOnce({
-        status: 200,
-        data: { call_id: 'c1', inbox_id: 7, provider: 'meta', pickup_event: flag },
-      });
-      await expect(connect()).resolves.toStrictEqual({
-        kind: 'ringing',
-        callId: 'c1',
-        inboxId: 7,
-        ...expected,
-      });
-    });
-
-    it('tells when the contact has to allow the call first', async () => {
-      post.mockResolvedValueOnce({
-        status: 202,
-        data: { permission_required: true, conversation_id: 42, inbox_id: 7 },
-      });
-      await expect(connect()).resolves.toEqual({ kind: 'permission_required', inboxId: 7 });
-    });
-
-    it.each([['wzz'], [undefined]])('tells a call placed through %p apart', async provider => {
-      post.mockResolvedValueOnce({ status: 200, data: { call_id: 'c1', inbox_id: 7, provider } });
-      await expect(connect()).resolves.toEqual({
-        kind: 'other_provider',
-        callId: 'c1',
-        inboxId: 7,
-      });
-    });
-
-    it('rejects a success without a call id', async () => {
-      post.mockResolvedValueOnce({ status: 200, data: { inbox_id: 7 } });
-      await expect(connect()).rejects.toThrow();
-    });
-
-    it('lets the caller handle a failure', async () => {
-      const error = { response: { status: 500 } };
-      post.mockRejectedValueOnce(error);
-      await expect(connect()).rejects.toBe(error);
-    });
-  });
-
-  describe('connect() by a line', () => {
     const URL = 'conversations/42/whatsapp_calls/connect';
     const CONFIG = { ...OPT_OUT, timeout: 20_000, accountId: 5 };
     const answer = (data: object, status = 200) =>
       post.mockResolvedValueOnce({ status, data: { conversation_id: 42, inbox_id: 7, ...data } });
     const byMeta = (line: CallLine) =>
-      ArqosCallService.connect(42, { sdp: 'v=0 offer', line, accountId: 5 });
-    const byWzz = (line: CallLine) => ArqosCallService.connect(42, { line, accountId: 5 });
+      ArqosCallService.connect(42, { provider: 'meta', sdp: 'v=0 offer', line, accountId: 5 });
+    const byWzz = (line: CallLine) =>
+      ArqosCallService.connect(42, { provider: 'wzz', line, accountId: 5 });
 
     it.each(['primary', 'secondary'] as const)('calls by the %s line of Meta', async line => {
       answer({ call_id: 'c1', line, provider: 'meta', pickup_event: true });
@@ -229,7 +157,7 @@ describe('ArqosCallService', () => {
     });
 
     it.each(['primary', 'secondary'] as const)('calls by the %s line of ZuckZap', async line => {
-      answer({ call_id: 'c1', line, provider: 'wzz' });
+      answer({ call_id: 'c1', line, provider: 'wzz', pickup_event: false });
       await expect(byWzz(line)).resolves.toStrictEqual({
         kind: 'ringing',
         callId: 'c1',
@@ -259,6 +187,7 @@ describe('ArqosCallService', () => {
       ['by the line not asked for', 'primary', { line: 'secondary', provider: 'wzz' }],
       ['by an unknown line', 'primary', { line: 'third', provider: 'wzz' }],
       ['through another provider', 'primary', { line: 'primary', provider: 'meta' }],
+      ['without naming the provider', 'primary', { line: 'primary' }],
     ])('tells apart a call placed %s', async (_name, line, data) => {
       answer({ call_id: 'c1', ...data });
       await expect(byWzz(line)).resolves.toStrictEqual({
@@ -765,67 +694,6 @@ describe('ArqosCallService', () => {
       const error = { response: { status: 409 } };
       post.mockRejectedValueOnce(error);
       await expect(ArqosCallService.acceptRtc(7, 'c1')).rejects.toBe(error);
-    });
-  });
-
-  describe('connectRtc()', () => {
-    const connectRtc = () => ArqosCallService.connectRtc(42, 5);
-
-    it('places the call without an offer, with 20 seconds', async () => {
-      post.mockResolvedValueOnce({
-        status: 200,
-        data: {
-          call_id: 'c1',
-          conversation_id: 42,
-          inbox_id: 7,
-          provider: 'wzz',
-          pickup_event: true,
-        },
-      });
-      await expect(connectRtc()).resolves.toEqual({
-        kind: 'ringing',
-        callId: 'c1',
-        inboxId: 7,
-        hasPickupEvent: true,
-      });
-      expect(post.mock.calls).toEqual([
-        [
-          'conversations/42/whatsapp_calls/connect',
-          { device_id: DEVICE },
-          { ...OPT_OUT, timeout: 20_000, accountId: 5 },
-        ],
-      ]);
-    });
-
-    it('calls without the device when its id cannot be read', async () => {
-      readDeviceId.mockRejectedValue(new Error('no id'));
-      post.mockResolvedValueOnce({
-        status: 200,
-        data: { call_id: 'c1', inbox_id: 7, provider: 'wzz' },
-      });
-      await expect(connectRtc()).resolves.toMatchObject({ kind: 'ringing' });
-      expect(post.mock.calls[0][1]).toStrictEqual({});
-    });
-
-    it.each([[502], [503]])('sends the request only once on a %d', async status => {
-      const error = { response: { status, data: { error: 'Ocupado.' } } };
-      post.mockRejectedValue(error);
-      await expect(connectRtc()).rejects.toBe(error);
-      expect(post).toHaveBeenCalledTimes(1);
-    });
-
-    it.each([['meta'], [undefined]])('tells a call placed through %p apart', async provider => {
-      post.mockResolvedValueOnce({ status: 200, data: { call_id: 'c1', inbox_id: 7, provider } });
-      await expect(connectRtc()).resolves.toEqual({
-        kind: 'other_provider',
-        callId: 'c1',
-        inboxId: 7,
-      });
-    });
-
-    it('rejects a success without a call id', async () => {
-      post.mockResolvedValueOnce({ status: 200, data: { inbox_id: 7, provider: 'wzz' } });
-      await expect(connectRtc()).rejects.toThrow();
     });
   });
 

@@ -98,7 +98,6 @@ jest.mock('@/services/voice/callLogger', () => ({
 jest.mock('@/services/voice/arqos/arqosCallService', () => ({
   ArqosCallService: {
     connect: jest.fn(),
-    connectRtc: jest.fn(),
     rtcConfig: jest.fn(),
     rtcOffer: jest.fn(),
     rtcStatus: jest.fn(),
@@ -156,6 +155,8 @@ const RINGING: ArqosConnectResult = {
   kind: 'ringing',
   callId: SID,
   inboxId: 8,
+  line: 'primary',
+  provider: 'wzz',
   hasPickupEvent: true,
 };
 const PLACED = {
@@ -252,10 +253,9 @@ beforeEach(() => {
   const forbidden = (name: string) => () => {
     throw new Error(`${name} must never be sent for this call`);
   };
-  service.connect.mockReset().mockImplementation(forbidden('connect'));
   service.pass.mockReset().mockImplementation(forbidden('pass'));
   service.rtcConfig.mockReset().mockImplementation(step('rtcConfig', ENABLED));
-  service.connectRtc.mockReset().mockImplementation(step('connectRtc', RINGING));
+  service.connect.mockReset().mockImplementation(step('connect', RINGING));
   service.rtcOffer.mockReset().mockImplementation(step('rtcOffer', 'v=0\r\na=setup:actpass\r\n'));
   service.rtcStatus.mockReset().mockResolvedValue('ringing');
   service.terminate.mockReset().mockResolvedValue(undefined);
@@ -287,15 +287,16 @@ describe('placing a call through ZuckZap', () => {
     expect(calls().placingCall).toMatchObject({ backend: 'arqos', accountId: 1, inboxId: 8 });
     await expect(starting).resolves.toBe('ringing');
     await flush();
-    expect(steps).toEqual(['rtcConfig', 'createOffer', 'connectRtc', 'rtcOffer', 'applyAnswer']);
+    expect(steps).toEqual(['rtcConfig', 'createOffer', 'connect', 'rtcOffer', 'applyAnswer']);
     expect(service.rtcConfig).toHaveBeenCalledWith(8, 1);
     expect(engine.createOffer.mock.calls).toEqual([[SERVERS, { requireRelay: true }]]);
-    expect(service.connectRtc.mock.calls).toEqual([[42, 1]]);
+    expect(service.connect.mock.calls).toEqual([
+      [42, { provider: 'wzz', line: 'primary', accountId: 1 }],
+    ]);
     expect(service.rtcOffer.mock.calls).toEqual([
       [8, SID, 'v=0 offer', 1, Date.now() + 20_000, expect.any(Function)],
     ]);
     expect(engine.applyAnswer.mock.calls).toEqual([['v=0\r\na=setup:active\r\n']]);
-    expect(service.connect).not.toHaveBeenCalled();
     expect(calls()).toMatchObject({ placingCall: null, localCallSid: SID });
     expect(calls().calls).toEqual([
       expect.objectContaining({
@@ -335,7 +336,13 @@ describe('placing a call through ZuckZap', () => {
   });
 
   it('does not take the audio for the pickup when the server does not announce the event', async () => {
-    service.connectRtc.mockResolvedValue({ kind: 'ringing', callId: SID, inboxId: 8 });
+    service.connect.mockResolvedValue({
+      kind: 'ringing',
+      callId: SID,
+      inboxId: 8,
+      line: 'primary',
+      provider: 'wzz',
+    });
     await ring();
     connectAudio();
     expect(isActive()).toBe(false);
@@ -345,7 +352,7 @@ describe('placing a call through ZuckZap', () => {
 
   it('keeps a pickup that overtakes the response of connect', async () => {
     const response = deferred<ArqosConnectResult>();
-    service.connectRtc.mockReturnValueOnce(response.promise);
+    service.connect.mockReturnValueOnce(response.promise);
     const starting = start();
     await flush();
     accepted();
@@ -372,7 +379,7 @@ describe('placing a call through ZuckZap', () => {
 
   it('watches the connection of the call once the contact rings', async () => {
     const response = deferred<ArqosConnectResult>();
-    service.connectRtc.mockReturnValueOnce(response.promise);
+    service.connect.mockReturnValueOnce(response.promise);
     const starting = start();
     await flush();
     expect(engine.watchConnection).not.toHaveBeenCalled();
@@ -386,7 +393,7 @@ describe('placing a call through ZuckZap', () => {
     ['already over', () => terminated()],
   ])('does not watch the connection of a call that is %s', async (_, finish) => {
     const response = deferred<ArqosConnectResult>();
-    service.connectRtc.mockReturnValueOnce(response.promise);
+    service.connect.mockReturnValueOnce(response.promise);
     const starting = start();
     await flush();
     finish();
@@ -438,14 +445,14 @@ describe('a mute tapped before the microphone opens', () => {
     expect(steps.filter(name => name !== 'rtcConfig').slice(0, 3)).toEqual([
       'createOffer',
       'muted true',
-      'connectRtc',
+      'connect',
     ]);
   });
 });
 
 describe('a call that cannot be placed', () => {
   const expectNotCalled = () => {
-    expect(service.connectRtc).not.toHaveBeenCalled();
+    expect(service.connect).not.toHaveBeenCalled();
     expect(service.terminate).not.toHaveBeenCalled();
     expect(calls()).toMatchObject({ calls: [], placingCall: null });
   };
@@ -492,7 +499,7 @@ describe('a call that cannot be placed', () => {
     ['404', httpError(404), text('OUTBOUND_FAILED')],
     ['409', httpError(409), text('OUTBOUND_FAILED')],
   ])('shows why connect was refused: %s', async (_, error, notice) => {
-    service.connectRtc.mockRejectedValue(error);
+    service.connect.mockRejectedValue(error);
     await expect(start()).resolves.toBe('failed');
     expectIdle();
     await wait(60_000);
@@ -506,27 +513,27 @@ describe('a call that cannot be placed', () => {
     [503, 'Todas as linhas estão ocupadas. Tente de novo em instantes.'],
     [502, 'Não foi possível conectar o áudio da ligação. Tente de novo.'],
   ])('only shows the text of a %d: nothing was dialed', async (status, error) => {
-    service.connectRtc.mockRejectedValue(httpError(status, { error }));
+    service.connect.mockRejectedValue(httpError(status, { error }));
     await expect(start()).resolves.toBe('failed');
     expectIdle();
     await wait(60_000);
     expect(notices()).toEqual([{ message: error }]);
-    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.connect).toHaveBeenCalledTimes(1);
     expect(service.rtcOffer).not.toHaveBeenCalled();
     expect(service.callState).not.toHaveBeenCalled();
     expect(service.terminate).not.toHaveBeenCalled();
     // The user may try again at once.
-    service.connectRtc.mockResolvedValueOnce(RINGING);
+    service.connect.mockResolvedValueOnce(RINGING);
     await expect(start()).resolves.toBe('ringing');
   });
 
   it.each([[502], [503]])('shows the usual notice when a %d is an HTML page', async status => {
-    service.connectRtc.mockRejectedValue(httpError(status, '<html>Bad gateway</html>'));
+    service.connect.mockRejectedValue(httpError(status, '<html>Bad gateway</html>'));
     await expect(start()).resolves.toBe('failed');
     expectIdle();
     await wait(60_000);
     expect(notices()).toEqual([text('OUTBOUND_FAILED')]);
-    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.connect).toHaveBeenCalledTimes(1);
     expect(service.rtcOffer).not.toHaveBeenCalled();
     expect(service.terminate).not.toHaveBeenCalled();
   });
@@ -537,7 +544,7 @@ describe('a call that cannot be placed', () => {
     ['is cut off by the gateway', httpError(504)],
     ['was canceled by an account switch', canceled],
   ])('looks the call up and ends it once when connect %s', async (_, error) => {
-    service.connectRtc.mockRejectedValue(error);
+    service.connect.mockRejectedValue(error);
     service.callState.mockResolvedValueOnce({}).mockResolvedValue(PLACED);
     await expect(start()).resolves.toBe('failed');
     expect(notices()).toEqual([text('OUTBOUND_FAILED')]);
@@ -565,7 +572,7 @@ describe('a call that cannot be placed', () => {
     ],
     ['an expired session (401)', httpError(401, { errors: ['Sign in first'] }), 'failed', []],
   ])('tells %s apart', async (_, error, result, expected) => {
-    service.connectRtc.mockRejectedValue(error);
+    service.connect.mockRejectedValue(error);
     await expect(start()).resolves.toBe(result);
     expectIdle();
     await wait(60_000);
@@ -575,7 +582,13 @@ describe('a call that cannot be placed', () => {
   });
 
   it('takes a permission request as a plain failure', async () => {
-    service.connectRtc.mockResolvedValue({ kind: 'permission_required', inboxId: 8 });
+    service.connect.mockResolvedValue({
+      kind: 'permission_required',
+      inboxId: 8,
+      line: 'primary',
+      requested: true,
+      alternate: null,
+    });
     await expect(start()).resolves.toBe('failed');
     expectIdle();
     expect(notices()).toEqual([text('OUTBOUND_FAILED')]);
@@ -583,7 +596,7 @@ describe('a call that cannot be placed', () => {
   });
 
   it('ends a call that the server placed through another provider', async () => {
-    service.connectRtc.mockResolvedValue({ kind: 'other_provider', callId: SID, inboxId: 8 });
+    service.connect.mockResolvedValue({ kind: 'other_provider', callId: SID, inboxId: 8 });
     await expect(start()).resolves.toBe('failed');
     expectTerminated();
     expectIdle();
@@ -653,7 +666,7 @@ describe('an end during each request', () => {
   };
   const holdConnect = () => {
     const held = deferred<ArqosConnectResult>();
-    service.connectRtc.mockReturnValueOnce(held.promise);
+    service.connect.mockReturnValueOnce(held.promise);
     return () => held.resolve(RINGING);
   };
   const holdRtcOffer = () => {
@@ -664,7 +677,7 @@ describe('an end during each request', () => {
   const stages: [string, Stage][] = [
     ['rtcConfig', { hold: holdConfig, isPlaced: false }],
     ['the offer', { hold: holdOffer, isPlaced: false }],
-    ['connectRtc', { hold: holdConnect, isPlaced: true }],
+    ['connect', { hold: holdConnect, isPlaced: true }],
     ['rtcOffer', { hold: holdRtcOffer, isPlaced: true }],
   ];
 
@@ -680,7 +693,7 @@ describe('an end during each request', () => {
     expectIdle();
     if (isPlaced) expectTerminated();
     else {
-      expect(service.connectRtc).not.toHaveBeenCalled();
+      expect(service.connect).not.toHaveBeenCalled();
       expect(service.terminate).not.toHaveBeenCalled();
     }
     expect(engine.applyAnswer).not.toHaveBeenCalled();
@@ -689,7 +702,7 @@ describe('an end during each request', () => {
 
   it('looks the call up when connect fails unsettled after the user ended it', async () => {
     const held = deferred<ArqosConnectResult>();
-    service.connectRtc.mockReturnValueOnce(held.promise);
+    service.connect.mockReturnValueOnce(held.promise);
     service.callState.mockResolvedValueOnce({}).mockResolvedValue(PLACED);
     const starting = start();
     await flush();
@@ -714,13 +727,13 @@ describe('an end during each request', () => {
     const starting = start();
     await flush();
     expect(engine.createOffer).toHaveBeenCalledTimes(2);
-    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.connect).toHaveBeenCalledTimes(1);
     await tapEnd();
     held.resolve();
     await expect(starting).resolves.toBe('cancelled');
     await ending;
     await wait(60_000);
-    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.connect).toHaveBeenCalledTimes(1);
     expectTerminated();
     expectIdle();
     expect(notices()).toEqual([]);
@@ -768,7 +781,7 @@ describe('an end during each request', () => {
   });
 
   it.each([
-    ['connectRtc', holdConnect],
+    ['connect', holdConnect],
     ['rtcOffer', holdRtcOffer],
   ])('the contact ends it during %s, and a late pickup changes nothing', async (_, hold) => {
     const release = hold();
@@ -790,7 +803,7 @@ describe('an end during each request', () => {
     await start();
     await tapEnd();
     const next = holdRtcOffer();
-    service.connectRtc.mockResolvedValueOnce({ ...RINGING, callId: 'wzz.2' } as ArqosConnectResult);
+    service.connect.mockResolvedValueOnce({ ...RINGING, callId: 'wzz.2' } as ArqosConnectResult);
     await start();
     release();
     await flush();
@@ -941,7 +954,7 @@ describe('a pickup whose event is lost', () => {
     service.rtcStatus.mockReturnValueOnce(late.promise);
     await ringWithAudio();
     await tapEnd();
-    service.connectRtc.mockResolvedValueOnce({ ...RINGING, callId: 'wzz.2' } as ArqosConnectResult);
+    service.connect.mockResolvedValueOnce({ ...RINGING, callId: 'wzz.2' } as ArqosConnectResult);
     await ring();
     late.resolve('ended');
     await flush();
@@ -1036,7 +1049,6 @@ describe('outboundMedia', () => {
       load.mockRejectedValue(noResponse);
       await expect(start()).resolves.toBe('failed');
       logError.mockRestore();
-      expect(service.connectRtc).not.toHaveBeenCalled();
       expect(service.connect).not.toHaveBeenCalled();
       expect(engine.createOffer).not.toHaveBeenCalled();
       expect(notices()).toEqual([text('OUTBOUND_FAILED')]);
@@ -1047,7 +1059,6 @@ describe('outboundMedia', () => {
     store.dispatch(converterKnown({ accountId: 1, inboxId: 8, enabled: false }));
     service.rtcConfig.mockResolvedValue({ enabled: false });
     await expect(start()).resolves.toBe('failed');
-    expect(service.connectRtc).not.toHaveBeenCalled();
     expect(service.connect).not.toHaveBeenCalled();
     expect(engine.createOffer).not.toHaveBeenCalled();
     expect(calls().placingCall).toBeNull();
@@ -1061,7 +1072,7 @@ describe('outboundMedia', () => {
     await tapEnd();
     state.resolve({ inbox_id: 8 });
     await expect(starting).resolves.toBe('cancelled');
-    expect(service.connectRtc).not.toHaveBeenCalled();
+    expect(service.connect).not.toHaveBeenCalled();
     expect(engine.createOffer).not.toHaveBeenCalled();
     expect(notices()).toEqual([]);
   });
@@ -1071,11 +1082,18 @@ describe('outboundMedia', () => {
     ['could not be asked for', () => service.callState.mockRejectedValue(noResponse)],
   ])('still calls through Meta when the inbox %s', async (_, prepare) => {
     prepare();
-    service.connect.mockReset().mockResolvedValue({ kind: 'ringing', callId: SID, inboxId: 7 });
+    service.connect.mockReset().mockResolvedValue({
+      kind: 'ringing',
+      callId: SID,
+      inboxId: 7,
+      line: 'primary',
+      provider: 'meta',
+    });
     await expect(start({ inboxId: undefined, conversationDisplayId: 44 })).resolves.toBe('ringing');
     expect(engine.createOffer.mock.calls).toEqual([[undefined]]);
-    expect(service.connect.mock.calls).toEqual([[44, 'v=0 offer', 1]]);
-    expect(service.connectRtc).not.toHaveBeenCalled();
+    expect(service.connect.mock.calls).toEqual([
+      [44, { provider: 'meta', sdp: 'v=0 offer', line: 'primary', accountId: 1 }],
+    ]);
     expect(calls().calls[0]).not.toHaveProperty('media');
     connectAudio();
     accepted();

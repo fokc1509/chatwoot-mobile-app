@@ -1,4 +1,8 @@
-import { hasArqosMetaCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import {
+  hasArqosMetaCalling,
+  hasArqosWzzCalling,
+  lineProvider,
+} from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import { wzzOfferOptions } from '@/services/voice/callDebug';
@@ -17,7 +21,10 @@ import type { StartArqosCallParams } from './arqosOutboundActions';
 
 type Store = { dispatch: AppDispatch; getState: () => RootState };
 
-/** `unavailable`: a wzz inbox without converter, or an inbox that could not be identified. */
+/**
+ * `unavailable`: a wzz line without converter, an alternate line that the inbox does not have, or an
+ * inbox that could not be identified.
+ */
 export type OutboundMedia =
   | { kind: 'meta' }
   | { kind: 'wzz'; inboxId: number }
@@ -27,19 +34,23 @@ const decideMedia = (
   params: StartArqosCallParams,
   store: Store,
 ): OutboundMedia | Promise<OutboundMedia> => {
-  const { accountId, conversationDisplayId } = params;
+  const { accountId, conversationDisplayId, line = 'primary' } = params;
+  const isPrimary = line === 'primary';
   const inboxes = selectAllInboxes(store.getState());
   // Not loaded: whether the call would go through ZuckZap is unknown.
   if (!inboxes.length) return { kind: 'unavailable' };
-  if (!inboxes.some(hasArqosWzzCalling)) return { kind: 'meta' };
+  if (isPrimary && !inboxes.some(hasArqosWzzCalling)) return { kind: 'meta' };
 
   const mediaOf = (inboxId: number | undefined): OutboundMedia | Promise<OutboundMedia> => {
     const inbox = inboxes.find(({ id }) => id === inboxId);
     if (!inbox) return { kind: 'unavailable' };
-    if (!hasArqosWzzCalling(inbox)) return { kind: 'meta' };
+    const provider = lineProvider(inbox, line);
+    if (provider !== 'wzz') {
+      return { kind: isPrimary || provider === 'meta' ? 'meta' : 'unavailable' };
+    }
     const wzz: OutboundMedia = { kind: 'wzz', inboxId: inbox.id };
-    if (selectHasConverter(store.getState(), inbox.id)) return wzz;
-    return ensureConverter(store, { inboxId: inbox.id, accountId }).then(hasConverter =>
+    if (selectHasConverter(store.getState(), inbox.id, undefined, line)) return wzz;
+    return ensureConverter(store, { inboxId: inbox.id, accountId, line }).then(hasConverter =>
       hasConverter ? wzz : { kind: 'unavailable' },
     );
   };
@@ -52,14 +63,16 @@ const decideMedia = (
     error => {
       callLogger.debug(`arqos outbound inbox: failed (${getHttpStatus(error)})`, '-');
       // Should the call be a ZuckZap one, the response of Meta's `connect` tells, and it is ended.
-      return { kind: inboxes.some(hasArqosMetaCalling) ? 'meta' : 'unavailable' };
+      const isMetaLikely = isPrimary && inboxes.some(hasArqosMetaCalling);
+      return { kind: isMetaLikely ? 'meta' : 'unavailable' };
     },
   );
 };
 
 /**
  * How the audio of a call to this conversation travels. Never rejects. In an account whose inboxes
- * are loaded, none of them wzz, the answer is immediate and nothing is requested.
+ * are loaded, none of them wzz, the answer for the primary line is immediate and nothing is
+ * requested.
  */
 export const outboundMedia = (
   params: StartArqosCallParams,

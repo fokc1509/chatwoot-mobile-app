@@ -2,6 +2,8 @@ import { VOICE_CALL_PROVIDERS } from '@/constants';
 import type { CallerSnapshot, LiveCallInput } from '@/store/call/callTypes';
 import type { Conversation } from '@/types';
 
+import type { CallLine } from './arqosCallTypes';
+
 /** An answer must choose its DTLS role; Meta may leave it open, which WebRTC refuses. */
 export const fixAnswerSetup = (sdp: string): string =>
   sdp.replace(/a=setup:actpass/g, 'a=setup:active');
@@ -14,6 +16,8 @@ type OutboundCall = {
   caller?: CallerSnapshot | null;
   // Absent for Meta.
   media?: 'wzz';
+  // Absent for the primary.
+  line?: CallLine;
 };
 
 /** The store's entry for a call this user made. */

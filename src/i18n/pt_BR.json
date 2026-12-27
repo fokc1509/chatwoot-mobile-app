@@ -422,7 +422,18 @@
         "PREVIOUS_ENDING": "Aguarde, a ligação anterior ainda está sendo encerrada.",
         "CALL_AUTHORIZED": "Ligar (autorizado)",
         "FULL_SCREEN_TITLE": "Ative as ligações com a tela bloqueada",
-        "FULL_SCREEN_BODY": "Sem esta permissão o celular toca, mas a tela não acende e você não consegue atender."
+        "FULL_SCREEN_BODY": "Sem esta permissão o celular toca, mas a tela não acende e você não consegue atender.",
+        "LINE_DISCONNECTED": "A linha está desconectada do WhatsApp. Avise o administrador.",
+        "LINE_TOKEN_INVALID": "A linha está com o acesso inválido. Avise o administrador.",
+        "CALL_IN_PROGRESS": "Já há uma ligação em andamento com este lead.",
+        "LINE_CHANGED": "A configuração de ligações desta caixa de entrada mudou. Tente ligar de novo.",
+        "CALLS_DISABLED": "As ligações estão desativadas nesta caixa de entrada.",
+        "PROVIDER_UNREACHABLE": "O serviço de ligações não respondeu. Tente de novo em instantes.",
+        "DIAL_UNCONFIRMED": "Não foi possível confirmar a ligação. Aguarde alguns segundos antes de tentar de novo.",
+        "LINES_BUSY": "Todas as linhas estão ocupadas. Tente de novo em instantes.",
+        "PROVIDER_ERROR": "Não foi possível completar a ligação.",
+        "PERMISSION_RATE_LIMITED": "O pedido de autorização já foi enviado há pouco. Aguarde a resposta do lead.",
+        "PERMISSION_REQUEST_FAILED": "Não foi possível enviar o pedido de autorização. Tente de novo."
       }
     },
     "VOICE_WIDGET": {

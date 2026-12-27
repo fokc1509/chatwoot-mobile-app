@@ -95,55 +95,11 @@ const postCallAction = async (
   return response.data;
 };
 
-type ConnectOptions = {
-  // Only for Meta; without it the call goes through ZuckZap, whose offer goes later.
-  sdp?: string;
-  line: CallLine;
-  accountId: number;
-};
-
-/** Without a `line`, for callers that do not know lines: they could not show an alternate. */
-const postConnect = async (
-  conversationDisplayId: number,
-  { sdp, line, accountId }: Omit<ConnectOptions, 'line'> & { line?: CallLine },
-): Promise<ArqosConnectResult> => {
-  const provider = sdp === undefined ? 'wzz' : 'meta';
-  // With it, the server checks for a free line of the converter before it dials.
-  const payload = await withDeviceId({
-    ...(line ? { line, supports_alternate: true } : {}),
-    ...(sdp === undefined ? {} : { sdp }),
-  });
-  // Never repeated: an older server could dial twice.
-  const { data, status } = await apiService.post<ArqosConnectResponse>(
-    `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
-    payload,
-    { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
-  );
-  if (status === 202 || data.permission_required) {
-    const result = { kind: 'permission_required', inboxId: data.inbox_id } as const;
-    if (!line) return result;
-    return {
-      ...result,
-      line: data.line === 'secondary' ? 'secondary' : 'primary',
-      // An older server does not say it: it always sends the request. With an alternate, even one
-      // this app does not know, nothing was sent.
-      requested: data.permission_requested ?? !data.alternate,
-      alternate: alternateOf(data.alternate),
-    };
-  }
-  if (!data.call_id) throw new Error('The server returned no call id');
-  const call = { callId: data.call_id, inboxId: data.inbox_id };
-  // An older server ignores the line and calls by the primary.
-  const isOtherLine = line !== undefined && (data.line ?? 'primary') !== line;
-  if (isOtherLine || data.provider !== provider) return { kind: 'other_provider', ...call };
-  const hasPickupEvent = data[ARQOS_PICKUP.responseFlag] === true;
-  return {
-    kind: 'ringing',
-    ...call,
-    ...(line ? { line, provider } : {}),
-    ...(hasPickupEvent ? { hasPickupEvent } : {}),
-  };
-};
+/** The offer of a ZuckZap call goes later, with `rtcOffer`. */
+type ConnectOptions = { line: CallLine; accountId: number } & (
+  | { provider: 'meta'; sdp: string }
+  | { provider: 'wzz' }
+);
 
 /**
  * Call routes of the Arqos server. `accountId` is the account of the call, for when the user
@@ -174,37 +130,52 @@ export class ArqosCallService {
     return { ...data.additional_attributes, inbox_id: data.inbox_id };
   }
 
-  /** @deprecated Calls by Meta without naming a line. */
-  static async connect(
-    conversationDisplayId: number,
-    sdp: string,
-    accountId: number,
-  ): Promise<ArqosConnectResult>;
   /**
-   * Calls the contact of a conversation (its display id) by a line of the inbox: by Meta with this
-   * device's SDP offer, by ZuckZap without one, which goes later with `rtcOffer`.
+   * Calls the contact of a conversation (its display id) by a line of the inbox, whose provider the
+   * caller must know: a call placed through another one has no audio here.
    */
   static async connect(
     conversationDisplayId: number,
     options: ConnectOptions,
-  ): Promise<ArqosConnectResult>;
-  static async connect(
-    conversationDisplayId: number,
-    options: ConnectOptions | string,
-    accountId?: number,
   ): Promise<ArqosConnectResult> {
-    return postConnect(
-      conversationDisplayId,
-      typeof options === 'string' ? { sdp: options, accountId: accountId! } : options,
+    const { line, provider, accountId } = options;
+    // With it, the server checks for a free line of the converter before it dials.
+    const payload = await withDeviceId({
+      line,
+      supports_alternate: true,
+      ...(options.provider === 'meta' ? { sdp: options.sdp } : {}),
+    });
+    // Never repeated: an older server could dial twice.
+    const { data, status } = await apiService.post<ArqosConnectResponse>(
+      `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
+      payload,
+      { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
     );
-  }
-
-  /** @deprecated Calls by ZuckZap without naming a line. */
-  static async connectRtc(
-    conversationDisplayId: number,
-    accountId: number,
-  ): Promise<ArqosConnectResult> {
-    return postConnect(conversationDisplayId, { accountId });
+    if (status === 202 || data.permission_required) {
+      return {
+        kind: 'permission_required',
+        inboxId: data.inbox_id,
+        line: data.line === 'secondary' ? 'secondary' : 'primary',
+        // An older server does not say it: it always sends the request. With an alternate, even one
+        // this app does not know, nothing was sent.
+        requested: data.permission_requested ?? !data.alternate,
+        alternate: alternateOf(data.alternate),
+      };
+    }
+    if (!data.call_id) throw new Error('The server returned no call id');
+    const call = { callId: data.call_id, inboxId: data.inbox_id };
+    // An older server ignores the line and calls by the primary.
+    if ((data.line ?? 'primary') !== line || data.provider !== provider) {
+      return { kind: 'other_provider', ...call };
+    }
+    const hasPickupEvent = data[ARQOS_PICKUP.responseFlag] === true;
+    return {
+      kind: 'ringing',
+      ...call,
+      line,
+      provider,
+      ...(hasPickupEvent ? { hasPickupEvent } : {}),
+    };
   }
 
   /** Asks the contact to allow calls by a line. Never repeated: each one is a message to them. */

@@ -107,7 +107,10 @@ export const alternateOf = (value: unknown): AlternateOffer | null => {
   return { line, provider };
 };
 
-/** What the server tells about a request it refused; `text` is only for an unknown `code`. */
+/**
+ * What the server tells about a request it refused. `text` comes with any `code`, and is only to be
+ * shown for one the app does not know.
+ */
 export type ArqosPermissionFailure = { code?: string; text?: string };
 
 export type ArqosConnectFailure = ArqosPermissionFailure & {

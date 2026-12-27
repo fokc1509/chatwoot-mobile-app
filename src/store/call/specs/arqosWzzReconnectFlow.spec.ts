@@ -78,7 +78,7 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     rtcConfig: jest.fn(),
     rtcOffer: jest.fn(),
     rtcStatus: jest.fn(),
-    connectRtc: jest.fn(),
+    connect: jest.fn(),
     acceptRtc: jest.fn(),
     preAccept: jest.fn(),
     accept: jest.fn(),
@@ -206,10 +206,12 @@ const answer = async (media?: 'wzz') => {
 const place = async ({ hasAudio = true } = {}) => {
   calls += 1;
   sid = `call.${calls}`;
-  service.connectRtc.mockResolvedValueOnce({
+  service.connect.mockResolvedValueOnce({
     kind: 'ringing',
     callId: sid,
     inboxId: 7,
+    line: 'primary',
+    provider: 'wzz',
     hasPickupEvent: true,
   });
   const target = { accountId: 3, conversationDisplayId: 42, inboxId: 7 };
@@ -277,7 +279,7 @@ beforeEach(() => {
   service.rtcOffer.mockReset().mockResolvedValue('v=0 answer');
   service.acceptRtc.mockReset().mockResolvedValue('active');
   service.rtcStatus.mockReset().mockResolvedValue('ringing');
-  service.connectRtc.mockReset();
+  service.connect.mockReset();
   service.terminate.mockReset().mockResolvedValue(undefined);
   run({ type: 'test/reset' });
   detach = attachCallSessionCore();
@@ -987,7 +989,7 @@ describe('a call that the user placed', () => {
     expect(state().calls).toBe(before);
     expect(since()).toBe(answeredAt);
     expect(polls()).toBe(asked);
-    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.connect).toHaveBeenCalledTimes(1);
     expect(terminates()).toBe(0);
     expect(notices()).toEqual([]);
   });
