@@ -70,7 +70,10 @@ describe('startLeadCall', () => {
       conversationDisplayId: 42,
       caller: { name: 'Ana', phone: '+550000000000' },
     };
-    expect(start.mock.calls).toEqual([[params], [{ ...params, line: 'secondary' }]]);
+    expect(start.mock.calls).toEqual([
+      [params],
+      [{ ...params, line: 'secondary', expectedProvider: 'wzz' }],
+    ]);
     unsubscribe();
   });
 

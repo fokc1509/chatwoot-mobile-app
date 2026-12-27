@@ -327,6 +327,33 @@ describe('ArqosCallService', () => {
       expect(get).toHaveBeenCalledTimes(1);
     });
 
+    it('forgets, for one line, that there is no converter', async () => {
+      get.mockResolvedValue({ data: { enabled: false } });
+      const ask = async () => {
+        await ArqosCallService.rtcConfig(7, 5);
+        await ArqosCallService.rtcConfig(7, 5, 'secondary');
+        await ArqosCallService.rtcConfig(8, 5, 'secondary');
+        await ArqosCallService.rtcConfig(7, 6, 'secondary');
+      };
+      await ask();
+      get.mockClear();
+      ArqosCallService.forgetMissingConverter(7, 5, 'secondary');
+      await ask();
+      expect(get.mock.calls).toEqual([
+        [
+          'inboxes/7/whatsapp_calls/rtc_config',
+          { ...OPT_OUT, timeout: 8_000, accountId: 5, params: { line: 'secondary' } },
+        ],
+      ]);
+    });
+
+    it('keeps the credentials of a converter that exists', async () => {
+      await ArqosCallService.rtcConfig(7, 5, 'secondary');
+      ArqosCallService.forgetMissingConverter(7, 5, 'secondary');
+      await ArqosCallService.rtcConfig(7, 5, 'secondary');
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
     it('asks again 5 minutes before the credentials expire', async () => {
       await ArqosCallService.rtcConfig(7, 5);
       jest.setSystemTime(NOW + 115 * MINUTE - 1);

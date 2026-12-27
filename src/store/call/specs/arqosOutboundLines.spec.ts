@@ -47,6 +47,11 @@ jest.mock('@/store', () => {
       9: inbox(9, 'meta', null),
     },
   };
+  // What the server has by the time of a reload: the secondary of inbox 9, and another in 7.
+  const changed = {
+    ids: [7, 9],
+    entities: { 7: inbox(7, 'meta', 'meta'), 9: inbox(9, 'meta', 'wzz') },
+  };
   const metaOnly = { ids: [9], entities: { 9: inbox(9, 'meta', null) } };
   const user = { id: 1, account_id: 1, accounts: [] };
   const reducer = combineReducers({
@@ -55,8 +60,13 @@ jest.mock('@/store', () => {
     arqosConverters,
     auth: (state: { user: unknown } = { user }, action: { type: string }) =>
       action.type === 'auth/logout' ? { user: null } : state,
-    inboxes: (state = inboxes, action: { type: string }) =>
-      action.type === 'test/metaOnly' ? metaOnly : state,
+    inboxes: (state = inboxes, action: { type: string; payload?: { payload: unknown } }) =>
+      ({
+        'test/metaOnly': metaOnly,
+        'test/noInboxes': { ids: [], entities: {} },
+        // The mocked service returns `true` for inboxes that did change.
+        'inboxes/fetchInboxes/fulfilled': action.payload?.payload === true ? changed : state,
+      })[action.type] ?? state,
     // 44 is not loaded.
     conversations: (
       state = {
@@ -95,6 +105,7 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     connect: jest.fn(),
     requestPermission: jest.fn(),
     rtcConfig: jest.fn(),
+    forgetMissingConverter: jest.fn(),
     rtcOffer: jest.fn(),
     rtcStatus: jest.fn(),
     terminate: jest.fn(),
@@ -137,6 +148,8 @@ const SID = 'call.out';
 const SERVERS = [{ urls: 'turn:turn.test', username: 'u', credential: 'c' }];
 const WZZ_OFFER: AlternateOffer = { line: 'secondary', provider: 'wzz' };
 const META_OFFER: AlternateOffer = { line: 'secondary', provider: 'meta' };
+// Neither holds a call back for long, nor gives a notice of its own.
+const RELOAD = { timeout: 8_000, skipGlobalErrorHandler: true };
 const GENERIC = { message: 'CONVERSATION.CALLS.ARQOS.OUTBOUND_FAILED' };
 const text = (key: string) => ({ message: `CONVERSATION.CALLS.ARQOS.${key}` });
 const service = ArqosCallService as jest.Mocked<typeof ArqosCallService>;
@@ -349,6 +362,107 @@ describe('outboundMedia of the secondary', () => {
   });
 });
 
+describe('a line that the server offered', () => {
+  const NINE: StartArqosCallParams = { accountId: 1, conversationDisplayId: 49, inboxId: 9 };
+  const accept = (params: StartArqosCallParams, expectedProvider: 'meta' | 'wzz') =>
+    start({ ...params, line: 'secondary', expectedProvider });
+
+  it('is dialed without a reload when the app knows it', async () => {
+    service.connect.mockResolvedValueOnce(ringing('secondary', 'wzz', 7));
+    await expect(accept(META, 'wzz')).resolves.toBe('ringing');
+    expect(loadInboxes).not.toHaveBeenCalled();
+    expect(service.callState).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, StartArqosCallParams, 'meta' | 'wzz', object]>([
+    ['was added meanwhile', NINE, 'wzz', { provider: 'wzz' }],
+    ['changed its provider', META, 'meta', { provider: 'meta', sdp: 'v=0 offer' }],
+  ])('is dialed after one reload when it %s', async (_, params, provider, sent) => {
+    loadInboxes.mockResolvedValueOnce({ payload: true });
+    service.connect.mockResolvedValueOnce(ringing('secondary', provider, params.inboxId!));
+    await expect(accept(params, provider)).resolves.toBe('ringing');
+    expect(loadInboxes.mock.calls).toEqual([[RELOAD]]);
+    expect(service.connect.mock.calls).toEqual([
+      [params.conversationDisplayId, { ...sent, line: 'secondary', accountId: 1 }],
+    ]);
+  });
+
+  it.each<[string, StartArqosCallParams, 'meta' | 'wzz', () => void]>([
+    ['is still missing', NINE, 'wzz', () => {}],
+    ['still has another provider', META, 'meta', () => {}],
+    ['cannot be loaded', NINE, 'wzz', () => loadInboxes.mockRejectedValueOnce(noResponse)],
+  ])('is not dialed when it %s', async (_, params, provider, prepare) => {
+    const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    prepare();
+    await expect(accept(params, provider)).resolves.toBe('failed');
+    logError.mockRestore();
+    expect(loadInboxes).toHaveBeenCalledTimes(1);
+    expect(engine.createOffer).not.toHaveBeenCalled();
+    expect(service.connect).not.toHaveBeenCalled();
+    expect(calls().placingCall).toBeNull();
+    expect(notices()).toEqual([GENERIC]);
+  });
+
+  it('loads the inboxes once when none was loaded', async () => {
+    store.dispatch({ type: 'test/noInboxes' });
+    loadInboxes.mockResolvedValueOnce({ payload: true });
+    service.connect.mockResolvedValueOnce(ringing('secondary', 'wzz', 9));
+    await expect(accept(NINE, 'wzz')).resolves.toBe('ringing');
+    expect(loadInboxes.mock.calls).toEqual([[RELOAD]]);
+  });
+
+  it('finds the inbox of a conversation that is not loaded', async () => {
+    const queued = { accountId: 1, conversationDisplayId: 44 };
+    service.callState.mockResolvedValueOnce({ inbox_id: 7 });
+    service.connect.mockResolvedValueOnce(ringing('secondary', 'wzz', 7));
+    await expect(accept(queued, 'wzz')).resolves.toBe('ringing');
+    expect(loadInboxes).not.toHaveBeenCalled();
+  });
+
+  it('is not dialed when that inbox cannot be asked for', async () => {
+    service.callState.mockRejectedValueOnce(noResponse);
+    const queued = { accountId: 1, conversationDisplayId: 44 };
+    await expect(accept(queued, 'wzz')).resolves.toBe('failed');
+    expect(service.connect).not.toHaveBeenCalled();
+    expect(notices()).toEqual([GENERIC]);
+  });
+
+  it('asks again for a converter that was missing before', async () => {
+    run(converterKnown({ accountId: 1, inboxId: 7, line: 'secondary', enabled: false }));
+    // The service would repeat its earlier answer.
+    let isForgotten = false;
+    service.forgetMissingConverter.mockImplementationOnce(() => {
+      isForgotten = true;
+    });
+    service.rtcConfig.mockImplementation(async () =>
+      isForgotten ? { enabled: true, iceServers: SERVERS } : { enabled: false },
+    );
+    service.connect.mockResolvedValueOnce(ringing('secondary', 'wzz', 7));
+    await expect(accept(META, 'wzz')).resolves.toBe('ringing');
+    expect(service.forgetMissingConverter.mock.calls).toEqual([[7, 1, 'secondary']]);
+  });
+
+  it('is not dialed when there is still no converter', async () => {
+    run(converterKnown({ accountId: 1, inboxId: 7, line: 'secondary', enabled: false }));
+    service.rtcConfig.mockResolvedValue({ enabled: false });
+    await expect(accept(META, 'wzz')).resolves.toBe('failed');
+    expect(service.connect).not.toHaveBeenCalled();
+    expect(notices()).toEqual([GENERIC]);
+  });
+
+  it('is not dialed when the user gives up during the reload', async () => {
+    const loading = deferred<{ payload: unknown }>();
+    loadInboxes.mockReturnValueOnce(loading.promise);
+    const starting = accept(NINE, 'wzz');
+    await flush();
+    await run(callActions.cancelPlacingCall());
+    loading.resolve({ payload: true });
+    await expect(starting).resolves.toBe('cancelled');
+    expect(service.connect).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
+});
+
 describe('a 202', () => {
   it('returns the alternate, with nothing shown, waiting or sent', async () => {
     service.connect.mockResolvedValueOnce(
@@ -492,7 +606,7 @@ describe('a refused connect', () => {
       service.connect.mockRejectedValueOnce(refusal('line_changed'));
       const starting = start(params);
       await flush();
-      expect(loadInboxes).toHaveBeenCalledTimes(1);
+      expect(loadInboxes.mock.calls).toEqual([[RELOAD]]);
       expect(notices()).toEqual([]);
       loading.resolve({ payload: [] });
       await expect(starting).resolves.toBe('failed');
@@ -530,6 +644,25 @@ describe('a refused connect', () => {
     service.connect.mockRejectedValueOnce(httpError(422, { error: 'Raw text' }));
     await expect(start(META)).resolves.toBe('failed');
     expect(notices()).toEqual([GENERIC]);
+  });
+
+  it.each([[502], [503]])(
+    'looks for the call of a %d with a code but no `dialed`',
+    async status => {
+      service.connect.mockRejectedValueOnce(httpError(status, { error: 'x', code: 'new_code' }));
+      await expect(start(WZZ)).resolves.toBe('failed');
+      expect(service.callState).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('tells a line_changed once when the inboxes cannot be loaded', async () => {
+    const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    loadInboxes.mockRejectedValueOnce(noResponse);
+    service.connect.mockRejectedValueOnce(refusal('line_changed'));
+    await expect(start(META)).resolves.toBe('failed');
+    logError.mockRestore();
+    expect(notices()).toEqual([text('LINE_CHANGED')]);
+    await expectRedialFree(META);
   });
 
   it('offers nothing while the call may have been dialed', async () => {
@@ -611,7 +744,7 @@ describe('requestPermission', () => {
   it('loads the inboxes after a line_changed', async () => {
     service.requestPermission.mockRejectedValueOnce(refusal('line_changed'));
     await expect(requestPermission()).resolves.toBe('failed');
-    expect(loadInboxes).toHaveBeenCalledTimes(1);
+    expect(loadInboxes.mock.calls).toEqual([[RELOAD]]);
     expect(notices()).toEqual([text('LINE_CHANGED')]);
   });
 

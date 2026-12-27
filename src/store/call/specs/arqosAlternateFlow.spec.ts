@@ -1,5 +1,4 @@
 import type { AppDispatch, RootState } from '@/store';
-import { inboxActions } from '@/store/inbox/inboxActions';
 import {
   subscribeToCallChoices,
   type CallChoice,
@@ -17,7 +16,6 @@ import {
 import type { RequestArqosPermissionResult } from '../arqosPermissionRequest';
 
 jest.mock('@/services/voice/callLogger', () => ({ callLogger: { debug: jest.fn() } }));
-jest.mock('@/store/inbox/inboxActions', () => ({ inboxActions: { fetchInboxes: jest.fn() } }));
 jest.mock('../arqosOutboundActions', () => ({
   arqosOutboundActions: { start: jest.fn(), requestPermission: jest.fn() },
 }));
@@ -30,23 +28,12 @@ const PARAMS: StartArqosCallParams = {
   inboxId: 7,
   caller: { name: 'Ana' },
 };
-const SECONDARY = { ...PARAMS, line: 'secondary' };
+const SECONDARY = { ...PARAMS, line: 'secondary', expectedProvider: 'wzz' };
+const META_SECONDARY = { ...SECONDARY, expectedProvider: 'meta' };
 const PERMISSION = { accountId: 1, conversationDisplayId: 42, line: 'primary' };
 
-const inbox = (secondary: string | null) => ({
-  id: 7,
-  callingEnabled: true,
-  whatsappCallingConfig: {
-    provider: 'meta',
-    secondary: secondary && { provider: secondary, enabled: true },
-  },
-});
-const stateWith = (secondary: string | null, user: unknown = { id: 1, account_id: 1 }) =>
-  ({
-    auth: { user },
-    inboxes: { ids: [7], entities: { 7: inbox(secondary) } },
-    conversations: { ids: [42], entities: { 42: { id: 42, inboxId: 7 } } },
-  }) as unknown as RootState;
+const stateWith = (user: unknown = { id: 1, account_id: 1 }) =>
+  ({ auth: { user } }) as unknown as RootState;
 
 let state: RootState;
 const getState = () => state;
@@ -55,7 +42,6 @@ const dispatch = ((action: unknown) =>
 
 const startMock = arqosOutboundActions.start as unknown as jest.Mock;
 const permissionMock = arqosOutboundActions.requestPermission as unknown as jest.Mock;
-const fetchMock = inboxActions.fetchInboxes as unknown as jest.Mock;
 // Every request in the order it was dispatched.
 let sent: [string, unknown?][];
 const answers = <T>(name: string, ...results: (T | Promise<T>)[]) => {
@@ -100,17 +86,13 @@ const run = (params = PARAMS) => arqosAlternateFlow.run(dispatch, getState, para
 
 beforeEach(() => {
   jest.clearAllMocks();
-  state = stateWith('wzz');
+  state = stateWith();
   sent = [];
   boxes = [];
   choices = [];
   open = undefined;
   startAnswers('ringing');
   permissionAnswers('requested');
-  fetchMock.mockImplementation(() => () => {
-    sent.push(['inboxes']);
-    return Promise.resolve({ type: 'inboxes/fetchInboxes/fulfilled' });
-  });
   unsubscribe = subscribeToCallChoices(request => {
     boxes.push(request.box);
     open = request;
@@ -200,7 +182,6 @@ describe('the contact did not allow calls', () => {
   });
 
   it('explains a Meta alternate before it dials it', async () => {
-    state = stateWith('meta');
     startAnswers(offered('permission_required', 'meta'), 'permission_required');
     choices = ['alternate', 'continue'];
     await run();
@@ -210,12 +191,11 @@ describe('the contact did not allow calls', () => {
     ]);
     expect(sent).toEqual([
       ['start', PARAMS],
-      ['start', SECONDARY],
+      ['start', META_SECONDARY],
     ]);
   });
 
   it('sends nothing when that explanation is cancelled', async () => {
-    state = stateWith('meta');
     startAnswers(offered('permission_required', 'meta'));
     choices = ['alternate', 'cancel'];
     await run();
@@ -247,59 +227,14 @@ describe('the main line failed', () => {
   });
 
   it('explains a Meta alternate first', async () => {
-    state = stateWith('meta');
     startAnswers(offered('line_token_invalid', 'meta'), 'ringing');
     choices = ['alternate', 'continue'];
     await run();
     expect(boxes[1]).toEqual({ kind: 'meta_alternate' });
     expect(sent).toEqual([
       ['start', PARAMS],
-      ['start', SECONDARY],
+      ['start', META_SECONDARY],
     ]);
-  });
-});
-
-describe('the lines the app knows', () => {
-  it.each([
-    ['has no alternate yet', null],
-    ['has it by another provider', 'meta'],
-  ])('loads the inboxes once when the inbox %s', async (_, secondary) => {
-    state = stateWith(secondary);
-    startAnswers(offered(), 'failed');
-    choices = ['alternate'];
-    await run();
-    expect(sent).toEqual([['start', PARAMS], ['inboxes'], ['start', SECONDARY]]);
-  });
-
-  it('finds the inbox by the conversation for a call of the queue', async () => {
-    const { inboxId: _, ...queue } = PARAMS;
-    startAnswers(offered(), 'ringing');
-    choices = ['alternate'];
-    await run(queue);
-    expect(sent).toEqual([
-      ['start', queue],
-      ['start', { ...queue, line: 'secondary' }],
-    ]);
-  });
-
-  it('loads them when it cannot tell which inbox it is', async () => {
-    const queue = { accountId: 1, conversationDisplayId: 99 };
-    startAnswers(offered(), 'ringing');
-    choices = ['alternate'];
-    await run(queue);
-    expect(sent).toEqual([
-      ['start', queue],
-      ['inboxes'],
-      ['start', { ...queue, line: 'secondary' }],
-    ]);
-  });
-
-  it('does not load them for a cancelled choice', async () => {
-    state = stateWith(null);
-    startAnswers(offered());
-    choices = ['cancel'];
-    await run();
-    expect(sent).toEqual([['start', PARAMS]]);
   });
 });
 
@@ -351,36 +286,40 @@ describe('taps and sessions', () => {
   ])('sends nothing when the user %s before the choice arrives', async (_, user) => {
     startAnswers(offered());
     for (const choice of ['ask', 'alternate'] as const) {
-      state = stateWith('wzz');
+      state = stateWith();
       sent = [];
       startAnswers(offered());
       const running = run();
       await flush();
-      state = stateWith('wzz', user);
+      state = stateWith(user);
       open?.settle(choice);
       await running;
       expect(sent).toEqual([['start', PARAMS]]);
     }
   });
 
-  it('does not dial when the user logged out during the permission request or the loading', async () => {
+  it.each([
+    ['logged out', null],
+    ['changed the account', { id: 1, account_id: 2 }],
+  ])('does not dial when the user %s during the permission request', async (_, user) => {
     startAnswers(offered());
     permissionMock.mockImplementation(() => () => {
-      state = stateWith('wzz', null);
+      state = stateWith(user);
       return { unwrap: async () => 'approved' };
     });
     choices = ['ask'];
     await run();
     expect(sent).toEqual([['start', PARAMS]]);
+  });
 
-    state = stateWith(null);
-    sent = [];
-    startAnswers(offered());
-    fetchMock.mockImplementation(() => async () => {
-      state = stateWith('wzz', null);
-    });
-    choices = ['alternate'];
-    await run();
+  it('asks nothing when the user changed the account before the offer', async () => {
+    const placing = deferred<StartArqosCallResult>();
+    startAnswers(placing.promise);
+    const running = run();
+    state = stateWith({ id: 1, account_id: 2 });
+    placing.resolve(offered());
+    await running;
+    expect(boxes).toEqual([]);
     expect(sent).toEqual([['start', PARAMS]]);
   });
 

@@ -1,10 +1,6 @@
-import { lineProvider } from '@/services/voice/arqos/arqosCallMapping';
 import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
-import { selectConversationById } from '@/store/conversation/conversationSelectors';
-import { inboxActions } from '@/store/inbox/inboxActions';
-import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { askCallChoice } from '@/utils/callChoiceEvents';
 
 import {
@@ -16,16 +12,6 @@ import {
 // From an offer until the user's choice is carried out; taps meanwhile are ignored.
 let isChoosing = false;
 
-const knowsAlternate = (
-  state: RootState,
-  { inboxId, conversationDisplayId }: StartArqosCallParams,
-  { alternate }: ArqosAlternateOffered,
-) => {
-  const known = inboxId ?? selectConversationById(state, conversationDisplayId)?.inboxId;
-  const inbox = selectAllInboxes(state).find(({ id }) => id === known);
-  return lineProvider(inbox, 'secondary') === alternate.provider;
-};
-
 /** Asks the user what to do with an offer. Returns the call to place next, if any. */
 const choose = async (
   dispatch: AppDispatch,
@@ -35,9 +21,11 @@ const choose = async (
 ): Promise<StartArqosCallParams | null> => {
   const { reason, alternate } = offer;
   const userId = selectUserId(getState());
-  const userAccountId = selectCurrentUserAccountId(getState());
   const isSameSession = () =>
-    selectUserId(getState()) === userId && selectCurrentUserAccountId(getState()) === userAccountId;
+    selectUserId(getState()) === userId &&
+    Number(selectCurrentUserAccountId(getState())) === Number(params.accountId);
+  // The user may have changed the account while the call was placed.
+  if (!isSameSession()) return null;
 
   const choice = await askCallChoice(
     reason === 'permission_required'
@@ -57,12 +45,8 @@ const choose = async (
     const confirmation = await askCallChoice({ kind: 'meta_alternate' });
     if (confirmation !== 'continue' || !isSameSession()) return null;
   }
-  // The placement only takes a line that the app knows. Should this fail, it gives the notice.
-  if (!knowsAlternate(getState(), params, offer)) {
-    await dispatch(inboxActions.fetchInboxes());
-    if (!isSameSession()) return null;
-  }
-  return { ...params, line: 'secondary' };
+  // The placement checks that the inbox has this line, and loads the inboxes if needed.
+  return { ...params, line: alternate.line, expectedProvider: alternate.provider };
 };
 
 export const arqosAlternateFlow = {

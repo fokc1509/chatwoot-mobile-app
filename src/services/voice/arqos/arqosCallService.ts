@@ -39,9 +39,16 @@ const RTC_CONFIG_MARGIN_MS = 5 * 60_000;
 // Agreed with the server, which most inboxes would otherwise ask at every return to the app.
 const RTC_DISABLED_TTL_MS = 2 * 60 * 60_000;
 
-type RtcConfigEntry = { config: Promise<ArqosRtcConfig>; validUntil: number };
+type RtcConfigEntry = {
+  config: Promise<ArqosRtcConfig>;
+  validUntil: number;
+  // The server answered that there is no converter.
+  isMissing?: boolean;
+};
 // In memory only: the TURN credentials are never stored.
 const rtcConfigs = new Map<string, RtcConfigEntry>();
+const rtcConfigKey = (inboxId: number, accountId: number, line: CallLine) =>
+  `${accountId}:${inboxId}${line === 'secondary' ? ':secondary' : ''}`;
 
 const requestRtcConfig = async (
   inboxId: number,
@@ -206,7 +213,7 @@ export class ArqosCallService {
     accountId: number,
     line: CallLine = 'primary',
   ): Promise<ArqosRtcConfig> {
-    const key = `${accountId}:${inboxId}${line === 'secondary' ? ':secondary' : ''}`;
+    const key = rtcConfigKey(inboxId, accountId, line);
     const known = rtcConfigs.get(key);
     if (known && Date.now() < known.validUntil) return known.config;
 
@@ -218,12 +225,20 @@ export class ArqosCallService {
     };
     rtcConfigs.set(key, entry);
     try {
-      entry.validUntil = (await request).validUntil;
+      const { config, validUntil } = await request;
+      entry.validUntil = validUntil;
+      entry.isMissing = !config.enabled;
     } catch {
       // After a reset, the key may already belong to a newer request.
       if (rtcConfigs.get(key) === entry) rtcConfigs.delete(key);
     }
     return entry.config;
+  }
+
+  /** Makes the next `rtcConfig` of a line ask again, if the last answer was that there is none. */
+  static forgetMissingConverter(inboxId: number, accountId: number, line: CallLine): void {
+    const key = rtcConfigKey(inboxId, accountId, line);
+    if (rtcConfigs.get(key)?.isMissing) rtcConfigs.delete(key);
   }
 
   /** Forgets the converters and their credentials, as on logout. */

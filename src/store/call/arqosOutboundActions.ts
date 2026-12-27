@@ -18,6 +18,7 @@ import type {
   ArqosPermissionUpdateEvent,
   ArqosPickupEvent,
   CallLine,
+  LineProvider,
 } from '@/services/voice/arqos/arqosCallTypes';
 import { arqosOutboundCall, fixAnswerSetup } from '@/services/voice/arqos/arqosOutbound';
 import { callEngine } from '@/services/voice/callEngine';
@@ -27,7 +28,6 @@ import { setWebrtcConnectedHandler } from '@/services/voice/webrtcEngine';
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
-import { inboxActions } from '@/store/inbox/inboxActions';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 import { reportOutboundFailure } from '@/utils/voiceCallFeedback';
@@ -40,6 +40,7 @@ import {
   stopConnecting,
 } from './arqosCallActions';
 import { toastArqosFailure } from './arqosCallNotices';
+import { reloadInboxes } from './arqosInboxReload';
 import { outboundEnd } from './arqosOutboundEnd';
 import { requestPermission } from './arqosPermissionRequest';
 import {
@@ -81,6 +82,8 @@ export type StartArqosCallParams = {
   inboxId?: number;
   // Absent: the primary.
   line?: CallLine;
+  // That of a line the server offered. The call is only placed if the inbox has that line by it.
+  expectedProvider?: LineProvider;
   // Shown on the call screen; see arqosCallerOf.
   caller?: CallerSnapshot | null;
 };
@@ -517,8 +520,8 @@ const place = async (
       log(`refused: ${kind} (${getHttpStatus(error)})`);
       const failure = connectFailure(error);
       const { code, alternate } = failure;
-      // How an older server, which sends no `dialed`, tells that it did not dial.
-      const notDialed = isWzz() ? notDialedText(error) : undefined;
+      // How an older server, which sends neither `code` nor `dialed`, tells that it did not dial.
+      const notDialed = isWzz() && !code ? notDialedText(error) : undefined;
       const isRefused = failure.dialed === false || code === 'lines_busy' || !!notDialed;
       // Also for what `classifyArqosRtcError` does not count, such as a canceled request: the
       // contact's phone may ring all the same.
@@ -528,7 +531,7 @@ const place = async (
       }
       await releaseMedia();
       // The next call has to know the new lines.
-      if (code === 'line_changed' && isSameUser()) await dispatch(inboxActions.fetchInboxes());
+      if (code === 'line_changed' && isSameUser()) await reloadInboxes(dispatch);
       if (isCancelled()) return 'cancelled';
       if (kind === 'forbidden') {
         notify('ERRORS.NOT_ALLOWED');

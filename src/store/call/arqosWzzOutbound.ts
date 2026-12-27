@@ -17,6 +17,7 @@ import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
 import { ensureConverter, lineRtcConfig } from './arqosConverter';
 import { selectHasConverter } from './arqosConverterSlice';
+import { reloadInboxes } from './arqosInboxReload';
 import type { StartArqosCallParams } from './arqosOutboundActions';
 
 type Store = { dispatch: AppDispatch; getState: () => RootState };
@@ -29,6 +30,12 @@ export type OutboundMedia =
   | { kind: 'meta' }
   | { kind: 'wzz'; inboxId: number }
   | { kind: 'unavailable' };
+
+const knownInboxId = (
+  { inboxId, conversationDisplayId }: StartArqosCallParams,
+  { getState }: Store,
+): number | undefined =>
+  inboxId ?? selectConversationById(getState(), conversationDisplayId)?.inboxId;
 
 const decideMedia = (
   params: StartArqosCallParams,
@@ -55,8 +62,7 @@ const decideMedia = (
     );
   };
 
-  const known =
-    params.inboxId ?? selectConversationById(store.getState(), conversationDisplayId)?.inboxId;
+  const known = knownInboxId(params, store);
   if (known) return mediaOf(known);
   return ArqosCallService.callState(conversationDisplayId, accountId).then(
     state => mediaOf(state.inbox_id),
@@ -70,6 +76,36 @@ const decideMedia = (
 };
 
 /**
+ * For a line that the server just offered, which may be newer than what the app knows: the inboxes
+ * are loaded again once, and an earlier answer that it has no converter does not count.
+ */
+const decideOfferedMedia = async (
+  params: StartArqosCallParams,
+  store: Store,
+): Promise<OutboundMedia> => {
+  const { accountId, conversationDisplayId, line = 'primary', expectedProvider } = params;
+  let inboxId = knownInboxId(params, store);
+  if (!inboxId) {
+    try {
+      inboxId = (await ArqosCallService.callState(conversationDisplayId, accountId)).inbox_id;
+    } catch (error) {
+      callLogger.debug(`arqos outbound inbox: failed (${getHttpStatus(error)})`, '-');
+    }
+  }
+  if (!inboxId) return { kind: 'unavailable' };
+  const isKnown = () => {
+    const inbox = selectAllInboxes(store.getState()).find(({ id }) => id === inboxId);
+    return lineProvider(inbox, line) === expectedProvider;
+  };
+  if (!isKnown()) await reloadInboxes(store.dispatch);
+  if (!isKnown()) return { kind: 'unavailable' };
+  if (expectedProvider === 'meta') return { kind: 'meta' };
+  ArqosCallService.forgetMissingConverter(inboxId, accountId, line);
+  const hasConverter = await ensureConverter(store, { inboxId, accountId, line });
+  return hasConverter ? { kind: 'wzz', inboxId } : { kind: 'unavailable' };
+};
+
+/**
  * How the audio of a call to this conversation travels. Never rejects. In an account whose inboxes
  * are loaded, none of them wzz, the answer for the primary line is immediate and nothing is
  * requested.
@@ -78,6 +114,7 @@ export const outboundMedia = (
   params: StartArqosCallParams,
   store: Store,
 ): OutboundMedia | Promise<OutboundMedia> => {
+  if (params.expectedProvider) return decideOfferedMedia(params, store);
   if (selectAllInboxes(store.getState()).length) return decideMedia(params, store);
   return store.dispatch(inboxActions.fetchInboxes()).then(() => decideMedia(params, store));
 };

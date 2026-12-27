@@ -8,11 +8,11 @@ import { callLogger } from '@/services/voice/callLogger';
 import { isSessionClosing } from '@/services/voice/pendingJoins';
 import type { RootState } from '@/store';
 import { selectUserId } from '@/store/auth/authSelectors';
-import { inboxActions } from '@/store/inbox/inboxActions';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
 import { toastArqosFailure } from './arqosCallNotices';
+import { reloadInboxes } from './arqosInboxReload';
 import { permissionRequested } from './arqosPermissionSlice';
 
 export type RequestArqosPermissionParams = {
@@ -68,7 +68,7 @@ export const requestPermission = createAsyncThunk<
     // An earlier request still waits for its answer.
     if (failure.code === 'permission_rate_limited') dispatch(permissionRequested(target));
     if (failure.code === 'line_changed') {
-      await dispatch(inboxActions.fetchInboxes());
+      await reloadInboxes(dispatch);
       if (!isSameUser()) return 'cancelled';
     }
     // Without a response the contact may have got it: the general notice does not deny it.
