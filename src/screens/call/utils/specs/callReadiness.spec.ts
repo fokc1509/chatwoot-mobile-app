@@ -35,6 +35,13 @@ test.each([
   ['an Arqos inbox that calls through Meta', api('meta')],
   ['a wzz inbox, without waiting to know its converter', api('wzz')],
   [
+    'an inbox whose only usable line is the secondary',
+    {
+      ...api('other'),
+      whatsappCallingConfig: { provider: 'other', secondary: { provider: 'wzz', enabled: true } },
+    } as Partial<Inbox>,
+  ],
+  [
     'an inbox with upstream calls',
     { channelType: INBOX_TYPES.WHATSAPP, voiceEnabled: true } as Partial<Inbox>,
   ],

@@ -299,6 +299,12 @@ describe('isArqosSystemCall', () => {
     expect(is({ callId: 9 })).toBe(false);
   });
 
+  it('recognizes a call in an inbox whose only usable line is the secondary', () => {
+    loadInbox('other', 'wzz');
+    expect(is({})).toBe(true);
+    expect(is({ inboxId: undefined })).toBe(true);
+  });
+
   it('leaves to upstream a call of an upstream inbox next to a Meta one', () => {
     const { inboxes } = store.getState();
     store.dispatch({
@@ -986,8 +992,11 @@ describe('the end of an answered call that the app lost', () => {
 
     it.each<[string, Partial<ArqosCallState>, 'terminate' | 'pass' | null]>([
       ['answered on this device', { call_device_id: 'app:me' }, 'terminate'],
-      // A Meta call never has one.
-      ['answered without a device', {}, 'terminate'],
+      // A Meta call never has a device.
+      ['answered through Meta', { call_provider: 'meta' }, 'terminate'],
+      // The web panel may have just answered: the server records the device a little later.
+      ['answered through wzz, without a device', { call_provider: 'wzz' }, null],
+      ['answered without a device or a provider', {}, null],
       ['answered on the web panel', { call_device_id: null }, null],
       ['answered on another device', { call_device_id: 'app:other' }, null],
       ['still ringing', { call_status: 'ringing' }, 'pass'],

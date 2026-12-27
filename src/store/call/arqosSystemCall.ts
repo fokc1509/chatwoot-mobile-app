@@ -1,11 +1,6 @@
 import { VOICE_CALL_PROVIDERS } from '@/constants';
 import i18n from '@/i18n';
-import {
-  hasAnyArqosCalling,
-  hasAnyWzzLine,
-  inboxLines,
-  lineProvider,
-} from '@/services/voice/arqos/arqosCallMapping';
+import { hasAnyArqosCalling, hasAnyWzzLine } from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callLogger } from '@/services/voice/callLogger';
 import { endRingingNativeCall, endSystemCall } from '@/services/voice/chatwootCalls';
@@ -97,7 +92,6 @@ const CLOSE_LOST_LIMIT_MS = 20_000;
 const findAndCloseLostWzzCall = async (
   system: SystemReportedCall,
   getState: () => RootState,
-  mayBeMeta: boolean,
   isLate: () => boolean,
 ) => {
   const { callSid, inboxId, accountId, conversationDisplayId } = system;
@@ -126,8 +120,9 @@ const findAndCloseLostWzzCall = async (
       const claim = await findClaim(call, getState);
       callLogger.debug(`arqos unadopted wzz: ${claim}`, callSid);
       if (isStopped()) return;
-      // The server never records a device for a Meta call.
-      const isOurs = claim === 'claimed' || (claim === 'unnamed' && mayBeMeta);
+      // A Meta call never has a device. For any other, the user may have just answered on the web
+      // panel: the server records the device only a little after the answer.
+      const isOurs = claim === 'claimed' || (claim === 'unnamed' && state.call_provider === 'meta');
       if (isOurs) await requestQuietly('terminate', target);
       if (claim === 'ringing') await requestQuietly('pass', target);
       return;
@@ -142,13 +137,9 @@ const findAndCloseLostWzzCall = async (
  * Closes a ZuckZap call that the user hung up after the app lost it. Ends it only if this device
  * answered it, and passes it on if it still rings. Android does not say who made the call, and one
  * made by the user must never be passed on, so nothing is sent until that is known. Gives up after
- * `CLOSE_LOST_LIMIT_MS`. With `mayBeMeta`, the call may be one of the inbox's Meta line instead.
+ * `CLOSE_LOST_LIMIT_MS`. In an inbox that also has a Meta line, the call may turn out to be Meta's.
  */
-const closeLostWzzCall = (
-  system: SystemReportedCall,
-  getState: () => RootState,
-  mayBeMeta: boolean,
-) => {
+const closeLostWzzCall = (system: SystemReportedCall, getState: () => RootState) => {
   let isLate = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<void>(resolve => {
@@ -157,7 +148,7 @@ const closeLostWzzCall = (
       resolve();
     }, CLOSE_LOST_LIMIT_MS);
   });
-  const closing = findAndCloseLostWzzCall(system, getState, mayBeMeta, () => isLate);
+  const closing = findAndCloseLostWzzCall(system, getState, () => isLate);
   return Promise.race([closing, limit]).finally(() => clearTimeout(timer));
 };
 
@@ -264,10 +255,8 @@ export const arqosSystemCall = {
       const inbox = inboxOf(store.getState(), system);
       const provider = knownProvider(store.getState(), system);
       if (provider ? provider === 'wzz' : hasAnyWzzLine(inbox)) {
-        const mayBeMeta =
-          !provider && inboxLines(inbox).some(line => lineProvider(inbox, line) === 'meta');
         // Not awaited: Android's next action would wait.
-        trackActionDrain(closeLostWzzCall(system, store.getState, mayBeMeta));
+        trackActionDrain(closeLostWzzCall(system, store.getState));
         return;
       }
       // Without a wzz line, any line of the inbox is Meta's.

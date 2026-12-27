@@ -480,6 +480,22 @@ describe('the secondary line', () => {
     expect(calls(store)).toEqual([]);
   });
 
+  it.each([META_INBOX, WZZ_INBOX])('rings at once through Meta, next to %j', async inbox => {
+    const secondary = { provider: 'meta', enabled: true };
+    const whatsappCallingConfig = { ...inbox.whatsappCallingConfig, secondary };
+    const twoLines = { ...inbox, whatsappCallingConfig };
+    store = build([twoLines]);
+    arqosCallHandlers.incoming(
+      as(store),
+      event({ inbox_id: inbox.id, line, provider: 'meta', sdp: 'v=0 offer' }),
+    );
+    expect(calls(store)).toEqual([
+      expect.objectContaining({ inboxId: inbox.id, line, sdpOffer: 'v=0 offer' }),
+    ]);
+    await flush();
+    expect(rtcConfig).not.toHaveBeenCalled();
+  });
+
   it('reaches a call reported by push, which does not name it', async () => {
     store.dispatch(addCall({ ...placeholder, inboxId: 7 }));
     fetchPending.mockResolvedValueOnce([onSecondary]);

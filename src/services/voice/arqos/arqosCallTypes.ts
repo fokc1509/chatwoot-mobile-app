@@ -149,6 +149,8 @@ export type ArqosCallState = {
   // ZuckZap calls only, and may be left over from one: the `device_id` that accepted. Null when the
   // web panel answered; absent when the server did not record it.
   call_device_id?: string | null;
+  // 'meta' or 'wzz', that of the line of the call; absent on older servers.
+  call_provider?: string | null;
   // Of the conversation, not one of its attributes.
   inbox_id?: number;
 };
