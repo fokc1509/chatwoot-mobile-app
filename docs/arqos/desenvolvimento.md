@@ -1295,13 +1295,29 @@ Use só um segundo celular **seu ou da equipe** como contato, e nunca o de um cl
 Confira cada caixa no modo claro e no escuro. Quando o teste diz que **nada foi enviado**, olhe o segundo celular: não chega
 pedido e ele não toca.
 
+**Teste 5.0 — Primeiro de todos: inbox SEM número alternativo, com o build novo**
+
+Confirma que nada mudou para quem não usa o número alternativo. Refaça os testes de ligação que já existem, em uma inbox com
+o principal da Meta e em outra com o principal da ZuckZap:
+
+1. **Ligue** para o segundo celular e **receba** uma ligação dele, em cada inbox.
+   **O que deve acontecer:** o mesmo de antes, com som nos dois sentidos, e nenhuma caixa aparece.
+2. **Troque de rede** no meio de uma ligação de cada inbox.
+   **O que deve acontecer:** na ZuckZap, o mesmo do teste 4.12. Na Meta, o mesmo que já acontecia antes deste build.
+3. **Atenda com o celular bloqueado**, em cada inbox.
+   **O que deve acontecer:** o mesmo de antes deste build.
+
+Se algo mudou, pare e avise antes de seguir para os outros testes.
+
 **Teste 5.1 — Principal da Meta, lead que ainda não autorizou (caixa 1)**
 
 O número alternativo é da ZuckZap. A Meta limita os pedidos a cerca de um por dia para cada número: deixe "Pedir autorização"
 para o fim.
 
 1. Toque em ligar.
-   **O que deve acontecer:** aparece "O lead ainda não autorizou ligações", com três botões, e nada foi enviado.
+   **O que deve acontecer:** aparece "O lead ainda não autorizou ligações", com três botões, e nada foi enviado. **Não toque
+   em nada por 10 segundos, no Android e no iPhone:** a caixa precisa continuar aberta. Se ela fechar sozinha depois de uns
+   2 segundos, anote e avise.
 2. Toque no **(i)**.
    **O que deve acontecer:** abre a explicação do número alternativo, dentro da caixa.
 3. Toque em **Cancelar**. Ligue de novo e feche tocando fora da caixa; no Android, também com o botão voltar.
@@ -1366,17 +1382,28 @@ Não há um segundo número da Meta para testar. Se um dia houver, confira:
    **O que deve acontecer:** sai uma ligação só.
 5. Abra a caixa a partir da aba **"Ligações"** e dos detalhes do contato.
    **O que deve acontecer:** o mesmo do topo da conversa.
+6. **Só no Android, na primeira ligação depois de instalar o app** (ou depois de tirar a permissão do microfone nos ajustes do
+   celular): ligue por uma inbox que vai oferecer o número alternativo e permita o microfone quando o Android perguntar.
+   **O que deve acontecer:** depois da permissão, a caixa aparece e funciona.
 
 ### Limites conhecidos do número alternativo
 
 - **App recém-aberto, ainda sem a lista de inboxes:** se a resposta ao atender se perder, o app pode encerrar uma ligação em
   que o servidor não gravou o aparelho.
 - **Recusa da Meta sem `code`, de um servidor antigo:** aparece só "Não foi possível ligar por esta inbox.".
+- **Escolha interrompida, sem aviso:** se chegar uma ligação ou o app sair da frente, a caixa fecha e o app não diz nada.
+- **"Pedir autorização" interrompido, com o lead já autorizado:** se a caixa fechar antes de o servidor responder que o lead
+  já tinha autorizado, o app não avisa nem liga. O corretor toca em ligar de novo.
 
 ### Anote o resultado do número alternativo
 
 | Teste | O que conferir                                            | Passou? | Hora | O que apareceu |
 | ----- | --------------------------------------------------------- | ------- | ---- | -------------- |
+| 5.0   | Inbox sem alternativo, Meta: ligar e receber              |         |      |                |
+| 5.0   | Inbox sem alternativo, ZuckZap: ligar e receber           |         |      |                |
+| 5.0   | Inbox sem alternativo: troca de rede                      |         |      |                |
+| 5.0   | Inbox sem alternativo: atender com o celular bloqueado    |         |      |                |
+| 5.1   | A caixa continua aberta por 10 s, no Android e no iPhone  |         |      |                |
 | 5.1   | Caixa 1 e o (i), no claro e no escuro                     |         |      |                |
 | 5.1   | Cancelar e tocar fora: nada enviado                       |         |      |                |
 | 5.1   | Usar número alternativo: toca uma vez, som nos dois lados |         |      |                |
@@ -1393,6 +1420,7 @@ Não há um segundo número da Meta para testar. Se um dia houver, confira:
 | 5.6   | Ligação que chega e saída do app com a caixa aberta       |         |      |                |
 | 5.6   | Toque duplo                                               |         |      |                |
 | 5.6   | Pela aba "Ligações" e pelos detalhes do contato           |         |      |                |
+| 5.6   | Android: primeira ligação, com o pedido do microfone      |         |      |                |
 
 ## Onde fica cada coisa
 

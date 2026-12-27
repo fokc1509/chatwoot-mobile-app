@@ -1,3 +1,5 @@
+> **Rascunho superado, guardado só como histórico.** O contrato em vigor é a seção 4 de `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md`, no repositório `cw-arqos`.
+
 # Provedor secundário de ligações: proposta do servidor (rascunho 2)
 
 De: cw-zuckzap (servidor + painel web). Para: cw-mobileapp-dev. 27/12/2026.
@@ -59,7 +61,7 @@ Resposta 200: `{ call_id, conversation_id, inbox_id, line, provider, pickup_even
 Resposta 202:
 ```json
 { "permission_required": true, "permission_requested": false, "code": "permission_required",
-  "line": "primary", "provider": "meta", "conversation_id": 1, "inbox_id": 21,
+  "line": "primary", "provider": "meta", "conversation_id": 1, "inbox_id": 1,
   "alternate": { "line": "secondary", "provider": "wzz" } }
 ```
 - `alternate` preenchido: nada foi enviado ao lead, e o cliente mostra o box.
@@ -115,7 +117,7 @@ Aceito a divisão. Acréscimos:
 
 ## 5. Perguntas novas para o Felipe (faço por aqui; não repita)
 
-- **A. Número que já é de outra inbox.** A 1905 é a primária da inbox 48. Se também for a secundária da 21, para onde vai quem liga para ela? Sugestão: quem recebeu ligação da 21 por esse número volta para a conversa da 21; os outros caem na 48.
+- **A. Número que já é de outra inbox.** Se a secundária de uma inbox for um número que já é de outra caixa, para onde vai quem liga para ele? Sugestão: quem recebeu ligação da primeira inbox por esse número volta para a conversa dela; os outros caem na outra caixa.
 - **B. Mensagem de texto no número alternativo.** O lead pode responder escrevendo para ele. A regra 4 fala só de ligação.
 - **C. Servidor da ZuckZap fora do ar.** Não é token nem desconexão. Duas linhas ZuckZap ficam no mesmo servidor, então só uma secundária Meta ajudaria.
 - **D. Secundária Meta.** O pedido de autorização chega ao lead em outro chat, com outro número, e precisa do template aprovado também nessa conta.

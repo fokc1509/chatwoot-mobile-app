@@ -1,6 +1,7 @@
 # Provedor secundário de ligações no app: desenho
 
-Data: 27/12/2026. Estado: rascunho, aguarda aprovação do Felipe e o fechamento do contrato com o servidor.
+Data: 27/12/2026. Estado: construído no app, no ramo `feat/arqos-provedor-secundario`. O contrato em vigor é a seção 4 do
+desenho do servidor (veja "Contrato com o servidor"). Falta o Felipe aprovar os textos do app.
 
 ## O que o Felipe pediu
 
@@ -46,9 +47,10 @@ deixa a ligação sair na hora, e tudo continua registrado na mesma conversa.
 
 ## Contrato com o servidor
 
-O rascunho combinado com a sessão do servidor está em
-`docs/arqos/contratos/provedor-secundario-contrato-rascunho.md` (a seção 6 vale sobre as anteriores)
-e os textos em `docs/arqos/contratos/provedor-secundario-textos.md`. Resumo do que o app usa:
+O contrato em vigor é a seção 4 do desenho do servidor,
+`docs/superpowers/specs/2026-12-27-provedor-secundario-design.md` no repositório `cw-arqos`. O arquivo
+`docs/arqos/contratos/provedor-secundario-contrato-rascunho.md` é só histórico. Os textos estão em
+`docs/arqos/contratos/provedor-secundario-textos.md`. Resumo do que o app usa:
 
 - `connect` com `line` (`primary` | `secondary`), `device_id`, `supports_alternate: true` e, em linha
   Meta, `sdp`. A resposta 200 traz `line` e `provider` da linha usada.
@@ -61,9 +63,7 @@ e os textos em `docs/arqos/contratos/provedor-secundario-textos.md`. Resumo do q
 - `incoming`, `pending` e `permission_update` ganham `line`; ausente vale `primary`.
 - `rtc_config?line=`; os demais pedidos de uma ligação seguem com `inbox_id` + `call_id`.
 
-Atualização de 27/12 13:09 (sessão do servidor; o contrato vigente passa a ser a seção 4 do desenho
-do servidor, `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md` no repositório
-`cw-arqos`):
+Atualização de 27/12 13:09 (sessão do servidor):
 
 - Modelo definido pelo Felipe às 13:36 (substitui o anterior): a linha alternativa é um número novo,
   cadastrado dentro da própria caixa, e pertence só a ela. Para o app continua
@@ -89,7 +89,7 @@ do servidor, `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md` n
 - **Box 3 (linha principal da ZuckZap falhou).** Aparece no 422 com `alternate`. Título conforme o
   `code`. "Usar número alternativo" disca pela secundária (pelo box 2, se for Meta).
 - **Avisos.** `code` conhecido usa o texto do app; desconhecido usa o `error` do servidor; sem os
-  dois, o aviso genérico de hoje. `line_changed` recarrega a inbox antes de avisar.
+  dois, o aviso genérico de hoje. `line_changed` avisa e recarrega a inbox.
 - **Conversor por linha.** O estado do conversor passa a ser guardado por conta + inbox + linha, e
   `rtc_config` é pedido com a linha da ligação. O registro do aparelho para tocar e o aviso de tela
   cheia consideram as duas linhas.

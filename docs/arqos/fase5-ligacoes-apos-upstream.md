@@ -248,8 +248,9 @@ no painel web. O que a etapa 5 faz no app:
   pergunta se continua;
 - **caixa 3, a linha principal da ZuckZap falhou** (desconectada, com o acesso inválido ou, se o alternativo for da Meta,
   com o serviço fora do ar): oferece o número alternativo;
-- fechar uma caixa não manda nada ao lead e não liga. A caixa também fecha, sem mandar nada, se chegar uma ligação, se o
-  app sair da frente ou se o corretor sair da conta;
+- fechar uma caixa não manda nada ao lead e não liga. A caixa também fecha, sem ligar, se chegar uma ligação, se o app sair
+  da frente ou se o corretor sair da conta. Se ele já tinha tocado em "Pedir autorização", o pedido enviado segue valendo;
+- se a caixa não puder aparecer, o app mostra o aviso genérico de que não foi possível ligar;
 - toca e atende a ligação que chega pelo número alternativo, e a mantém em uma troca de rede quando ele é da ZuckZap;
 - guarda a autorização do lead separada para cada número. O telefone verde no topo da conversa vale só para o principal;
 - vale no topo da conversa, nos detalhes do contato e na aba "Ligações".
@@ -298,7 +299,10 @@ ligação que chega por ele. Publicar o servidor, gerar o build e ativar o núme
 
 - **App recém-aberto, ainda sem a lista de inboxes:** se a resposta ao atender se perder, vale a regra antiga, e o app pode
   encerrar uma ligação em que o servidor não gravou o aparelho;
-- **Recusa da Meta sem `code`, de um servidor antigo:** aparece só o aviso genérico, sem o motivo.
+- **Recusa da Meta sem `code`, de um servidor antigo:** aparece só o aviso genérico, sem o motivo;
+- **Escolha interrompida, sem aviso:** se chegar uma ligação ou o app sair da frente, a caixa fecha e o app não diz nada;
+- **"Pedir autorização" interrompido, com o lead já autorizado:** se a caixa fechar antes de o servidor responder que o lead
+  já tinha autorizado, o app não avisa nem liga. O corretor toca em ligar de novo.
 
 #### Decisões pendentes do Felipe
 
