@@ -31,6 +31,7 @@ Depois de "Pedir autorização" com sucesso (aviso curto, o mesmo de hoje): "Ped
 |---|---|---|
 | Título, `line_disconnected` | A linha principal está desconectada do WhatsApp | The main line is disconnected from WhatsApp |
 | Título, `line_token_invalid` | A linha principal está com o acesso inválido | The main line's access is invalid |
+| Título, `provider_unreachable` (só com alternativa Meta) | O serviço da linha principal está fora do ar | The main line's service is down |
 | Texto | Deseja ligar pelo número alternativo? O lead verá outro número. | Call through the alternate number? The lead will see another number. |
 | Botão 1 | Usar número alternativo | Use alternate number |
 | Botão 2 | Cancelar | Cancel |

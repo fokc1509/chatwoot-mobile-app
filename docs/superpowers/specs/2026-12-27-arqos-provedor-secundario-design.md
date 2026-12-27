@@ -57,7 +57,7 @@ e os textos em `docs/arqos/contratos/provedor-secundario-textos.md`. Resumo do q
 - `POST conversations/:id/whatsapp_calls/request_permission { line }` → `permission_status`
   `requested` (caso normal) ou `approved` (o app disca em seguida).
 - 422 com `code`, `dialed` e `alternate` na falha da ZuckZap; `alternate` preenchido só em
-  `line_token_invalid` e `line_disconnected`.
+  `line_token_invalid`, `line_disconnected` e, com secundária Meta, `provider_unreachable`.
 - `incoming`, `pending` e `permission_update` ganham `line`; ausente vale `primary`.
 - `rtc_config?line=`; os demais pedidos de uma ligação seguem com `inbox_id` + `call_id`.
 
@@ -93,8 +93,11 @@ e os textos em `docs/arqos/contratos/provedor-secundario-textos.md`. Resumo do q
 
 ## Em aberto
 
-- Respostas do Felipe às perguntas A a D do contrato (número que já é de outra inbox, mensagem de
-  texto no número alternativo, servidor da ZuckZap fora do ar, secundária Meta e template).
+- Respondido pelo Felipe em 27/12 (via sessão do servidor): um número pode ser primário de uma inbox
+  e alternativo de outra, e quem recebeu ligação por ele volta para a conversa de origem (o app não
+  muda); com o servidor da ZuckZap fora do ar (`provider_unreachable`) a alternativa só é oferecida
+  quando é Meta, com título próprio no box 3; secundária Meta aprovada como no contrato.
+- Mensagem de texto enviada ao número alternativo: em aberto com o Felipe; não muda o app.
 - O que a ZuckZap responde com token inválido ou WhatsApp desconectado (a sessão do servidor vai
   testar); disso depende reconhecer esses dois casos.
 - A secundária só é ativada em produção depois que os aparelhos tiverem o build novo: um build antigo
