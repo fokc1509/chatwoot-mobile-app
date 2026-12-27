@@ -53,7 +53,9 @@ export const CallChoiceHost = () => {
 
   const update = useCallback(
     (change: Partial<Omit<Shown, 'request' | 'session'>>) =>
-      setShown(current => (current?.request === request ? { ...current, ...change } : current)),
+      setShown(current =>
+        current && current.request === request ? { ...current, ...change } : current,
+      ),
     [request],
   );
 
