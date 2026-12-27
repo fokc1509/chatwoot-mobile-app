@@ -88,6 +88,8 @@ export type StartArqosCallResult =
 const RING_LIMIT_MS = 60_000;
 // The server sends the pickup event once: with the socket down at that moment, it is lost.
 const PICKUP_CHECK_INTERVAL_MS = 4_000;
+// How often to look whether the reconnect ended that an unanswered call waits for.
+const RECONNECT_POLL_MS = 500;
 // From the offer to the converter until its audio connects.
 const WZZ_AUDIO_LIMIT_MS = 20_000;
 
@@ -106,6 +108,10 @@ let placed: {
   isTakenOver: boolean;
   // The open request that asks the server for the pickup.
   checking?: Promise<void>;
+  // The last of them got no state.
+  hasCheckFailed?: boolean;
+  // The ringing is over, and the end waits for the reconnect and one more such request.
+  isEndWaiting?: boolean;
 } | null = null;
 
 const isStillPlaced = (state: RootState, callSid: string) =>
@@ -190,6 +196,7 @@ export const checkOutboundPickup = async (store: Store): Promise<void> => {
   if (call.media === 'wzz' && !current.isAnswered) return;
   const { callSid } = call;
   const ask = async () => {
+    current.hasCheckFailed = false;
     try {
       const state = await requestPickupState(call);
       callLogger.debug(`arqos pickup check: ${state}`, callSid);
@@ -201,6 +208,7 @@ export const checkOutboundPickup = async (store: Store): Promise<void> => {
         trackActionDrain(outboundEnd.terminate(call, store.getState));
       }
     } catch (error) {
+      current.hasCheckFailed = true;
       callLogger.debug(`arqos pickup check: failed (${getHttpStatus(error)})`, callSid);
     }
   };
@@ -223,13 +231,28 @@ const keepCheckingPickup = (store: Store, callSid: string) => {
 };
 
 const endUnanswered = async (store: Store, callSid: string) => {
-  if (!placed || !isStillPlaced(store.getState(), callSid)) return;
-  if (placed.hasPickupEvent) {
+  const current = placed;
+  if (!current || !isStillPlaced(store.getState(), callSid)) return;
+  if (current.hasPickupEvent) {
+    const isReconnecting = () => selectIsReconnecting(store.getState(), callSid);
+    const wasReconnecting = isReconnecting();
     stopConnecting(callSid, 'check');
     // An open request may have read the state before the pickup.
-    await placed.checking;
+    await current.checking;
     if (isStillPlaced(store.getState(), callSid)) await checkOutboundPickup(store);
-    if (!isStillPlaced(store.getState(), callSid) || placed?.isPickedUp) return;
+    if (!isStillPlaced(store.getState(), callSid) || current.isPickedUp) return;
+    // Without a network, a pickup could not be known. The reconnect has a limit of its own.
+    if (current.hasCheckFailed && (wasReconnecting || isReconnecting())) {
+      current.isEndWaiting = true;
+      const endAfterReconnect = () => {
+        if (isReconnecting()) waitForReconnect();
+        else endUnanswered(store, callSid);
+      };
+      const waitForReconnect = () =>
+        startConnecting(callSid, endAfterReconnect, RECONNECT_POLL_MS, 'check');
+      waitForReconnect();
+      return;
+    }
   }
   endWithNotice(store, callSid, 'NO_ANSWER');
 };
@@ -431,7 +454,9 @@ const place = async (
       placed.isAudioConnected = true;
       stopConnecting(callSid, 'audio');
       activateWhenReady({ dispatch, getState }, callSid);
-      if (hasPickupEvent && !placed.isPickedUp) keepCheckingPickup({ dispatch, getState }, callSid);
+      if (hasPickupEvent && !placed.isPickedUp && !placed.isEndWaiting) {
+        keepCheckingPickup({ dispatch, getState }, callSid);
+      }
     });
     dispatch(permissionCleared(target));
     dispatch(markLocalCall(callSid));

@@ -460,12 +460,17 @@ it('releases the microphone at once when End gets no response', async () => {
 });
 
 it('ends a Meta call 4 seconds after the loss, without following the network', async () => {
+  const flags = new Set<boolean>();
+  const unsubscribe = store.subscribe(() => flags.add(isReconnecting()));
   await answer();
   last().change('disconnected');
   await advance(3_999);
   expect(state().calls).toHaveLength(1);
+  expect(isReconnecting()).toBe(false);
   await advance(1);
+  unsubscribe();
   expectReleased();
+  expect([...flags]).toEqual([false]);
   expect(terminates()).toBe(1);
   expect(service.rtcOffer).not.toHaveBeenCalled();
   expect(addNetworkListener).not.toHaveBeenCalled();
@@ -511,6 +516,138 @@ describe('a call that the user placed', () => {
     expect(terminates()).toBe(1);
     expect(offers()).toBe(1);
     expect(notices()).toEqual([NO_ANSWER]);
+  });
+
+  describe('whose 60 seconds end while the state cannot be asked for', () => {
+    /** At 60 s, with the network gone since 45 s. */
+    const ringOffline = async () => {
+      await place();
+      await advance(45_000);
+      service.rtcStatus.mockRejectedValue(new Error('Network Error'));
+      network(OFFLINE);
+      await advance(15_000);
+      expect(state().calls[0]).toMatchObject({ callSid: sid, isActive: false });
+      expect(isReconnecting()).toBe(true);
+      expect(terminates()).toBe(0);
+    };
+    const reconnect = async () => {
+      network(CELLULAR);
+      await advance(100);
+      last().change('connected');
+    };
+
+    it('is active when the state then says that the contact picked up', async () => {
+      await ringOffline();
+      const before = polls();
+      await advance(2_000);
+      expect(polls()).toBe(before);
+      service.rtcStatus.mockResolvedValue('active');
+      await reconnect();
+      await advance(1_000);
+      expect(state().calls[0].isActive).toBe(true);
+      await advance(120_000);
+      expect(state().calls[0].isActive).toBe(true);
+      expect(polls()).toBe(before + 1);
+      expect(terminates()).toBe(0);
+      expect(notices()).toEqual([]);
+    });
+
+    it.each([
+      ['says that it still rings', () => service.rtcStatus.mockResolvedValue('ringing')],
+      ['cannot be asked for again', () => {}],
+    ])('ends unanswered when the state then %s', async (_, prepare) => {
+      await ringOffline();
+      const before = polls();
+      await advance(2_000);
+      prepare();
+      await reconnect();
+      await advance(1_000);
+      expectReleased();
+      await advance(60_000);
+      expect(polls()).toBe(before + 1);
+      expect(terminates()).toBe(1);
+      expect(notices()).toEqual([NO_ANSWER]);
+    });
+
+    it('ends as a lost connection when the network does not return', async () => {
+      await ringOffline();
+      await advance(4_999);
+      expect(state().calls).toHaveLength(1);
+      await advance(1);
+      expectReleased();
+      const before = polls();
+      await advance(60_000);
+      expect(polls()).toBe(before);
+      expect(terminates()).toBe(1);
+      expect(notices()).toEqual([CONNECTION_LOST]);
+    });
+
+    it('takes the event of a pickup that comes meanwhile', async () => {
+      await ringOffline();
+      const before = polls();
+      accepted();
+      expect(state().calls[0].isActive).toBe(true);
+      await reconnect();
+      await advance(120_000);
+      expect(state().calls[0].isActive).toBe(true);
+      expect(polls()).toBe(before);
+      expect(notices()).toEqual([]);
+    });
+
+    it('asks again when the reconnect ended before the request failed', async () => {
+      await place();
+      await advance(45_500);
+      service.rtcStatus.mockRejectedValue(new Error('Network Error'));
+      network(OFFLINE);
+      await advance(14_000);
+      // Only the request made at 60 s is slow to fail.
+      const lost = deferred<'ringing'>();
+      service.rtcStatus.mockReturnValue(lost.promise);
+      await advance(500);
+      await reconnect();
+      await advance(3_000);
+      expect(isReconnecting()).toBe(false);
+      service.rtcStatus.mockResolvedValue('active');
+      lost.reject(new Error('timeout'));
+      await advance(5_000);
+      expect(state().calls[0].isActive).toBe(true);
+      expect(terminates()).toBe(0);
+    });
+
+    // The connected handler does not run for it.
+    it('asks again when the old connection recovers by itself', async () => {
+      await place();
+      await advance(50_000);
+      service.rtcConfig.mockReturnValueOnce(new Promise(() => {}));
+      service.rtcStatus.mockRejectedValue(new Error('timeout'));
+      last().change('failed');
+      await advance(12_000);
+      expect(isReconnecting()).toBe(true);
+      service.rtcStatus.mockResolvedValue('ringing');
+      last().change('connected');
+      expect(isReconnecting()).toBe(false);
+      await advance(1_000);
+      expectReleased();
+      expect(connections).toHaveLength(1);
+      expect(terminates()).toBe(1);
+      expect(notices()).toEqual([NO_ANSWER]);
+    });
+
+    it.each([
+      ['End', 1, () => systemCall.end(store, state().calls[0])],
+      ['a logout', 0, () => run({ type: 'auth/logout' })],
+    ])('asks nothing more after %s', async (_, sent, finish) => {
+      await ringOffline();
+      const before = polls();
+      finish();
+      await advance(0);
+      expectReleased();
+      await reconnect();
+      await advance(60_000);
+      expect(polls()).toBe(before);
+      expect(terminates()).toBe(sent);
+      expect(notices()).toEqual([]);
+    });
   });
 
   it('asks for the pickup one request at a time across a reconnect', async () => {
@@ -614,6 +751,21 @@ describe('a call that the user placed', () => {
       expect(track.enabled).toBe(false);
       expect(callEngine.routeRequests()).toBe(routes + 1);
       expect(callEngine.requestedRoute()?.route).toBe('speaker');
+    });
+
+    it('stays on hold', async () => {
+      await place();
+      await run(callActions.setHold(true));
+      network(CELLULAR);
+      await advance(100);
+      accepted();
+      expect(track.enabled).toBe(false);
+      last().change('connected');
+      await advance(1_000);
+      expect(isReconnecting()).toBe(false);
+      expect(state()).toMatchObject({ isOnHold: true });
+      expect(state().calls[0].isActive).toBe(true);
+      expect(track.enabled).toBe(false);
     });
 
     it('still ends 20 seconds after the loss, and not later', async () => {
