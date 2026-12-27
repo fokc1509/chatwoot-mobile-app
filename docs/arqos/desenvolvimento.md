@@ -886,7 +886,7 @@ Este é o roteiro das ligações pela **ZuckZap** (wzz), o outro caminho de What
 app **aberto**. O som passa por uma peça nova do servidor, o **conversor**, que traduz o áudio da ZuckZap para o do app.
 
 **Situação em 26/12/2026:** a ligação foi testada no laboratório, em um iPhone. A **troca de rede** no meio da ligação
-(testes 4.12 a 4.17) está pronta no app, com testes automáticos, e falta testar no aparelho: precisa de um build novo e do
+(testes 4.12 a 4.18) está pronta no app, com testes automáticos, e falta testar no aparelho: precisa de um build novo e do
 laboratório ligado de novo. No Android, nada da ZuckZap foi testado ainda.
 
 O teste **não usa a produção**: usa um laboratório, que é um Chatwoot descartável, com uma conta de teste.
@@ -1070,6 +1070,9 @@ Este e o 4.17 são os únicos em **produção**, porque o código é compartilha
 3. Siga os [cuidados ao ligar](#segurança-ao-ligar) e faça o teste 3.2.
    **O que deve acontecer:** as duas ligações funcionam como nos roteiros da Meta.
 
+Os testes 4.12 a 4.18 são os da troca de rede. Na primeira vez, siga a
+[ordem da primeira sessão](#troca-de-rede-ordem-da-primeira-sessão).
+
 **Teste 4.12 — Trocar de rede no meio da ligação**
 
 Volte ao laboratório, se já tiver feito o 4.11. Confira que o 4G/5G está ligado e funcionando.
@@ -1122,8 +1125,12 @@ Para ter tempo, ligue o modo avião: "Reconectando…" fica na tela por até 20 
 1. No meio de uma ligação, ligue o modo avião e desligue a ligação **pelo app**.
    **O que deve acontecer:** a tela fecha na hora, e o sinal de microfone em uso, no alto do celular, apaga. Desligue o
    modo avião.
-2. Em outra ligação, troque de Wi-Fi para 4G/5G e peça ao **contato** para desligar enquanto aparece "Reconectando…".
-   **O que deve acontecer:** a tela fecha assim que o aviso chega ao app, e o sinal de microfone apaga.
+2. Em outra ligação, ligue o modo avião no seu celular e peça ao **contato** para desligar enquanto aparece
+   "Reconectando…". Desligue o modo avião logo em seguida, antes dos 20 segundos.
+   **O que deve acontecer:** sem rede, o app ainda não sabe que a ligação acabou. A tela fecha quando a rede volta, e o sinal
+   de microfone apaga.
+3. Em outra ligação, bloqueie a tela, ligue o modo avião e desligue **pela tela de ligação do sistema**.
+   **O que deve acontecer:** o mesmo do passo 1.
 
 **Teste 4.17 — Trocar de rede em uma ligação da Meta**
 
@@ -1131,6 +1138,41 @@ Em **produção**, logo depois do 4.11, com os mesmos cuidados.
 
 1. No meio de uma ligação da Meta, troque de Wi-Fi para 4G/5G.
    **O que deve acontecer:** o mesmo de antes desta etapa: a ligação **pode cair**. "Reconectando…" não aparece.
+
+**Teste 4.18 — Outros casos da troca de rede**
+
+No laboratório, uma ligação para cada item. Os passos 1 a 3 são só do Android.
+
+1. Troque de rede **duas vezes** na mesma ligação.
+   **O que deve acontecer:** a notificação da ligação em curso continua lá depois de cada troca, e o contato ouve você também
+   depois da segunda.
+2. Com um **fone Bluetooth** em uso, troque de rede.
+   **O que deve acontecer:** o som volta no fone.
+3. Sem trocar de rede, deixe a **tela apagada por 2 minutos**.
+   **O que deve acontecer:** a conversa segue sem cortes, "Reconectando…" não aparece, e o diagnóstico não mostra
+   "Reconexões".
+4. Troque de um **Wi-Fi para outro Wi-Fi**. Depois, em outra ligação, troque de rede com uma **VPN** ligada.
+   **O que deve acontecer:** o som volta. Anote quanto demorou para aparecer "Reconectando…": aqui o celular pode avisar
+   tarde, ou não avisar.
+5. Nas configurações do celular, aumente a **letra** ao máximo, minimize a ligação e troque de rede.
+   **O que deve acontecer:** "Reconectando…" cabe na barra da ligação minimizada, sem esconder os botões.
+
+### Troca de rede: ordem da primeira sessão
+
+Os casos mais arriscados vêm primeiro. **No iPhone:**
+
+1. **4.12**, passos 1 e 2: Wi-Fi para 5G com a ligação em curso. Se ficar **muda** depois de "Reconectando…", pare tudo e avise.
+2. **4.12**, passos 3 a 5: três idas e voltas na mesma ligação, anotando qualquer segunda reconexão.
+3. **4.13**: mudo e viva-voz; depois, tela bloqueada.
+4. **4.14**: modo avião por 5 e por 30 segundos.
+5. **4.15**: o contato ainda tocando.
+6. **4.16**: encerrar de cada lado e pela tela de ligação do sistema.
+
+**No Android:** repita os seis e faça o **4.18**, passos 1 a 3.
+
+**Nos dois:** o **4.18**, passos 4 e 5.
+
+**Por último, em produção:** o **4.17**, a ligação da Meta.
 
 ### Se aparecer uma mensagem no laboratório
 
@@ -1192,7 +1234,13 @@ Use uma cópia para o iPhone e outra para o Android, com o modelo e a versão do
 | 4.14  | Modo avião por 30 s: encerra em cerca de 20 s, com aviso         |         |      |                |
 | 4.15  | Troca de rede ainda chamando; atender durante "Reconectando…"    |         |      |                |
 | 4.16  | Encerrar dos dois lados durante "Reconectando…"; microfone apaga |         |      |                |
+| 4.16  | Encerrar pela tela de ligação do sistema                         |         |      |                |
 | 4.17  | Meta: troca de rede, como antes                                  |         |      |                |
+| 4.18  | Android: segunda reconexão e notificação da ligação              |         |      |                |
+| 4.18  | Android: fone Bluetooth                                          |         |      |                |
+| 4.18  | Android: 2 minutos de tela apagada, sem "Reconectando…"          |         |      |                |
+| 4.18  | De um Wi-Fi para outro; com VPN                                  |         |      |                |
+| 4.18  | Letra grande na barra da ligação minimizada                      |         |      |                |
 
 Medidas, uma linha por ligação dos testes 4.1, 4.4, 4.8 e 4.9:
 
@@ -1200,7 +1248,7 @@ Medidas, uma linha por ligação dos testes 4.1, 4.4, 4.8 e 4.9:
 | ----- | ---- | ---------------- | -------------- | ------------------ | -------- | --------- | ----------- | ---- | ------------------- |
 |       |      |                  |                |                    |          |           |             |      |                     |
 
-Trocas de rede, uma linha por troca dos testes 4.12 a 4.15:
+Trocas de rede, uma linha por troca dos testes 4.12 a 4.15 e 4.18:
 
 | Teste | Hora | De qual rede para qual | Segundos até "Reconectando…" | Segundos de silêncio | "Reconexões" no diagnóstico |
 | ----- | ---- | ---------------------- | ---------------------------- | -------------------- | --------------------------- |
