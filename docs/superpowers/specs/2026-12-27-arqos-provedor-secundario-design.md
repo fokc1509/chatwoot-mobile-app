@@ -65,9 +65,11 @@ Atualização de 27/12 13:09 (sessão do servidor; o contrato vigente passa a se
 do servidor, `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md` no repositório
 `cw-arqos`):
 
-- A secundária é sempre um número que já tem caixa de entrada própria; para o app continua
-  `secondary: { provider, enabled, rtc_bridge } | null`, e `enabled: false` significa que a outra
-  caixa desligou as ligações.
+- Modelo definido pelo Felipe às 13:36 (substitui o anterior): a linha alternativa é um número novo,
+  cadastrado dentro da própria caixa, e pertence só a ela. Para o app continua
+  `secondary: { provider, enabled, rtc_bridge } | null`.
+- Duas fases. Fase 1 (este desenho): só ligações. Fase 2, em outro plano: mensagens pela linha
+  alternativa (linha em cada mensagem e escolha da linha na resposta); não construir ainda.
 - 202 com `alternate: null` e `permission_requested: false`: o envio do pedido falhou; o app não
   mostra "pedido enviado", mostra o aviso de `permission_request_failed`.
 - A Meta limita a um pedido de autorização por 24 h: `permission_rate_limited` é caso comum.
@@ -106,11 +108,9 @@ do servidor, `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md` n
 
 ## Em aberto
 
-- Respondido pelo Felipe em 27/12 (via sessão do servidor): um número pode ser primário de uma inbox
-  e alternativo de outra, e quem recebeu ligação por ele volta para a conversa de origem (o app não
-  muda); com o servidor da ZuckZap fora do ar (`provider_unreachable`) a alternativa só é oferecida
+- Respondido pelo Felipe em 27/12 (via sessão do servidor): com o servidor da ZuckZap fora do ar (`provider_unreachable`) a alternativa só é oferecida
   quando é Meta, com título próprio no box 3; secundária Meta aprovada como no contrato.
-- Mensagem de texto enviada ao número alternativo: em aberto com o Felipe; não muda o app.
+- Mensagem de texto pelo número alternativo: fase 2.
 - O que a ZuckZap responde com token inválido ou WhatsApp desconectado (a sessão do servidor vai
   testar); disso depende reconhecer esses dois casos.
 - A secundária só é ativada em produção depois que os aparelhos tiverem o build novo: um build antigo
