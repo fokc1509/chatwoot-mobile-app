@@ -133,7 +133,7 @@ describe('ArqosCallService', () => {
   describe('connect()', () => {
     const connect = () => ArqosCallService.connect(42, 'v=0 offer', 5);
 
-    it('posts the offer to the conversation, with 20 seconds and no device', async () => {
+    it('posts the offer to the conversation, with this device and 20 seconds', async () => {
       post.mockResolvedValueOnce({
         status: 200,
         data: { call_id: 'c1', conversation_id: 42, inbox_id: 7, provider: 'meta' },
@@ -142,11 +142,20 @@ describe('ArqosCallService', () => {
       expect(post.mock.calls).toEqual([
         [
           'conversations/42/whatsapp_calls/connect',
-          { sdp: 'v=0 offer' },
+          { sdp: 'v=0 offer', device_id: DEVICE },
           { ...OPT_OUT, timeout: 20_000, accountId: 5 },
         ],
       ]);
-      expect(readDeviceId).not.toHaveBeenCalled();
+    });
+
+    it('calls without the device when its id cannot be read', async () => {
+      readDeviceId.mockRejectedValue(new Error('no id'));
+      post.mockResolvedValueOnce({
+        status: 200,
+        data: { call_id: 'c1', inbox_id: 7, provider: 'meta' },
+      });
+      await expect(connect()).resolves.toMatchObject({ kind: 'ringing' });
+      expect(post.mock.calls[0][1]).toStrictEqual({ sdp: 'v=0 offer' });
     });
 
     it.each([
@@ -594,10 +603,27 @@ describe('ArqosCallService', () => {
       expect(post.mock.calls).toEqual([
         [
           'conversations/42/whatsapp_calls/connect',
-          {},
+          { device_id: DEVICE },
           { ...OPT_OUT, timeout: 20_000, accountId: 5 },
         ],
       ]);
+    });
+
+    it('calls without the device when its id cannot be read', async () => {
+      readDeviceId.mockRejectedValue(new Error('no id'));
+      post.mockResolvedValueOnce({
+        status: 200,
+        data: { call_id: 'c1', inbox_id: 7, provider: 'wzz' },
+      });
+      await expect(connectRtc()).resolves.toMatchObject({ kind: 'ringing' });
+      expect(post.mock.calls[0][1]).toStrictEqual({});
+    });
+
+    it.each([[502], [503]])('sends the request only once on a %d', async status => {
+      const error = { response: { status, data: { error: 'Ocupado.' } } };
+      post.mockRejectedValue(error);
+      await expect(connectRtc()).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
     });
 
     it.each([['meta'], [undefined]])('tells a call placed through %p apart', async provider => {

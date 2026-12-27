@@ -69,6 +69,12 @@ const requestRtcConfig = async (
   };
 };
 
+/** The body with this device's id, or without it when it cannot be read. */
+const withDeviceId = async <T extends object>(body: T): Promise<T & { device_id?: string }> => {
+  const deviceId = await getSubscriptionDeviceId().catch(() => undefined);
+  return deviceId ? { ...body, device_id: deviceId } : body;
+};
+
 const postCallAction = async (
   action: 'pre_accept' | 'accept' | 'pass' | 'terminate',
   inboxId: number,
@@ -76,8 +82,7 @@ const postCallAction = async (
   accountId?: number,
 ): Promise<unknown> => {
   // Tells the server not to send this device the push that stops the others from ringing.
-  const deviceId = await getSubscriptionDeviceId().catch(() => undefined);
-  const data = deviceId ? { ...body, device_id: deviceId } : body;
+  const data = await withDeviceId(body);
   const response = await apiService.post(`inboxes/${inboxId}/whatsapp_calls/${action}`, data, {
     ...OPT_OUT,
     timeout: action === 'pre_accept' ? PRE_ACCEPT_TIMEOUT_MS : TIMEOUT_MS,
@@ -92,9 +97,12 @@ const postConnect = async (
   provider: 'meta' | 'wzz',
   accountId: number,
 ): Promise<ArqosConnectResult> => {
+  // With it, the server checks for a free line of the converter before it dials.
+  const payload = await withDeviceId(body);
+  // Never repeated: an older server could dial twice.
   const { data, status } = await apiService.post<ArqosConnectResponse>(
     `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
-    body,
+    payload,
     { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
   );
   if (status === 202 || data.permission_required) {

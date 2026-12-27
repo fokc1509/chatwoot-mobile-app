@@ -4,6 +4,7 @@ import {
   classifyArqosCallError,
   classifyArqosConnectError,
   classifyArqosRtcError,
+  notDialedText,
   serverErrorText,
 } from '../arqosCallErrors';
 
@@ -81,5 +82,22 @@ describe('serverErrorText', () => {
     ['a network error', new Error('Network Error'), undefined],
   ])('%s', (_name, error, expected) => {
     expect(serverErrorText(error)).toBe(expected);
+  });
+});
+
+describe('notDialedText', () => {
+  it.each([
+    ['the text of a 503, trimmed', httpError(503, { error: ' Ocupadas. ' }), 'Ocupadas.'],
+    ['the text of a 502', httpError(502, { error: 'Sem áudio.' }), 'Sem áudio.'],
+    ['an HTML page', httpError(503, '<html>Service Unavailable</html>'), undefined],
+    ['a blank text', httpError(503, { error: '  ' }), undefined],
+    ['a value that is not text', httpError(502, { error: { code: 1 } }), undefined],
+    ['a text too long for a notice', httpError(502, { error: 'x'.repeat(201) }), undefined],
+    ['a 503 without body', httpError(503), undefined],
+    ['a 504', httpError(504, { error: 'Timeout' }), undefined],
+    ['a 422', httpError(422, { error: 'Sem linha' }), undefined],
+    ['a network error', new Error('Network Error'), undefined],
+  ])('%s', (_name, error, expected) => {
+    expect(notDialedText(error)).toBe(expected);
   });
 });

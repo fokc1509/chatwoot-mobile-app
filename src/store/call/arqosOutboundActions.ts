@@ -6,6 +6,7 @@ import {
   classifyArqosConnectError,
   classifyArqosRtcError,
   isUnsettledRequest,
+  notDialedText,
   serverErrorText,
 } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
@@ -487,9 +488,10 @@ const place = async (
     } catch (error) {
       const kind = isWzz() ? classifyArqosRtcError(error) : classifyArqosConnectError(error);
       log(`refused: ${kind} (${getHttpStatus(error)})`);
+      const notDialed = isWzz() ? notDialedText(error) : undefined;
       // Also for what `classifyArqosRtcError` does not count, such as a canceled request: the
       // contact's phone may ring all the same.
-      if (isUnsettledRequest(error) && isSameUser()) {
+      if (!notDialed && isUnsettledRequest(error) && isSameUser()) {
         outboundEnd.lookUp({ ...target, inboxId: wzzInboxId ?? inboxId }, getState);
       }
       await releaseMedia();
@@ -498,7 +500,7 @@ const place = async (
         notify('ERRORS.NOT_ALLOWED');
         return 'forbidden';
       }
-      const reason = isWzz() ? serverErrorText(error) : undefined;
+      const reason = isWzz() ? (notDialed ?? serverErrorText(error)) : undefined;
       if (reason) showToast({ message: reason });
       else if (kind !== 'session') notify(`${TEXTS}.OUTBOUND_FAILED`);
       return 'failed';

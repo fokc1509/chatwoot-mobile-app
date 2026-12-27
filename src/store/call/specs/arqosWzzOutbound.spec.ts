@@ -503,7 +503,37 @@ describe('a call that cannot be placed', () => {
   });
 
   it.each([
+    [503, 'Todas as linhas estão ocupadas. Tente de novo em instantes.'],
+    [502, 'Não foi possível conectar o áudio da ligação. Tente de novo.'],
+  ])('only shows the text of a %d: nothing was dialed', async (status, error) => {
+    service.connectRtc.mockRejectedValue(httpError(status, { error }));
+    await expect(start()).resolves.toBe('failed');
+    expectIdle();
+    await wait(60_000);
+    expect(notices()).toEqual([{ message: error }]);
+    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.rtcOffer).not.toHaveBeenCalled();
+    expect(service.callState).not.toHaveBeenCalled();
+    expect(service.terminate).not.toHaveBeenCalled();
+    // The user may try again at once.
+    service.connectRtc.mockResolvedValueOnce(RINGING);
+    await expect(start()).resolves.toBe('ringing');
+  });
+
+  it.each([[502], [503]])('shows the usual notice when a %d is an HTML page', async status => {
+    service.connectRtc.mockRejectedValue(httpError(status, '<html>Bad gateway</html>'));
+    await expect(start()).resolves.toBe('failed');
+    expectIdle();
+    await wait(60_000);
+    expect(notices()).toEqual([text('OUTBOUND_FAILED')]);
+    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(service.rtcOffer).not.toHaveBeenCalled();
+    expect(service.terminate).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['has no response', noResponse],
+    ['fails with the HTML page of a gateway', httpError(502, '<html>Bad gateway</html>')],
     ['is cut off by the gateway', httpError(504)],
     ['was canceled by an account switch', canceled],
   ])('looks the call up and ends it once when connect %s', async (_, error) => {

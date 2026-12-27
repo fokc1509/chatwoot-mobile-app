@@ -150,6 +150,11 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 - **Ligar:** `rtc_config` → `connect` → `rtc_offer` → aviso `whatsapp_call.accepted`. Como reserva, o app consulta `status` a
   cada 4 s, só depois de aplicar a resposta do `rtc_offer`; antes disso, o `status` pode dizer `ended` sem a ligação ter
   acabado. Com `ended`, fecha a tela e manda `terminate` por garantia. Não há pedido de permissão.
+- **Linhas ocupadas ou conversor fora do ar:** o app manda `device_id` no `connect` (também na Meta), se conseguir lê-lo. Com
+  ele, o servidor confere **antes de discar**: 503 se todas as linhas estão ocupadas, 502 se o conversor está fora do ar, com o
+  texto em `error`. O app mostra o texto e fecha a tela, sem repetir o `connect` nem mandar `terminate`. Sem esse texto (página
+  HTML), mostra o aviso de sempre e consulta a conversa, porque o telefone pode tocar. **Falta publicar no servidor**; os
+  antigos ignoram o campo.
 - **Fila sem saber a inbox:** o app consulta a conversa antes de ligar. Se a consulta falhar e a conta tiver inbox da Meta, liga
   pela Meta; se o servidor ligar pela ZuckZap, o app encerra. Sem inbox da Meta, a ligação não sai.
 - **Repetição:** o `rtc_offer` é repetido até 2 vezes, com o mesmo `offer_id`, quando não há resposta ou ela é 502, 503, 504

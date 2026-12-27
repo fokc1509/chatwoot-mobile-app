@@ -62,10 +62,26 @@ export const classifyArqosRtcError = (error: unknown): ArqosRtcErrorKind => {
   return classifyArqosCallError(error);
 };
 
-/** The text a 422 brings to show to the user. */
-export const serverErrorText = (error: unknown): string | undefined => {
-  if (getHttpStatus(error) !== 422) return undefined;
+const errorTextOf = (error: unknown): string | undefined => {
   const text = (error as { response?: { data?: { error?: unknown } | null } }).response?.data
     ?.error;
   return typeof text === 'string' ? text.trim() || undefined : undefined;
+};
+
+/** The text a 422 brings to show to the user. */
+export const serverErrorText = (error: unknown): string | undefined =>
+  getHttpStatus(error) === 422 ? errorTextOf(error) : undefined;
+
+const MAX_NOTICE_LENGTH = 200;
+
+/**
+ * The text of a ZuckZap `connect` that the server refused before dialing: 503 when all lines are
+ * busy, 502 when the converter is down. Without a text, the 502 or 503 came from a gateway, and
+ * the contact's phone may ring.
+ */
+export const notDialedText = (error: unknown): string | undefined => {
+  const status = getHttpStatus(error);
+  if (status !== 502 && status !== 503) return undefined;
+  const text = errorTextOf(error);
+  return text && text.length <= MAX_NOTICE_LENGTH ? text : undefined;
 };
