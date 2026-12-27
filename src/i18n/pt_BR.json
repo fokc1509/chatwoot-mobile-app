@@ -418,6 +418,7 @@
         "OUTBOUND_FAILED": "Não foi possível ligar por esta inbox.",
         "ENDED": "A ligação foi encerrada.",
         "CONNECTION_LOST": "A ligação caiu por falta de conexão.",
+        "RECONNECTING": "Reconectando…",
         "PREVIOUS_ENDING": "Aguarde, a ligação anterior ainda está sendo encerrada.",
         "CALL_AUTHORIZED": "Ligar (autorizado)",
         "FULL_SCREEN_TITLE": "Ative as ligações com a tela bloqueada",
