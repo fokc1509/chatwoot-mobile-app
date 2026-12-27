@@ -33,8 +33,22 @@ const DEFAULT_ICE_SERVERS: IceServer[] = [{ urls: 'stun:stun.l.google.com:19302'
 
 export type OfferOptions = { requireRelay?: boolean; iceTransportPolicy?: 'all' | 'relay' };
 
+export type ConnectionState =
+  | 'new'
+  | 'connecting'
+  | 'connected'
+  | 'disconnected'
+  | 'failed'
+  | 'closed';
+/** `released`: the session is over; nothing follows it. */
+export type ConnectionWatcher = (state: ConnectionState | 'released') => void;
+
 type Session = {
   pc: RTCPeerConnection;
+  /** `pc` was closed to be replaced, or its replacement failed; the session goes on. */
+  isPcClosed: boolean;
+  watcher: ConnectionWatcher | null;
+  lostTimer: ReturnType<typeof setTimeout> | null;
   localStream: MediaStream;
   remoteStreams: MediaStream[];
   muted: boolean;
@@ -56,6 +70,14 @@ const applyTrackState = (current: Session) => {
 let session: Session | null = null;
 let pendingMuted = false;
 
+const isCurrent = (owner: Session, pc: RTCPeerConnection) =>
+  session === owner && owner.pc === pc && !owner.isPcClosed;
+
+const clearLostTimer = (owner: Session) => {
+  if (owner.lostTimer) clearTimeout(owner.lostTimer);
+  owner.lostTimer = null;
+};
+
 let onConnectionLost: (() => void) | null = null;
 
 export const setWebrtcConnectionLostHandler = (handler: (() => void) | null) => {
@@ -64,7 +86,7 @@ export const setWebrtcConnectionLostHandler = (handler: (() => void) | null) => 
 
 let onConnected: (() => void) | null = null;
 
-/** Called when a session connects for the first time, not when it recovers. */
+/** Called when a connection is made for the first time, not when it recovers. */
 export const setWebrtcConnectedHandler = (handler: (() => void) | null) => {
   onConnected = handler;
 };
@@ -122,9 +144,9 @@ const waitForIceGatheringComplete = (pc: RTCPeerConnection, requireRelay = false
     };
   });
 
-const release = ({ pc, localStream }: Pick<Session, 'pc' | 'localStream'>) => {
+const release = ({ pc, isPcClosed, localStream }: Session) => {
   localStream.getTracks().forEach(track => track.stop());
-  pc.close();
+  if (!isPcClosed) pc.close();
 };
 
 const teardown = (only?: Session) => {
@@ -140,6 +162,7 @@ const teardown = (only?: Session) => {
       inCallManager().setForceSpeakerphoneOn(false);
       inCallManager().stop();
     }
+    current.watcher?.('released');
   }
 };
 
@@ -155,6 +178,55 @@ const abandonOpening = () => {
   releaseOpeningAudio();
 };
 
+const createConnection = (
+  iceServers: IceServer[],
+  iceTransportPolicy?: OfferOptions['iceTransportPolicy'],
+) =>
+  new (webrtc().RTCPeerConnection)({
+    // WebRTC mutates supplied ICE server objects.
+    iceServers: iceServers.map(server => ({ ...server })),
+    ...(iceTransportPolicy && { iceTransportPolicy }),
+  });
+
+const wireConnection = (owner: Session, pc: RTCPeerConnection) => {
+  pc.ontrack = (event: unknown) => {
+    if (!isCurrent(owner, pc)) return;
+    const streams = (event as { streams?: MediaStream[] }).streams || [];
+    owner.remoteStreams.push(...streams);
+    applyTrackState(owner);
+  };
+  pc.oniceconnectionstatechange = () => {
+    if (__DEV__) console.log(`[call] ice connection: ${pc.iceConnectionState}`);
+  };
+  let hasConnected = false;
+  pc.onconnectionstatechange = () => {
+    if (__DEV__) console.log(`[call] connection: ${pc.connectionState}`);
+    if (!isCurrent(owner, pc)) return;
+    const state = pc.connectionState;
+    if (state === 'connected' && !hasConnected) {
+      hasConnected = true;
+      onConnected?.();
+    }
+    if (owner.watcher) {
+      // The connected handler may have ended the session.
+      if (isCurrent(owner, pc)) owner.watcher(state);
+      return;
+    }
+    if (state === 'connected' || state === 'connecting') {
+      clearLostTimer(owner);
+      return;
+    }
+    if (!LOST_STATES.includes(state)) return;
+    if (owner.lostTimer) return;
+    // Transient WebRTC failures can recover.
+    owner.lostTimer = setTimeout(() => {
+      owner.lostTimer = null;
+      if (!isCurrent(owner, pc)) return;
+      if (LOST_STATES.includes(pc.connectionState)) onConnectionLost?.();
+    }, CONNECTION_LOST_GRACE_MS);
+  };
+};
+
 const openSession = async (
   iceServers?: IceServer[],
   iceTransportPolicy?: OfferOptions['iceTransportPolicy'],
@@ -166,14 +238,10 @@ const openSession = async (
   releaseOpeningAudio();
   await ensureMicrophonePermission();
   if (attempt !== opening) throw new Error('Superseded by a newer call');
-  // WebRTC mutates supplied ICE server objects.
-  const servers = (iceServers?.length ? iceServers : DEFAULT_ICE_SERVERS).map(server => ({
-    ...server,
-  }));
-  const pc = new (webrtc().RTCPeerConnection)({
-    iceServers: servers,
-    ...(iceTransportPolicy && { iceTransportPolicy }),
-  });
+  const pc = createConnection(
+    iceServers?.length ? iceServers : DEFAULT_ICE_SERVERS,
+    iceTransportPolicy,
+  );
   const audioToken = Platform.OS === 'android' ? startAppCallAudio() : null;
   openingAudioToken = audioToken;
   let localStream: MediaStream | undefined;
@@ -185,6 +253,9 @@ const openSession = async (
 
     const next: Session = {
       pc,
+      isPcClosed: false,
+      watcher: null,
+      lostTimer: null,
       localStream,
       remoteStreams: [],
       muted: pendingMuted,
@@ -193,38 +264,7 @@ const openSession = async (
     };
     pendingMuted = false;
     applyTrackState(next);
-    pc.ontrack = (event: unknown) => {
-      const streams = (event as { streams?: MediaStream[] }).streams || [];
-      next.remoteStreams.push(...streams);
-      applyTrackState(next);
-    };
-    pc.oniceconnectionstatechange = () => {
-      if (__DEV__) console.log(`[call] ice connection: ${pc.iceConnectionState}`);
-    };
-    // Transient WebRTC failures can recover.
-    let lostTimer: ReturnType<typeof setTimeout> | null = null;
-    let hasConnected = false;
-    pc.onconnectionstatechange = () => {
-      if (__DEV__) console.log(`[call] connection: ${pc.connectionState}`);
-      if (session?.pc !== pc) return;
-      const state = pc.connectionState;
-      if (state === 'connected' && !hasConnected) {
-        hasConnected = true;
-        onConnected?.();
-      }
-      if (state === 'connected' || state === 'connecting') {
-        if (lostTimer) clearTimeout(lostTimer);
-        lostTimer = null;
-        return;
-      }
-      if (!LOST_STATES.includes(state)) return;
-      if (lostTimer) return;
-      lostTimer = setTimeout(() => {
-        lostTimer = null;
-        if (session?.pc !== pc) return;
-        if (LOST_STATES.includes(pc.connectionState)) onConnectionLost?.();
-      }, CONNECTION_LOST_GRACE_MS);
-    };
+    wireConnection(next, pc);
     // Android playback requires communication audio focus.
     if (usesInCallManager()) inCallManager().start({ media: 'audio', auto: false });
     session = next;
@@ -243,6 +283,15 @@ const localSdp = (pc: RTCPeerConnection) => {
   const sdp = pc.localDescription?.sdp;
   if (!sdp) throw new Error('No local description');
   return sdp;
+};
+
+const gatherOffer = async (owner: Session, pc: RTCPeerConnection, requireRelay?: boolean) => {
+  const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
+  await pc.setLocalDescription(offer);
+  await waitForIceGatheringComplete(pc, requireRelay);
+  if (requireRelay && !isCurrent(owner, pc)) throw new Error('Superseded by a newer call');
+  if (requireRelay && !hasRelay(pc)) throw new RelayUnavailableError();
+  return localSdp(pc);
 };
 
 export const webrtcEngine = {
@@ -269,16 +318,54 @@ export const webrtcEngine = {
     const opened = await openSession(iceServers, iceTransportPolicy);
     const { pc } = opened;
     try {
-      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
-      await pc.setLocalDescription(offer);
-      await waitForIceGatheringComplete(pc, requireRelay);
-      if (requireRelay && session !== opened) throw new Error('Superseded by a newer call');
-      if (requireRelay && !hasRelay(pc)) throw new RelayUnavailableError();
-      return localSdp(pc);
+      return await gatherOffer(opened, pc, requireRelay);
     } catch (error) {
-      teardown(opened);
+      // A replaced connection must not end the session.
+      if (isCurrent(opened, pc)) teardown(opened);
       throw error;
     }
+  },
+
+  /** New connection for the current session: same microphone track, audio route and mute. */
+  async replaceConnection(iceServers: IceServer[], options: OfferOptions): Promise<string> {
+    const owner = session;
+    if (!owner) throw new Error('No call in progress');
+    if (!iceServers.length) throw new RelayUnavailableError();
+    clearLostTimer(owner);
+    // Never two live connections.
+    if (!owner.isPcClosed) {
+      owner.isPcClosed = true;
+      owner.pc.close();
+    }
+    owner.remoteStreams = [];
+    const pc = createConnection(iceServers, options.iceTransportPolicy);
+    owner.pc = pc;
+    owner.isPcClosed = false;
+    try {
+      wireConnection(owner, pc);
+      owner.localStream.getTracks().forEach(track => pc.addTrack(track, owner.localStream));
+      const sdp = await gatherOffer(owner, pc, options.requireRelay);
+      if (!isCurrent(owner, pc)) throw new Error('Superseded by a newer call');
+      return sdp;
+    } catch (error) {
+      // Whoever overtook this attempt has already closed its connection.
+      if (isCurrent(owner, pc)) {
+        owner.isPcClosed = true;
+        pc.close();
+      }
+      throw error;
+    }
+  },
+
+  /** For the current session, replacements included; it no longer reports a lost connection. */
+  watchConnection(watcher: ConnectionWatcher) {
+    if (!session) {
+      watcher('released');
+      return;
+    }
+    session.watcher = watcher;
+    clearLostTimer(session);
+    watcher(session.isPcClosed ? 'closed' : session.pc.connectionState);
   },
 
   async applyAnswer(sdpAnswer: string) {

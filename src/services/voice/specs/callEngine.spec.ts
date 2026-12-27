@@ -3,7 +3,11 @@ import { webrtcEngine } from '../webrtcEngine';
 import { twilioDisconnect } from '@/services/voice/chatwootCalls';
 
 jest.mock('../webrtcEngine', () => ({
-  webrtcEngine: { hangup: jest.fn(() => Promise.resolve()), abandonOpening: jest.fn() },
+  webrtcEngine: {
+    hangup: jest.fn(() => Promise.resolve()),
+    abandonOpening: jest.fn(),
+    setSpeaker: jest.fn(() => Promise.resolve()),
+  },
   ensureMicrophonePermission: jest.fn(() => Promise.resolve()),
 }));
 
@@ -56,5 +60,30 @@ describe('callEngine.hangup with a session', () => {
     await callEngine.hangup('twilio', current);
 
     expect(twilioDisconnect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('callEngine.routeRequests', () => {
+  it('counts each route asked for through the app once', async () => {
+    const before = callEngine.routeRequests();
+
+    await callEngine.setSpeaker(true);
+    expect(callEngine.routeRequests()).toBe(before + 1);
+
+    await callEngine.setAudioRoute('speaker');
+    expect(callEngine.routeRequests()).toBe(before + 2);
+
+    await callEngine.setAudioRoute('earpiece');
+    expect(callEngine.routeRequests()).toBe(before + 3);
+  });
+});
+
+describe('callEngine.connection', () => {
+  it('changes with a new session', async () => {
+    const before = callEngine.connection();
+
+    await callEngine.twilio.connect('token', {});
+
+    expect(callEngine.connection()).not.toBe(before);
   });
 });
