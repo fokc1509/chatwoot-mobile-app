@@ -6,6 +6,7 @@ import {
   isArqosSystemCall,
 } from '@/store/call/arqosSystemCall';
 import { endLostOutboundCall, resetOutboundCalls } from '@/store/call/arqosOutboundActions';
+import { stopWatchingWzzCall } from '@/store/call/arqosWzzReconnect';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -353,6 +354,7 @@ const install = () => {
       resetOutboundCalls();
       ArqosCallService.resetRtcConfig();
       resetCallDebug();
+      stopWatchingWzzCall();
       releaseAllMedia();
       store.dispatch(callActions.cancelPlacingCall());
       closeSession(async () => releaseAllMedia()).catch(() => {});

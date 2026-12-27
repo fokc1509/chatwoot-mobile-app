@@ -5,6 +5,7 @@ import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import type { ArqosCallState, ArqosRtcState } from '@/services/voice/arqos/arqosCallTypes';
 import { callEngine } from '@/services/voice/callEngine';
 import { RelayUnavailableError } from '@/services/voice/callErrors';
+import { watchNetwork, type NetworkState } from '@/services/voice/networkChanges';
 import {
   actionDrainsSettled,
   cancelJoin,
@@ -15,6 +16,8 @@ import {
   ensureMicrophonePermission,
   setWebrtcConnectedHandler,
   webrtcEngine,
+  type ConnectionState,
+  type ConnectionWatcher,
 } from '@/services/voice/webrtcEngine';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast as toast } from '@/utils/toastUtils';
@@ -22,6 +25,7 @@ import { showToast as toast } from '@/utils/toastUtils';
 import { callActions } from '../callActions';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { findClaim } from '../arqosWzzInbound';
+import { stopWatchingWzzCall } from '../arqosWzzReconnect';
 import callReducer, {
   addCall,
   clearActiveCall,
@@ -57,8 +61,10 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     pass: jest.fn(),
     terminate: jest.fn(),
     callState: jest.fn(),
+    resetRtcConfig: jest.fn(),
   },
 }));
+jest.mock('@/services/voice/networkChanges', () => ({ watchNetwork: jest.fn() }));
 jest.mock('@/services/voice/webrtcEngine', () => ({
   setWebrtcConnectedHandler: jest.fn(),
   ensureMicrophonePermission: jest.fn(),
@@ -66,6 +72,8 @@ jest.mock('@/services/voice/webrtcEngine', () => ({
     createAnswer: jest.fn(),
     createOffer: jest.fn(),
     applyAnswer: jest.fn(),
+    replaceConnection: jest.fn(),
+    watchConnection: jest.fn(),
     hangup: jest.fn(),
     setMuted: jest.fn(async () => {}),
     setSpeaker: jest.fn(async () => {}),
@@ -78,6 +86,8 @@ const SID = 'wzz.1';
 const SERVERS = [{ urls: 'turn:turn.test', username: 'u', credential: 'c' }];
 const GONE = 'CONVERSATION.CALLS.ARQOS.GONE';
 const CONNECT_FAILED = 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED';
+const ENDED = 'CONVERSATION.CALLS.ARQOS.ENDED';
+const CONNECTION_LOST = 'CONVERSATION.CALLS.ARQOS.CONNECTION_LOST';
 const NOT_ALLOWED = 'ERRORS.NOT_ALLOWED';
 const MINE: ArqosCallState = {
   call_sid: SID,
@@ -94,6 +104,13 @@ const showToast = toast as jest.MockedFunction<typeof toast>;
 
 let steps: string[] = [];
 let connect: () => void = () => {};
+// What the engine tells of the connection when the watch starts, and later.
+let connection: ConnectionState = 'new';
+let report: ConnectionWatcher = () => {};
+let network: (now: NetworkState, before: NetworkState | null) => void = () => {};
+const WIFI = { type: 'wifi', isOnline: true };
+const CELLULAR = { type: 'cellular', isOnline: true };
+const OFFLINE = { type: 'none', isOnline: false };
 
 const deferred = <T = void>() => {
   let resolve!: (value: T) => void;
@@ -229,7 +246,25 @@ beforeEach(() => {
   askMicrophone.mockReset().mockImplementation(step('microphone', undefined));
   engine.createOffer.mockReset().mockImplementation(step('createOffer', 'v=0 offer'));
   engine.applyAnswer.mockReset().mockImplementation(step('applyAnswer', undefined));
-  engine.hangup.mockReset().mockResolvedValue(undefined);
+  engine.replaceConnection
+    .mockReset()
+    .mockImplementation(step('replaceConnection', 'v=0 replacement'));
+  connection = 'new';
+  report = () => {};
+  engine.watchConnection.mockReset().mockImplementation(watcher => {
+    report = watcher;
+    watcher(connection);
+  });
+  engine.hangup.mockReset().mockImplementation(async () => {
+    const released = report;
+    report = () => {};
+    released('released');
+  });
+  (watchNetwork as jest.Mock).mockReset().mockImplementation(listener => {
+    network = listener;
+    listener(WIFI, null);
+    return () => {};
+  });
   engine.hasConnectionFailed.mockReset().mockReturnValue(false);
   (setWebrtcConnectedHandler as jest.Mock).mockImplementation((handler: (() => void) | null) => {
     connect = handler ?? (() => {});
@@ -237,6 +272,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopWatchingWzzCall();
   jest.useRealTimers();
   expect(service.preAccept).not.toHaveBeenCalled();
   expect(service.accept).not.toHaveBeenCalled();
@@ -708,7 +744,7 @@ describe('failures of accept', () => {
     expect(notices()).toEqual([notice]);
   });
 
-  it('ends a claimed call whose connection had already failed', async () => {
+  it('reconnects a claimed call whose connection had already failed', async () => {
     const accept = deferred<ArqosRtcState>();
     service.acceptRtc.mockReturnValueOnce(accept.promise);
     const test = build();
@@ -716,11 +752,19 @@ describe('failures of accept', () => {
     await flush();
     await flush();
     engine.hasConnectionFailed.mockReturnValue(true);
+    connection = 'failed';
     accept.resolve('active');
-    await expect(joining).resolves.toEqual({ status: 'already_ended' });
-    expectClean(test);
-    expect(requests()).toEqual(TERMINATE);
-    expect(notices()).toEqual([CONNECT_FAILED]);
+    await expect(joining).resolves.toEqual({ status: 'joined' });
+    await flush();
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+    const [first, second] = service.rtcOffer.mock.calls;
+    expect(second[2]).toBe('v=0 replacement');
+    expect(second[6]).not.toBe(first[6]);
+    report('connected');
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
   });
 });
 
@@ -921,6 +965,283 @@ describe('audio that never connects', () => {
     expectActive(test);
     expect(requests()).toEqual(NONE);
     expect(notices()).toEqual([]);
+  });
+});
+
+describe('watching the connection', () => {
+  const watches = () => engine.watchConnection.mock.calls.length;
+  const never = () => new Promise<never>(() => {});
+
+  it('starts when accept returns, once', async () => {
+    const accept = deferred<ArqosRtcState>();
+    service.acceptRtc.mockReturnValueOnce(accept.promise);
+    const test = build();
+    const joining = answerSlowly(test);
+    await flush();
+    await flush();
+    expect(service.acceptRtc).toHaveBeenCalledTimes(1);
+    expect(watches()).toBe(0);
+    accept.resolve('active');
+    await joining;
+    connect();
+    await wait(60_000);
+    expect(watches()).toBe(1);
+    expectActive(test);
+  });
+
+  it('starts once when a lookup finds the claim', async () => {
+    service.acceptRtc.mockRejectedValueOnce(noResponse);
+    service.callState.mockResolvedValue(MINE);
+    await answerSlowly(build());
+    await flush();
+    expect(watches()).toBe(1);
+  });
+
+  it('starts once with an offer still open after accept first', async () => {
+    service.rtcOffer.mockImplementation(never);
+    const joining = build(10_000).answer();
+    await flush();
+    await wait(6_000);
+    await joining;
+    await flush();
+    expect(watches()).toBe(1);
+  });
+
+  it('waits for the offer when the converter has no connection', async () => {
+    service.acceptRtc.mockResolvedValueOnce('none');
+    const test = build();
+    const joining = test.answer();
+    await flush();
+    const sdp = deferred<string>();
+    engine.createOffer.mockReturnValueOnce(sdp.promise);
+    connect();
+    await joining;
+    await flush();
+    expect(engine.createOffer).toHaveBeenCalledTimes(2);
+    expect(watches()).toBe(0);
+    sdp.resolve('v=0 offer');
+    await flush();
+    expect(watches()).toBe(1);
+    connect();
+    await wait(60_000);
+    expect(watches()).toBe(1);
+    expectActive(test);
+  });
+
+  it.each([404, 409, 422])('never starts after a %i of accept', async status => {
+    service.acceptRtc.mockRejectedValueOnce(httpError(status));
+    await answerSlowly(build());
+    await wait(60_000);
+    expect(watches()).toBe(0);
+  });
+
+  it('never starts for a claim given up meanwhile', async () => {
+    const accept = deferred<ArqosRtcState>();
+    service.acceptRtc.mockReturnValueOnce(accept.promise);
+    const test = build();
+    const joining = answerSlowly(test);
+    await flush();
+    await flush();
+    const ending = giveUp(test);
+    accept.resolve('active');
+    await joining;
+    await ending;
+    await wait(60_000);
+    expect(watches()).toBe(0);
+    expect(requests()).toEqual(TERMINATE);
+  });
+
+  it('never starts when the user ends the call during its new offer', async () => {
+    service.acceptRtc.mockResolvedValueOnce('none');
+    const test = build();
+    const joining = test.answer();
+    await flush();
+    const sdp = deferred<string>();
+    engine.createOffer.mockReturnValueOnce(sdp.promise);
+    connect();
+    await joining;
+    await flush();
+    await test.run(callActions.endCall()).unwrap();
+    sdp.resolve('v=0 offer');
+    await flush();
+    expect(watches()).toBe(0);
+  });
+});
+
+describe('a reconnect while the first offer is still open', () => {
+  type Offer = ReturnType<typeof deferred<string>>;
+  /** Claimed with accept first; `repeated` is its first offer, sent again. */
+  const acceptFirst = async () => {
+    const repeated = deferred<string>();
+    service.rtcOffer
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockReturnValueOnce(repeated.promise);
+    const test = build(10_000);
+    const joining = test.answer();
+    await flush();
+    await wait(6_000);
+    await joining;
+    await flush();
+    expect(service.rtcOffer).toHaveBeenCalledTimes(2);
+    return { test, repeated };
+  };
+  const outcomes: [string, (offer: Offer) => void][] = [
+    ['answer', offer => offer.resolve('late')],
+    ['409', offer => offer.reject(httpError(409))],
+    ['500', offer => offer.reject(httpError(500))],
+    ['timeout', offer => offer.reject(noResponse)],
+  ];
+
+  it.each(outcomes)('ignores its late %s, and applies its own answer', async (_, settle) => {
+    const { test, repeated } = await acceptFirst();
+    const own = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(own.promise);
+    network(CELLULAR, WIFI);
+    await flush();
+    expect(service.rtcOffer).toHaveBeenCalledTimes(3);
+    expect(service.rtcOffer.mock.calls[1][5]!()).toBe(false);
+    settle(repeated);
+    await flush();
+    expect(engine.applyAnswer).not.toHaveBeenCalled();
+    expectActive(test);
+    own.resolve('own');
+    await flush();
+    expect(engine.applyAnswer.mock.calls).toEqual([['own']]);
+    report('connected');
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
+  });
+
+  // Offline, the reconnect has not replaced the connection yet.
+  it.each(outcomes)('ignores its late %s while there is no network', async (_, settle) => {
+    const { test, repeated } = await acceptFirst();
+    network(OFFLINE, WIFI);
+    expect(service.rtcOffer.mock.calls[1][5]!()).toBe(false);
+    settle(repeated);
+    await flush();
+    expect(engine.applyAnswer).not.toHaveBeenCalled();
+    expectActive(test);
+    network(CELLULAR, OFFLINE);
+    await flush();
+    expect(engine.applyAnswer).toHaveBeenCalledTimes(1);
+    report('connected');
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
+  });
+
+  it.each(outcomes)('ignores the late %s of the offer made after accept', async (_, settle) => {
+    const old = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(old.promise);
+    const test = build(3_000);
+    await test.answer();
+    await flush();
+    network(CELLULAR, WIFI);
+    await flush();
+    settle(old);
+    await flush();
+    expect(engine.applyAnswer).toHaveBeenCalledTimes(1);
+    report('connected');
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
+  });
+
+  it('ignores a failure to apply the answer to the connection it replaced', async () => {
+    const applied = deferred();
+    engine.applyAnswer.mockReturnValueOnce(applied.promise);
+    const test = build(10_000);
+    const joining = test.answer();
+    await flush();
+    await wait(6_000);
+    await joining;
+    network(CELLULAR, WIFI);
+    await flush();
+    applied.reject(new Error('closed'));
+    await flush();
+    report('connected');
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+  });
+
+  it('keeps the mute, the hold and the speaker of the session it took over', async () => {
+    service.acceptRtc.mockResolvedValueOnce('none');
+    const test = build();
+    const joining = test.answer();
+    await flush();
+    const available = ['earpiece' as const, 'speaker' as const];
+    test.store.dispatch(setMuted(true));
+    test.store.dispatch(setOnHold(true));
+    test.store.dispatch(setAudioRoute({ current: 'speaker', available }));
+    engine.setMuted.mockClear();
+    service.rtcOffer.mockReturnValueOnce(new Promise(() => {}));
+    connect();
+    await joining;
+    // The phone left the speaker when the old session closed.
+    test.store.dispatch(setAudioRoute({ current: 'earpiece', available }));
+    await flush();
+    await wait(200);
+    network(CELLULAR, WIFI);
+    // Before the new connection exists: it must not open with a live microphone.
+    expect(engine.replaceConnection).not.toHaveBeenCalled();
+    expect(engine.setMuted).toHaveBeenLastCalledWith(true);
+    expect(engine.setHold).toHaveBeenLastCalledWith(true);
+    await flush();
+    report('connected');
+    await flush();
+    expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+    expectActive(test);
+  });
+});
+
+describe('a reconnect of an answered call', () => {
+  const answered = async () => {
+    const test = build();
+    await answerSlowly(test);
+    return test;
+  };
+
+  it('replaces the limit on the audio with its own', async () => {
+    const test = await answered();
+    await wait(10_000);
+    network(OFFLINE, WIFI);
+    await wait(19_999);
+    expectActive(test);
+    expect(notices()).toEqual([]);
+    engine.hasConnectionFailed.mockReturnValue(true);
+    await wait(1);
+    await wait(60_000);
+    expectClean(test);
+    expect(requests()).toEqual(TERMINATE);
+    expect(notices()).toEqual([CONNECTION_LOST]);
+  });
+
+  it('gives a single notice when the phone slept past the limit', async () => {
+    const test = await answered();
+    report('disconnected');
+    engine.hasConnectionFailed.mockReturnValue(true);
+    jest.setSystemTime(Date.now() + 60_000);
+    report('failed');
+    await flush();
+    expectClean(test);
+    expect(requests()).toEqual(TERMINATE);
+    expect(notices()).toEqual([CONNECTION_LOST]);
+  });
+
+  it('closes without a request when its offer gets a 409', async () => {
+    const test = await answered();
+    service.rtcOffer.mockRejectedValueOnce(httpError(409));
+    network(CELLULAR, WIFI);
+    await flush();
+    await wait(60_000);
+    expectClean(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([ENDED]);
   });
 });
 

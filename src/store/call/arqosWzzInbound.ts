@@ -26,8 +26,9 @@ import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast } from '@/utils/toastUtils';
 
 import { followSpeaker } from './arqosSpeaker';
+import { watchWzzCall } from './arqosWzzReconnect';
 import { keepAudioChoices, type JoinCallResult } from './callActions';
-import { selectActiveCall } from './callSelectors';
+import { selectActiveCall, selectIsMuted, selectIsOnHold } from './callSelectors';
 import { clearActiveCall, clearLocalCall, setCallActive } from './callSlice';
 import type { IceServer, LiveCall } from './callTypes';
 
@@ -65,8 +66,10 @@ const POLL_MS = 200;
 const AUDIO_LIMIT_MS = 20_000;
 
 const CONNECT_FAILED = 'CONVERSATION.CALLS.ARQOS.CONNECT_FAILED';
+const ENDED = 'CONVERSATION.CALLS.ARQOS.ENDED';
+const GONE = 'CONVERSATION.CALLS.ARQOS.GONE';
 const NOTICES: Record<ArqosRtcErrorKind, string | undefined> = {
-  gone: 'CONVERSATION.CALLS.ARQOS.GONE',
+  gone: GONE,
   forbidden: 'ERRORS.NOT_ALLOWED',
   session: undefined,
   rejected: CONNECT_FAILED,
@@ -188,6 +191,12 @@ export const answerWzzCall = async (
 
   // The engine session that carries the audio.
   let session: number;
+  // The connection this flow made; a reconnect replaces it.
+  let connection: number;
+  // From the start of a reconnect, the first offer and its outcome no longer count.
+  let isTakenOver = false;
+  // Set while a session made after the claim has not got its audio choices back.
+  let mustRestoreSpeaker: (() => boolean) | undefined;
   // What was sent to the converter for that session, and its answer once it is being applied.
   let sent: { sdp: string; offerId: string } | undefined;
   let applying: Promise<void> | undefined;
@@ -233,6 +242,7 @@ export const answerWzzCall = async (
     isWanted: () => boolean,
     deadline: number,
     onConnected: () => void,
+    onOffered?: () => void,
   ): Promise<boolean> => {
     step = 'offer';
     sent = undefined;
@@ -240,6 +250,7 @@ export const answerWzzCall = async (
     const offering = callEngine.whatsapp.createOffer(iceServers, wzzOfferOptions());
     const offered = callEngine.session();
     session = offered;
+    connection = callEngine.connection();
     context.ownMedia(offered);
     setWebrtcConnectedHandler(() => {
       // The handler outlives this call; a newer session is not its audio.
@@ -250,6 +261,9 @@ export const answerWzzCall = async (
     const sdp = await offering;
     if (!isWanted()) return false;
     sent = { sdp, offerId: randomUUID() };
+    onOffered?.();
+    // The connection may have been lost by then.
+    if (!isWanted()) return false;
     return exchange(sent, isWanted, deadline);
   };
 
@@ -305,6 +319,8 @@ export const answerWzzCall = async (
   const isCurrent = () =>
     selectActiveCall(getState())?.callSid === callSid &&
     callEngine.session() === session &&
+    callEngine.connection() === connection &&
+    !isTakenOver &&
     !isAbandoned();
 
   const endWithNotice = () => {
@@ -325,16 +341,45 @@ export const answerWzzCall = async (
     });
   };
 
+  /** Without a request: over, or answered elsewhere, and `terminate` could end someone else's. */
+  const closeActive = async (noticeKey: string) => {
+    context.stopConnecting(callSid);
+    const dropping = context.drop(noticeKey, 'answered_elsewhere');
+    dispatch(clearActiveCall());
+    await dropping;
+  };
+
+  /** Keeps the connection of the claimed call, from now to its end. */
+  const watch = () =>
+    watchWzzCall({
+      call: { callSid, ...target() },
+      dispatch,
+      getState,
+      stopAudioLimit: () => {
+        isTakenOver = true;
+        context.stopConnecting(callSid);
+      },
+      onAnswered: () => {
+        // Left by the phone before the reconnect, which only knows of what came after.
+        if (mustRestoreSpeaker?.()) callEngine.setSpeaker(true).catch(() => {});
+        mustRestoreSpeaker = undefined;
+      },
+      closeEnded: () => {
+        closeActive(ENDED);
+      },
+      endCall: () => {
+        // Otherwise the end could give a notice of its own.
+        context.stopConnecting(callSid);
+        context.endCall(callSid);
+      },
+    });
+
   /** For an active call whose connection could not be made. */
   const failActive = async (error: unknown) => {
     if (!isCurrent()) return;
     logError(`active ${step}`, error);
-    // Over, or answered elsewhere: a `terminate` could end someone else's call.
     if (step === 'rtc_offer' && getHttpStatus(error) === 409) {
-      context.stopConnecting(callSid);
-      const dropping = context.drop(NOTICES.gone, 'answered_elsewhere');
-      dispatch(clearActiveCall());
-      await dropping;
+      await closeActive(GONE);
       return;
     }
     // Also hangs up a session that the failed offer left open.
@@ -343,24 +388,34 @@ export const answerWzzCall = async (
 
   /** For an active call without a connection at the converter. Its time limit is already set. */
   const connectActive = async (deadline: number) => {
-    const mustRestoreSpeaker = followSpeaker(getState);
+    const stopSpeaker = followSpeaker(getState);
+    mustRestoreSpeaker = stopSpeaker;
     try {
       // The loss of the old connection would end the call.
       await context.releaseMedia();
       if (!isCurrent()) return;
       const iceServers = await fetchServers();
       if (!isCurrent()) return;
-      const isDone = await connectConverter(iceServers, isCurrent, deadline, () =>
-        context.stopConnecting(callSid),
+      const isDone = await connectConverter(
+        iceServers,
+        isCurrent,
+        deadline,
+        () => context.stopConnecting(callSid),
+        () => {
+          // A new engine session forgets them, and a reconnect may come before the end of this.
+          callEngine.setMuted(selectIsMuted(getState())).catch(() => {});
+          if (selectIsOnHold(getState())) callEngine.setHold(true).catch(() => {});
+          watch();
+        },
       );
       if (!isDone) return;
-      // A new engine session forgets them.
-      if (mustRestoreSpeaker()) await callEngine.setSpeaker(true).catch(() => {});
+      mustRestoreSpeaker = undefined;
+      if (stopSpeaker()) await callEngine.setSpeaker(true).catch(() => {});
       await keepAudioChoices(getState);
     } catch (error) {
       await failActive(error);
     } finally {
-      mustRestoreSpeaker();
+      stopSpeaker();
     }
   };
 
@@ -369,6 +424,8 @@ export const answerWzzCall = async (
    * one, so the same one is repeated, which the server answers alike.
    */
   const finishConnection = async (deadline: number) => {
+    // The watch may have found the connection lost.
+    if (!isCurrent()) return;
     try {
       if (applying) await applying;
       else if (sent) await exchange(sent, isCurrent, deadline);
@@ -444,14 +501,15 @@ export const answerWzzCall = async (
     setWebrtcConnectedHandler(null);
     isConnected = false;
     session = callEngine.session();
+    connection = callEngine.connection();
     activate();
     connectActive(Date.now() + AUDIO_LIMIT_MS);
     return { status: 'joined' };
   }
 
-  // Upstream ends a lost connection only for an active call, and the engine reports it once.
-  if (webrtcEngine.hasConnectionFailed()) return close('failed', 'terminate');
   activate();
+  // Its first report tells of a connection lost during the `accept`.
+  watch();
   if (!isPrepared) finishConnection(Date.now() + AUDIO_LIMIT_MS);
   await keepAudioChoices(getState);
   return { status: 'joined' };
