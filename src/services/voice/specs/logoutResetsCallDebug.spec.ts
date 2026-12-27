@@ -4,6 +4,7 @@ import { getAppIdentity } from '@/utils/appIdentity';
 import {
   getLastCallStats,
   isRelayForced,
+  noteReconnect,
   resetCallDebug,
   setLastCallStats,
   setRelayForced,
@@ -34,9 +35,10 @@ test('logout turns the forced relay off and forgets the statistics', () => {
   const detach = attachCallSessionCore();
   setRelayForced(true);
   setLastCallStats({ rttMs: 45 });
+  noteReconnect(1_800);
   store.dispatch({ type: 'test/anything' });
   expect(isRelayForced()).toBe(true);
-  expect(getLastCallStats()).toEqual({ rttMs: 45 });
+  expect(getLastCallStats()).toEqual({ rttMs: 45, reconnectsMs: [1_800] });
 
   store.dispatch({ type: 'auth/logout' });
   expect(getAppIdentity().isDev).toBe(true);

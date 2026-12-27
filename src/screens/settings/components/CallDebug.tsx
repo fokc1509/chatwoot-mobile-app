@@ -23,6 +23,9 @@ const routeOf = ({ localCandidate, remoteCandidate, protocol, relayProtocol }: C
   return protocol ? `${route} (${protocol})` : route;
 };
 
+const reconnectsOf = (durations: number[]) =>
+  `${durations.length} (${durations.map(ms => `${(ms / 1_000).toFixed(1)} s`).join(', ')})`;
+
 const CallDebugTools = () => {
   const tailwind = useTailwind();
   const [isForced, setIsForced] = useState(isRelayForced);
@@ -39,6 +42,9 @@ const CallDebugTools = () => {
         { key: 'LOSS', value: withUnit(stats.lossPercent, '%') },
         { key: 'JITTER', value: withUnit(stats.jitterMs, ' ms') },
         { key: 'ROUTE', value: routeOf(stats) },
+        ...(stats.reconnectsMs
+          ? [{ key: 'RECONNECTS', value: reconnectsOf(stats.reconnectsMs) }]
+          : []),
       ]
     : [];
   const rowStyle = tailwind.style('flex-row items-center justify-between py-1.5');

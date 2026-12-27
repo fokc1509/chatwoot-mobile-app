@@ -522,6 +522,7 @@
       "LOSS": "Perda",
       "JITTER": "Variação (jitter)",
       "ROUTE": "Rota",
+      "RECONNECTS": "Reconexões",
       "NO_DATA": "Nenhuma ligação medida ainda."
     },
     "APPEARANCE": "Aparência",

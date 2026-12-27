@@ -11,6 +11,8 @@ export type CallStats = {
   protocol?: string;
   /** How this device reaches the relay: udp, tcp or tls. */
   relayProtocol?: string;
+  /** From each loss until connected again; absent when there was none. */
+  reconnectsMs?: number[];
 };
 
 const toMs = (seconds: unknown) =>

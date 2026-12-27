@@ -2,7 +2,11 @@ import { useEffect } from 'react';
 
 import { useAppSelector } from '@/hooks';
 import { selectHasActiveCall } from '@/store/call/callSelectors';
-import { isCallDebugAvailable, setLastCallStats } from '@/services/voice/callDebug';
+import {
+  getLastCallStats,
+  isCallDebugAvailable,
+  setLastCallStats,
+} from '@/services/voice/callDebug';
 import { toCallStats } from '@/services/voice/callStats';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { isNativeCallsAvailable } from '@/services/voice/chatwootCalls';
@@ -42,7 +46,7 @@ export const useMediaDebugLog = () => {
           // A connection that is closing reports nothing.
           if (!stats || Object.keys(stats).length === 0) return;
           setLastCallStats(stats);
-          console.log('[call] stats', JSON.stringify(stats));
+          console.log('[call] stats', JSON.stringify(getLastCallStats()));
         })
         .catch(() => {});
     }, REPORT_INTERVAL_MS);

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { VoiceCallProvider } from '@/types';
 import type { IceServer } from '@/store/call/callTypes';
 
+import { resetReconnects } from './callDebug';
 import { MediaUnavailableError } from './callErrors';
 import {
   ensureMicrophonePermission,
@@ -76,6 +77,7 @@ const beginSession = (provider: VoiceCallProvider) => {
   activeProvider = provider;
   session += 1;
   connection += 1;
+  resetReconnects();
 };
 
 export const callEngine: CallEngine = {

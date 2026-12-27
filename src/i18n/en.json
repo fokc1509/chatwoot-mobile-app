@@ -522,6 +522,7 @@
       "LOSS": "Loss",
       "JITTER": "Jitter",
       "ROUTE": "Route",
+      "RECONNECTS": "Reconnections",
       "NO_DATA": "No call measured yet."
     },
     "APPEARANCE": "Appearance",

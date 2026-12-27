@@ -1,9 +1,14 @@
 import { callEngine } from '../callEngine';
+import { getLastCallStats, noteReconnect, resetCallDebug } from '../callDebug';
 import { webrtcEngine } from '../webrtcEngine';
 import { twilioDisconnect } from '@/services/voice/chatwootCalls';
 
+jest.mock('@/utils/appIdentity', () => ({ getAppIdentity: () => ({ isDev: true }) }));
 jest.mock('../webrtcEngine', () => ({
   webrtcEngine: {
+    createOffer: jest.fn(async () => 'v=0'),
+    createAnswer: jest.fn(async () => 'v=0'),
+    replaceConnection: jest.fn(async () => 'v=0'),
     hangup: jest.fn(() => Promise.resolve()),
     abandonOpening: jest.fn(),
     setSpeaker: jest.fn(() => Promise.resolve()),
@@ -121,5 +126,29 @@ describe('callEngine.connection', () => {
     await callEngine.twilio.connect('token', {});
 
     expect(callEngine.connection()).not.toBe(before);
+  });
+});
+
+describe('the reconnects of the diagnostics', () => {
+  beforeEach(resetCallDebug);
+
+  it('are kept by a replaced connection', async () => {
+    await callEngine.whatsapp.createOffer([], { requireRelay: true });
+    noteReconnect(1_800);
+    await callEngine.whatsapp.replaceConnection([], { requireRelay: true });
+    expect(getLastCallStats()).toEqual({ reconnectsMs: [1_800] });
+    // The end of the call keeps them too, to be read afterwards.
+    await callEngine.whatsapp.hangup();
+    expect(getLastCallStats()).toEqual({ reconnectsMs: [1_800] });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['placed', () => callEngine.whatsapp.createOffer()],
+    ['received', () => callEngine.whatsapp.createAnswer('v=0')],
+    ['Twilio', () => callEngine.twilio.connect('token', {})],
+  ])('are forgotten by a new session: %s', async (_name, begin) => {
+    noteReconnect(1_800);
+    await begin();
+    expect(getLastCallStats()).toBeNull();
   });
 });

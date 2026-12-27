@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { getLastCallStats, resetCallDebug } from '@/services/voice/callDebug';
+import { getLastCallStats, noteReconnect, resetCallDebug } from '@/services/voice/callDebug';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { getAppIdentity } from '@/utils/appIdentity';
 
@@ -120,6 +120,17 @@ it('forgets the previous call when a new one starts', async () => {
   expect(getLastCallStats()).toBeNull();
 });
 
+it('logs the reconnects, those made while ringing included', async () => {
+  noteReconnect(1_800);
+  await render(true);
+  noteReconnect(2_400);
+  await pass(5_000);
+  const stats = { ...STATS, reconnectsMs: [1_800, 2_400] };
+  expect(log).toHaveBeenCalledWith('[call] stats', JSON.stringify(stats));
+  expect(log.mock.calls.flat().join()).toContain('"reconnectsMs":[1800,2400]');
+  expect(getLastCallStats()).toEqual(stats);
+});
+
 it('ignores a report that arrives after the call', async () => {
   let arrive!: (report: unknown) => void;
   rawStats.mockReturnValue(new Promise(resolve => (arrive = resolve)));
@@ -134,6 +145,7 @@ it('ignores a report that arrives after the call', async () => {
 it.each([true, false])('reads nothing in production (debug build: %s)', async isDebug => {
   useVariant(false);
   setDebugBuild(isDebug);
+  noteReconnect(1_800);
   await render(true);
   await pass(20_000);
   expect(rawStats).not.toHaveBeenCalled();

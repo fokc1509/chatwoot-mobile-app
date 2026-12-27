@@ -4,7 +4,9 @@ import {
   getLastCallStats,
   isCallDebugAvailable,
   isRelayForced,
+  noteReconnect,
   resetCallDebug,
+  resetReconnects,
   setLastCallStats,
   setRelayForced,
   wzzOfferOptions,
@@ -40,9 +42,28 @@ describe('in the dev variant', () => {
     expect(getLastCallStats()).toBeNull();
   });
 
+  it('adds the reconnects to the statistics', () => {
+    noteReconnect(1_800);
+    expect(getLastCallStats()).toEqual({ reconnectsMs: [1_800] });
+    setLastCallStats({ rttMs: 45 });
+    noteReconnect(2_400);
+    expect(getLastCallStats()).toEqual({ rttMs: 45, reconnectsMs: [1_800, 2_400] });
+    // The first figures of a call that reconnected while ringing.
+    setLastCallStats(null);
+    expect(getLastCallStats()).toEqual({ reconnectsMs: [1_800, 2_400] });
+  });
+
+  it('forgets the reconnects alone when a session starts', () => {
+    setLastCallStats({ rttMs: 45 });
+    noteReconnect(1_800);
+    resetReconnects();
+    expect(getLastCallStats()).toEqual({ rttMs: 45 });
+  });
+
   it('forgets everything on a reset', () => {
     setRelayForced(true);
     setLastCallStats({ rttMs: 45 });
+    noteReconnect(1_800);
     resetCallDebug();
     expect(isRelayForced()).toBe(false);
     expect(getLastCallStats()).toBeNull();
@@ -69,6 +90,7 @@ describe('in the production variant', () => {
     expect(wzzOfferOptions()).toEqual({ requireRelay: true });
     expect(getLastCallStats()).toBeNull();
     setLastCallStats({ rttMs: 99 });
+    noteReconnect(1_800);
     useVariant(true);
     expect(isRelayForced()).toBe(false);
     expect(getLastCallStats()).toEqual({ rttMs: 45 });

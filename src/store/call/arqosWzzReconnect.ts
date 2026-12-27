@@ -4,7 +4,7 @@ import i18n from '@/i18n';
 import { isUnsettledRtcRequest } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { fixAnswerSetup } from '@/services/voice/arqos/arqosOutbound';
-import { wzzOfferOptions } from '@/services/voice/callDebug';
+import { noteReconnect, wzzOfferOptions } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import { watchNetwork, type NetworkState } from '@/services/voice/networkChanges';
@@ -142,6 +142,7 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
   const finish = async () => {
     log('done');
     const lostAt = loss ? loss.deadline - RECONNECT_LIMIT_MS : Date.now();
+    noteReconnect(Date.now() - lostAt);
     const mustRestoreSpeaker = endLoss();
     // Not `keepAudioChoices`: the store may still show a speaker that the user has just left.
     await callEngine.setMuted(selectIsMuted(getState())).catch(() => {});

@@ -1,6 +1,7 @@
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
 
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import { getLastCallStats, resetCallDebug } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import { watchNetwork, type NetworkState } from '@/services/voice/networkChanges';
@@ -17,6 +18,8 @@ import { followSpeaker } from '../arqosSpeaker';
 import { stopWatchingWzzCall, watchWzzCall } from '../arqosWzzReconnect';
 import calls, { addCall, removeCall, setAudioRoute, setMuted, setOnHold } from '../callSlice';
 
+let mockIsDev = true;
+jest.mock('@/utils/appIdentity', () => ({ getAppIdentity: () => ({ isDev: mockIsDev }) }));
 jest.mock('@/utils/toastUtils', () => ({ showToast: jest.fn() }));
 let mockUuids = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => `offer-${++mockUuids}`) }));
@@ -154,6 +157,8 @@ const expectEndedOnce = (test: Test) => {
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['setImmediate'] });
   jest.clearAllMocks();
+  mockIsDev = true;
+  resetCallDebug();
   steps = [];
   const step =
     <T>(name: string, value: T) =>
@@ -601,6 +606,59 @@ describe('an attempt', () => {
     await wait(30_000);
     expect(engine.replaceConnection).not.toHaveBeenCalled();
     expectNothingEnded(test);
+  });
+});
+
+describe('the diagnostics', () => {
+  const reconnects = () => getLastCallStats()?.reconnectsMs;
+
+  it('count each reconnect from its loss', async () => {
+    await build();
+    report('disconnected');
+    await wait(2_500);
+    expect(reconnects()).toBeUndefined();
+    report('connected');
+    await wait(10_000);
+    network(CELLULAR, WIFI);
+    await wait(1_500);
+    report('connected');
+    await flush();
+    expect(reconnects()).toEqual([2_500, 1_500]);
+  });
+
+  it('count a loss with more than one attempt once', async () => {
+    await build();
+    service.rtcOffer.mockRejectedValueOnce(httpError(502));
+    report('failed');
+    await wait(3_000);
+    report('connected');
+    await flush();
+    expect(offers()).toHaveLength(2);
+    expect(reconnects()).toEqual([3_000]);
+  });
+
+  it('leave out a disconnection that was forgiven and a reconnect that failed', async () => {
+    const test = await build();
+    report('disconnected');
+    await wait(1_000);
+    report('connected');
+    await wait(1_000);
+    report('failed');
+    await wait(LIMIT);
+    expectEndedOnce(test);
+    expect(getLastCallStats()).toBeNull();
+  });
+
+  it('record nothing in production', async () => {
+    mockIsDev = false;
+    const test = await build();
+    report('failed');
+    await wait(1_000);
+    report('connected');
+    await flush();
+    expect(test.isReconnecting()).toBe(false);
+    mockIsDev = true;
+    expect(getLastCallStats()).toBeNull();
   });
 });
 

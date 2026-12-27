@@ -2,7 +2,12 @@ import React from 'react';
 import { Switch, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { isRelayForced, resetCallDebug, setLastCallStats } from '@/services/voice/callDebug';
+import {
+  isRelayForced,
+  noteReconnect,
+  resetCallDebug,
+  setLastCallStats,
+} from '@/services/voice/callDebug';
 import { getAppIdentity } from '@/utils/appIdentity';
 
 import { CallDebug } from '../CallDebug';
@@ -70,6 +75,14 @@ it('marks the values that are missing', () => {
   setLastCallStats({ lossPercent: 0 });
   render();
   expect(texts().filter((_, index) => index > 2 && index % 2 === 1)).toEqual(['–', '0%', '–', '–']);
+});
+
+it('shows the reconnects, also when nothing else was measured', () => {
+  noteReconnect(1_800);
+  noteReconnect(2_449);
+  render();
+  expect(texts().slice(-2)).toEqual([key('RECONNECTS'), '2 (1.8 s, 2.4 s)']);
+  expect(texts()).not.toContain(key('NO_DATA'));
 });
 
 it('toggles the forced relay, and still shows it when opened again', () => {

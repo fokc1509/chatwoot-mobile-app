@@ -4,6 +4,8 @@ import { getAppIdentity } from '@/utils/appIdentity';
 
 let relayForced = false;
 let lastStats: CallStats | null = null;
+// Apart from the statistics, which start again when the call becomes active.
+let reconnectsMs: number[] = [];
 
 /** The app variant, not `__DEV__`: preview builds have the tools too. */
 export const isCallDebugAvailable = () => getAppIdentity().isDev;
@@ -25,10 +27,23 @@ export const setLastCallStats = (stats: CallStats | null) => {
   if (isCallDebugAvailable()) lastStats = stats;
 };
 
-export const getLastCallStats = (): CallStats | null => (isCallDebugAvailable() ? lastStats : null);
+export const noteReconnect = (durationMs: number) => {
+  if (isCallDebugAvailable()) reconnectsMs = [...reconnectsMs, durationMs];
+};
+
+/** For every new engine session: a reconnect while ringing still counts. */
+export const resetReconnects = () => {
+  reconnectsMs = [];
+};
+
+export const getLastCallStats = (): CallStats | null => {
+  if (!isCallDebugAvailable()) return null;
+  return reconnectsMs.length > 0 ? { ...lastStats, reconnectsMs } : lastStats;
+};
 
 /** For logout: nothing passes on to the next user. */
 export const resetCallDebug = () => {
   relayForced = false;
   lastStats = null;
+  resetReconnects();
 };
