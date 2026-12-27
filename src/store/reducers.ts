@@ -30,6 +30,7 @@ import copilotSlice from '@/store/copilot/copilotSlice';
 import callSlice from '@/store/call/callSlice';
 import arqosPermissionSlice from '@/store/call/arqosPermissionSlice';
 import arqosConverterSlice from '@/store/call/arqosConverterSlice';
+import arqosReconnectSlice from '@/store/call/arqosReconnectSlice';
 import accountSlice from '@/store/account/accountSlice';
 import ligacaoSlice from '@/store/ligacao/ligacaoSlice';
 import metaTemplateSlice from '@/store/meta-template/metaTemplateSlice';
@@ -65,6 +66,7 @@ export const appReducer = combineReducers({
   calls: callSlice,
   arqosPermissions: arqosPermissionSlice,
   arqosConverters: arqosConverterSlice,
+  arqosReconnect: arqosReconnectSlice,
   account: accountSlice,
   ligacoes: ligacaoSlice,
   metaTemplates: metaTemplateSlice,

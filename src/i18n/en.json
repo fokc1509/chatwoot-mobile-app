@@ -417,6 +417,7 @@
         "NO_ANSWER": "The customer did not answer.",
         "OUTBOUND_FAILED": "Could not call from this inbox.",
         "ENDED": "The call has ended.",
+        "CONNECTION_LOST": "The call dropped because the connection was lost.",
         "PREVIOUS_ENDING": "Please wait, the previous call is still being ended.",
         "CALL_AUTHORIZED": "Call (authorized)",
         "FULL_SCREEN_TITLE": "Turn on calls on the locked screen",

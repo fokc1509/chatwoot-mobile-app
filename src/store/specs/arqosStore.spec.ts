@@ -174,3 +174,16 @@ describe('persistence of the Arqos slices', () => {
     expect(store.getState().metaTemplates).toEqual({ byInbox: {}, empreendimentos: [] });
   });
 });
+
+describe('the call that is reconnecting', () => {
+  it('is not saved, and is forgotten on logout', async () => {
+    await AsyncStorage.clear();
+    const { store, persistor } = await loadStore();
+    store.dispatch({ type: 'arqosReconnect/reconnectStarted', payload: 'wzz.1' });
+    expect(store.getState().arqosReconnect).toEqual({ callSid: 'wzz.1' });
+    await persistor.flush();
+    expect(await savedRoot()).not.toHaveProperty('arqosReconnect');
+    store.dispatch({ type: 'auth/logout' });
+    expect(store.getState().arqosReconnect).toEqual({ callSid: null });
+  });
+});

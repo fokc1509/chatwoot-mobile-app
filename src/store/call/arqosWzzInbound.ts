@@ -25,8 +25,9 @@ import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast } from '@/utils/toastUtils';
 
+import { followSpeaker } from './arqosSpeaker';
 import { keepAudioChoices, type JoinCallResult } from './callActions';
-import { selectActiveCall, selectAudioRoute, selectIsSpeakerOn } from './callSelectors';
+import { selectActiveCall } from './callSelectors';
 import { clearActiveCall, clearLocalCall, setCallActive } from './callSlice';
 import type { IceServer, LiveCall } from './callTypes';
 
@@ -133,29 +134,6 @@ export const findClaim = async (call: LiveCall, getState: () => RootState): Prom
     isOver = true;
     clearTimeout(timer);
   });
-};
-
-/**
- * Closing an engine session makes the phone leave the speaker, which reaches the store like a
- * choice of the user. Follows the route from before that; the returned function stops, and tells
- * whether the speaker must be turned on again. Only a second change of route is the user's.
- */
-const followSpeaker = (getState: () => RootState) => {
-  const wasOn = selectIsSpeakerOn(getState());
-  let fallback: string | undefined;
-  let isChosen = false;
-  const look = () => {
-    const { current } = selectAudioRoute(getState());
-    if (!fallback && current === 'speaker') return;
-    fallback ??= current;
-    if (current !== fallback) isChosen = true;
-  };
-  const timer = setInterval(look, POLL_MS);
-  return () => {
-    clearInterval(timer);
-    look();
-    return wasOn && !!fallback && !isChosen;
-  };
 };
 
 /**
