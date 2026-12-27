@@ -1,5 +1,6 @@
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
 
+import { apiService } from '@/services/APIService';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { getLastCallStats, resetCallDebug } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
@@ -28,6 +29,10 @@ jest.mock('@/services/voice/callLogger', () => ({
   callLogger: { debug: jest.fn(), reportFailure: jest.fn() },
 }));
 jest.mock('@/services/voice/networkChanges', () => ({ watchNetwork: jest.fn() }));
+jest.mock('@/services/APIService', () => ({ apiService: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@/utils/subscriptionDeviceId', () => ({
+  getSubscriptionDeviceId: jest.fn(async () => 'app:this-phone'),
+}));
 jest.mock('@/services/voice/arqos/arqosCallService', () => ({
   ArqosCallService: {
     rtcConfig: jest.fn(),
@@ -295,6 +300,7 @@ describe('an attempt', () => {
       lostAt + LIMIT,
       expect.any(Function),
       expect.stringMatching(/^offer-/),
+      expect.any(AbortSignal),
     );
     expect(engine.applyAnswer).toHaveBeenCalledWith('answer a=setup:active');
     expect(test.on.onAnswered).toHaveBeenCalledTimes(1);
@@ -410,6 +416,85 @@ describe('an attempt', () => {
     first.reject(httpError(409));
     await wait(1_500);
     expect(offers()).toHaveLength(2);
+    expectNothingEnded(test);
+  });
+
+  it.each<[string, number, (test: Test) => void]>([
+    ['another network', 2, () => network(WIFI, CELLULAR)],
+    ['no network', 1, () => network(NONE, CELLULAR)],
+    ['the end of the watch', 1, () => stopWatchingWzzCall()],
+    ['the end of the call', 1, ({ store }) => store.dispatch(removeCall(SID))],
+  ])(
+    'cancels its open request on %s, without a notice or an end',
+    async (_name, total, abandon) => {
+      const test = await build();
+      service.rtcOffer.mockImplementationOnce(
+        (...args) =>
+          new Promise((_, reject) => {
+            args[7]!.addEventListener('abort', () =>
+              reject(Object.assign(new Error('canceled'), { name: 'CanceledError' })),
+            );
+          }),
+      );
+      network(CELLULAR, WIFI);
+      await flush();
+      const signal = offers()[0][7]!;
+      expect(signal.aborted).toBe(false);
+      abandon(test);
+      // A call that is gone is only noticed at the next report.
+      report('failed');
+      expect(signal.aborted).toBe(true);
+      await wait(1_500);
+      // Not a failure to retry: only another network makes a new offer.
+      expect(offers()).toHaveLength(total);
+      expect(debug.mock.calls.flat().join()).not.toContain('failed (rtc_offer)');
+      expectNothingEnded(test);
+    },
+  );
+
+  it('goes on with the old connection, which recovers after a refused replacement', async () => {
+    const test = await build();
+    // Refuses at once, before it touches the connection.
+    engine.replaceConnection.mockImplementation(() => {
+      throw new Error('no servers');
+    });
+    report('disconnected');
+    await wait(2_000);
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+    expect(test.isReconnecting()).toBe(true);
+    report('connected');
+    await wait(30_000);
+    expect(test.isReconnecting()).toBe(false);
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+    expectNothingEnded(test);
+  });
+
+  it('repeats an offer under its id, and gives a new connection another', async () => {
+    const { ArqosCallService: real } = jest.requireActual<
+      typeof import('@/services/voice/arqos/arqosCallService')
+    >('@/services/voice/arqos/arqosCallService');
+    service.rtcOffer.mockImplementation((...args) => real.rtcOffer(...args));
+    const post = (apiService.post as jest.Mock).mockReset();
+    post.mockImplementation(async (_url, { offer_id }) => ({ data: { sdp: 'answer', offer_id } }));
+    post.mockRejectedValueOnce(httpError(502));
+    const ids = () => post.mock.calls.map(([, body]) => body.offer_id);
+    const test = await build();
+
+    network(CELLULAR, WIFI);
+    await wait(500);
+    expect(ids()).toHaveLength(2);
+    expect(ids()[1]).toBe(ids()[0]);
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+    expect(engine.applyAnswer).toHaveBeenCalledTimes(1);
+
+    network(WIFI, CELLULAR);
+    await flush();
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(2);
+    expect(ids()).toHaveLength(3);
+    expect(ids()[2]).not.toBe(ids()[0]);
+    report('connected');
+    await flush();
+    expect(test.isReconnecting()).toBe(false);
     expectNothingEnded(test);
   });
 
@@ -1210,6 +1295,18 @@ describe('audio choices', () => {
     await wait(200);
     setRoute(test, 'bluetooth');
     expect(stop()).toBe(false);
+  });
+
+  it('keep the first result of a stopped follower', async () => {
+    const test = await build();
+    setRoute(test, 'speaker');
+    const stop = followSpeaker(test.getState);
+    setRoute(test, 'earpiece');
+    await wait(200);
+    expect(stop()).toBe(true);
+    // Later changes are not of the time it followed.
+    setRoute(test, 'bluetooth');
+    expect(stop()).toBe(true);
   });
 
   it('are not touched when the call ended', async () => {

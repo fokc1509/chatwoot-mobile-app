@@ -53,11 +53,14 @@ describe('in the dev variant', () => {
     expect(getLastCallStats()).toEqual({ reconnectsMs: [1_800, 2_400] });
   });
 
-  it('forgets the reconnects alone when a session starts', () => {
+  it('forgets the previous call when a session starts', () => {
     setLastCallStats({ rttMs: 45 });
     noteReconnect(1_800);
     resetReconnects();
-    expect(getLastCallStats()).toEqual({ rttMs: 45 });
+    expect(getLastCallStats()).toBeNull();
+    // Of a call that never became active: not beside the figures of the previous one.
+    noteReconnect(2_400);
+    expect(getLastCallStats()).toEqual({ reconnectsMs: [2_400] });
   });
 
   it('forgets everything on a reset', () => {

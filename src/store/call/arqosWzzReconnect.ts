@@ -54,6 +54,8 @@ type Loss = {
 };
 type Attempt = {
   step: 'config' | 'offer' | 'rtc_offer' | 'answer' | 'connection';
+  /** Cancels its offer request, which could reach the converter after a newer one. */
+  request: AbortController;
   timer?: Timer;
 };
 
@@ -88,8 +90,10 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
   let unsubscribe = () => {};
 
   const abandonAttempt = () => {
-    clearTimeout(attempt?.timer);
+    const abandoned = attempt;
     attempt = null;
+    clearTimeout(abandoned?.timer);
+    abandoned?.request.abort();
     clearTimeout(loss?.waitTimer);
   };
 
@@ -177,7 +181,7 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
   };
 
   const connect = async ({ deadline }: Loss) => {
-    const own: Attempt = { step: 'config' };
+    const own: Attempt = { step: 'config', request: new AbortController() };
     attempt = own;
     let connection: number | undefined;
     const isWanted = () =>
@@ -196,10 +200,14 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
       }
 
       own.step = 'offer';
-      if (loss) loss.canKeepConnection = false;
-      connectionState = 'new';
+      const oldConnection = callEngine.connection();
       const offering = callEngine.whatsapp.replaceConnection(config.iceServers, wzzOfferOptions());
       connection = callEngine.connection();
+      // Still the same one after a refusal, and then it may recover.
+      if (connection !== oldConnection) {
+        if (loss) loss.canKeepConnection = false;
+        connectionState = 'new';
+      }
       const sdp = await offering;
       if (!isWanted() || isTimeOver()) return;
 
@@ -214,6 +222,7 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
         isWanted,
         // A new connection is always a new offer.
         randomUUID(),
+        own.request.signal,
       );
       if (!isWanted() || isTimeOver()) return;
 

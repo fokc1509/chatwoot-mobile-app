@@ -189,6 +189,7 @@ export class ArqosCallService {
    * the caller must give to send the same offer again on its own.
    * `deadline` (epoch ms) limits it all: no attempt starts after it or waits past it, and an
    * answer that still arrives later rejects as `unsettled`.
+   * An aborted `signal` cancels the open request, which is not repeated.
    */
   static async rtcOffer(
     inboxId: number,
@@ -198,6 +199,7 @@ export class ArqosCallService {
     deadline: number,
     canRetry: () => boolean = () => true,
     offerId: string = randomUUID(),
+    signal?: AbortSignal,
   ): Promise<string> {
     // Required here: `accept` finds the connection by the same device.
     const deviceId = await getSubscriptionDeviceId();
@@ -211,6 +213,7 @@ export class ArqosCallService {
           // Rounded up, because a timeout of 0 means no limit.
           timeout: Math.min(TIMEOUT_MS, Math.ceil(deadline - Date.now())),
           ...(accountId ? { accountId } : {}),
+          ...(signal ? { signal } : {}),
         },
       );
     const sendUntilSettled = async (attemptsLeft: number): ReturnType<typeof send> => {

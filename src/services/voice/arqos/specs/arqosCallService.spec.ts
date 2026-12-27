@@ -415,6 +415,29 @@ describe('ArqosCallService', () => {
       expect(post).toHaveBeenCalledTimes(1);
     });
 
+    it('passes on the signal it is given, and does not repeat an aborted request', async () => {
+      const controller = new AbortController();
+      const error = Object.assign(new Error('canceled'), { name: 'CanceledError' });
+      post.mockImplementationOnce(async () => {
+        controller.abort();
+        throw error;
+      });
+      const { signal } = controller;
+      const request = ArqosCallService.rtcOffer(
+        7,
+        'c1',
+        'v=0 offer',
+        5,
+        NOW + 60_000,
+        undefined,
+        undefined,
+        signal,
+      );
+      await expect(settle(request)).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][2].signal).toBe(signal);
+    });
+
     it.each([404, 409, 422, 500, 501, 505, 519, 525, 530])('does not repeat a %i', async status => {
       const error = httpError(status);
       post.mockRejectedValueOnce(error);

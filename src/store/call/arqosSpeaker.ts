@@ -30,7 +30,7 @@ export const hasLeftSpeakerSince = (time: number, connection: number): boolean =
  * Closing a call's audio makes the phone leave the speaker, which reaches the store like a choice
  * of the user. Follows the route from before that; the returned function stops, and tells whether
  * the speaker must be turned on again. The user's are any route asked for through the app, from
- * which it follows anew, and a second change of route.
+ * which it follows anew, and a second change of route. Stopping again gives the first result.
  */
 export const followSpeaker = (getState: () => RootState) => {
   let requests = callEngine.routeRequests();
@@ -54,11 +54,13 @@ export const followSpeaker = (getState: () => RootState) => {
     if (current !== fallback) isChosen = true;
   };
   const timer = setInterval(look, POLL_MS);
-  return () => {
+  const stop = () => {
     clearInterval(timer);
     look();
     if (!isWanted || isChosen || selectIsSpeakerOn(getState())) return false;
     // Not on yet, and no connection was closed since it was asked for: it is on its way.
     return wasOn || callEngine.requestedRoute()?.connection !== callEngine.connection();
   };
+  let result: boolean | undefined;
+  return () => (result ??= stop());
 };

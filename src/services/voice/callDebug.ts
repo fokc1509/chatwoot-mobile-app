@@ -31,8 +31,12 @@ export const noteReconnect = (durationMs: number) => {
   if (isCallDebugAvailable()) reconnectsMs = [...reconnectsMs, durationMs];
 };
 
-/** For every new engine session: a reconnect while ringing still counts. */
+/**
+ * For every new engine session: a reconnect while ringing still counts, but not beside the figures
+ * of the previous call.
+ */
 export const resetReconnects = () => {
+  lastStats = null;
   reconnectsMs = [];
 };
 
@@ -44,6 +48,5 @@ export const getLastCallStats = (): CallStats | null => {
 /** For logout: nothing passes on to the next user. */
 export const resetCallDebug = () => {
   relayForced = false;
-  lastStats = null;
   resetReconnects();
 };
