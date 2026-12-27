@@ -59,7 +59,8 @@ O que os builds novos trazem de nativo:
 [testada no iPhone](#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho) em 26/12/2026. A etapa 3 (ligar para o
 cliente) está pronta no app, à espera do build e do [teste](#ligar-para-o-cliente-pela-meta-teste-no-aparelho). As
 ligações pela ZuckZap (wzz) estão prontas no app; faltam o laboratório, o build e o
-[teste](#ligações-por-zuckzap-laboratório). O que falta está em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
+[teste](#ligações-por-zuckzap-laboratório). A etapa 5 (ligar pelo número alternativo da inbox) está pronta no app desde
+27/12/2026, sem [teste no aparelho](#ligações-pelo-número-alternativo-teste-no-aparelho). O que falta está em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
 
 **O que mudou no comportamento**
 
@@ -1263,6 +1264,135 @@ mudar esses valores, e a lista completa está no desenho do servidor. O app most
 Não envie o endereço do laboratório, a senha nem números de telefone.
 
 **No fim**, confirme que o app voltou ao endereço de produção (teste 4.11).
+
+## Ligações pelo número alternativo: teste no aparelho
+
+A inbox pode ter um **número alternativo** só para ligações, pela ZuckZap ou pela Meta. Quando o principal não consegue
+ligar, o app mostra uma caixa e pergunta o que fazer. O que esta etapa faz, o contrato com o servidor e as decisões
+pendentes estão em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md#etapa-5-ligar-pelo-número-alternativo).
+
+**Situação em 27/12/2026:** pronto no app, no ramo `feat/arqos-provedor-secundario`, só com testes automáticos. Nada foi
+testado em aparelho nem contra o servidor de verdade. O número alternativo vale **só para ligações**: a parte das mensagens
+(fase 2) não foi feita, e até lá uma mensagem de texto mandada a ele não aparece no app.
+
+### Antes de testar o número alternativo, nesta ordem
+
+Cada passo precisa do OK do responsável.
+
+1. **Servidor publicado** com o provedor secundário, e com o conversor da ZuckZap ligado.
+2. **Instância do número novo** criada na ZuckZap.
+3. **Build novo** deste ramo em cada celular de teste.
+4. **Número alternativo cadastrado na inbox de teste**, no painel web.
+
+**Em produção, só ative o número alternativo depois que os celulares da equipe tiverem este build:** um build antigo não
+atende a ligação que chega por ele.
+
+Use só um segundo celular **seu ou da equipe** como contato, e nunca o de um cliente. Valem os cuidados de
+[Segurança ao ligar](#segurança-ao-ligar).
+
+### Testes do número alternativo
+
+Confira cada caixa no modo claro e no escuro. Quando o teste diz que **nada foi enviado**, olhe o segundo celular: não chega
+pedido e ele não toca.
+
+**Teste 5.1 — Principal da Meta, lead que ainda não autorizou (caixa 1)**
+
+O número alternativo é da ZuckZap. A Meta limita os pedidos a cerca de um por dia para cada número: deixe "Pedir autorização"
+para o fim.
+
+1. Toque em ligar.
+   **O que deve acontecer:** aparece "O lead ainda não autorizou ligações", com três botões, e nada foi enviado.
+2. Toque no **(i)**.
+   **O que deve acontecer:** abre a explicação do número alternativo, dentro da caixa.
+3. Toque em **Cancelar**. Ligue de novo e feche tocando fora da caixa; no Android, também com o botão voltar.
+   **O que deve acontecer:** a caixa fecha, e nada foi enviado.
+4. Ligue de novo e toque em **Usar número alternativo**.
+   **O que deve acontecer:** o segundo celular toca uma vez só, mostrando o **outro número**. O som passa nos dois sentidos, e
+   a ligação fica registrada na mesma conversa.
+5. Ligue de novo e toque em **Pedir autorização**.
+   **O que deve acontecer:** chega um pedido, um só, e o app avisa. O segundo celular não toca.
+6. Autorize no segundo celular e ligue de novo.
+   **O que deve acontecer:** a ligação sai pela Meta, sem caixa.
+
+**Teste 5.2 — Principal da ZuckZap com falha (caixa 3)**
+
+Peça a quem cuida do servidor para desconectar a linha principal **de teste**; depois, em outra rodada, para deixar o acesso
+dela inválido.
+
+1. Toque em ligar.
+   **O que deve acontecer:** aparece "A linha principal está desconectada do WhatsApp" ou "A linha principal está com o acesso
+   inválido".
+2. Toque em **Cancelar**.
+   **O que deve acontecer:** nada foi enviado.
+3. Ligue de novo e toque em **Usar número alternativo**.
+   **O que deve acontecer:** a ligação sai pelo outro número, com som nos dois sentidos.
+
+**Teste 5.3 — Número alternativo da Meta (caixa 2): só testes automáticos**
+
+Não há um segundo número da Meta para testar. Se um dia houver, confira:
+
+1. Na caixa 1 ou na 3, toque em **Usar número alternativo**.
+   **O que deve acontecer:** a primeira caixa fecha e abre "Ligação pela Meta". **No iPhone, confira com atenção**: a segunda
+   caixa precisa aparecer, e a tela não pode travar.
+2. Toque em **Cancelar**; em outra ligação, em **Continuar**.
+   **O que deve acontecer:** cancelar não envia nada. Continuar liga ou, sem autorização para esse número, manda o pedido e
+   avisa.
+3. Com a ZuckZap principal fora do ar, ligue.
+   **O que deve acontecer:** aparece "O serviço da linha principal está fora do ar".
+
+**Teste 5.4 — Ligação que chega pelo número alternativo**
+
+1. Com o app aberto, ligue do segundo celular para o número alternativo e atenda.
+   **O que deve acontecer:** toca, o som passa nos dois sentidos, e a ligação cai na mesma conversa.
+2. Repita com o celular **bloqueado**.
+   **O que deve acontecer:** anote o que aconteceu. Nas ligações da ZuckZap, tocar com o app fechado depende de o servidor
+   mandar o aviso ao celular.
+
+**Teste 5.5 — Troca de rede em uma ligação do número alternativo da ZuckZap**
+
+1. Ligue pelo número alternativo e, no meio da ligação, troque de Wi-Fi para 4G/5G. Depois repita com uma ligação recebida.
+   **O que deve acontecer:** o mesmo do teste 4.12: "Reconectando…", e o som volta nos dois sentidos.
+
+**Teste 5.6 — Outros casos da caixa**
+
+1. Aumente a **letra** do celular ao máximo e abra a caixa 1 com o (i) aberto.
+   **O que deve acontecer:** dá para ler tudo e alcançar todos os botões, rolando se for preciso.
+2. Toque em ligar e, enquanto espera, **abra outro painel** do app, desses que sobem de baixo da tela.
+   **O que deve acontecer:** o painel fecha, e a caixa aparece e funciona. Se não aparecer, espere alguns segundos e ligue de novo: o app não
+   pode ficar travado nem ligar sozinho.
+3. Com a caixa aberta, **receba uma ligação**; em outra vez, **saia do app** e volte.
+   **O que deve acontecer:** a caixa fecha, e nada foi enviado.
+4. Toque duas vezes seguidas em **Usar número alternativo**.
+   **O que deve acontecer:** sai uma ligação só.
+5. Abra a caixa a partir da aba **"Ligações"** e dos detalhes do contato.
+   **O que deve acontecer:** o mesmo do topo da conversa.
+
+### Limites conhecidos do número alternativo
+
+- **App recém-aberto, ainda sem a lista de inboxes:** se a resposta ao atender se perder, o app pode encerrar uma ligação em
+  que o servidor não gravou o aparelho.
+- **Recusa da Meta sem `code`, de um servidor antigo:** aparece só "Não foi possível ligar por esta inbox.".
+
+### Anote o resultado do número alternativo
+
+| Teste | O que conferir                                            | Passou? | Hora | O que apareceu |
+| ----- | --------------------------------------------------------- | ------- | ---- | -------------- |
+| 5.1   | Caixa 1 e o (i), no claro e no escuro                     |         |      |                |
+| 5.1   | Cancelar e tocar fora: nada enviado                       |         |      |                |
+| 5.1   | Usar número alternativo: toca uma vez, som nos dois lados |         |      |                |
+| 5.1   | Pedir autorização: chega um pedido só                     |         |      |                |
+| 5.1   | Já autorizado: liga sem caixa                             |         |      |                |
+| 5.2   | Linha principal desconectada                              |         |      |                |
+| 5.2   | Linha principal com acesso inválido                       |         |      |                |
+| 5.3   | Alternativo da Meta: só testes automáticos                | —       | —    | —              |
+| 5.4   | Recebida pelo alternativo, app aberto                     |         |      |                |
+| 5.4   | Recebida pelo alternativo, celular bloqueado              |         |      |                |
+| 5.5   | Troca de rede: ligação feita e ligação recebida           |         |      |                |
+| 5.6   | Letra grande                                              |         |      |                |
+| 5.6   | Outro painel aberto                                       |         |      |                |
+| 5.6   | Ligação que chega e saída do app com a caixa aberta       |         |      |                |
+| 5.6   | Toque duplo                                               |         |      |                |
+| 5.6   | Pela aba "Ligações" e pelos detalhes do contato           |         |      |                |
 
 ## Onde fica cada coisa
 

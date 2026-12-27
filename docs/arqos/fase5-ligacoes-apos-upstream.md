@@ -1,16 +1,16 @@
 # Fase 5 (ligações no app): o que falta depois da atualização
 
-Data: 25/12/2026; situação atualizada em 26/12/2026. A fase 5 é o corretor receber e fazer ligações dentro do app Arqos Atendimento.
+Data: 25/12/2026; situação atualizada em 27/12/2026. A fase 5 é o corretor receber e fazer ligações dentro do app Arqos Atendimento.
 
 **Resumo:** o app oficial 4.11.7, já juntado ao nosso, traz as telas de ligação, o toque com celular bloqueado e o
 áudio. Mas ele fala com o sistema de ligações do Chatwoot, e a Arqos usa outro, feito em casa. A etapa 1 ligou as telas
 prontas ao nosso servidor para **receber ligações da Meta com o app aberto**, e a etapa 2, para **tocar com o app
 fechado**: as duas passaram no teste no iPhone. A etapa 3, **ligar para o cliente**, está pronta no app e espera um build
 novo e o teste. A etapa 4, **ligações pela ZuckZap (wzz)** com o app aberto, foi testada no laboratório, em um
-iPhone; a troca de rede no meio dessas ligações está pronta no app e falta testar no aparelho. Depois falta validar no
-Android.
+iPhone; a troca de rede no meio dessas ligações está pronta no app e falta testar no aparelho. A etapa 5, **ligar pelo
+número alternativo da inbox**, está pronta no app e ainda não foi testada em aparelho. Depois falta validar no Android.
 
-## Situação em 26/12/2026
+## Situação em 27/12/2026
 
 | Etapa                             | Situação                                                                                         |
 | --------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -19,6 +19,7 @@ Android.
 | 3. Ligar para o cliente pela Meta | Pronta no app; **faltam o build e o teste no aparelho**                                          |
 | 4. ZuckZap (wzz), app aberto      | **Testada no laboratório, no iPhone, em 26/12/2026**; falta o Android                            |
 | 4. Troca de rede na ligação wzz   | Pronta no app; **falta testar no aparelho**                                                      |
+| 5. Número alternativo da inbox    | Pronta no app, só com testes automáticos; **faltam o servidor, o build e o teste no aparelho**   |
 | Demais                            | Não começadas; veja "Etapas que faltam"                                                          |
 
 ### Etapa 1: app aberto
@@ -179,7 +180,8 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 #### O que fica fora da etapa 4
 
 - **Tocar com o app fechado:** o servidor ainda não manda push de ligação da wzz.
-- **Linha da ZuckZap acoplada a uma inbox da Meta**, e a convivência das duas na mesma inbox.
+- **Linha da ZuckZap acoplada a uma inbox da Meta**, e a convivência das duas na mesma inbox. (Feito na etapa 5, só para
+  ligações.)
 - **Áudio PCM direto no app:** é o plano B, se o conversor for reprovado no teste.
 
 #### Adiados nas revisões da etapa 4
@@ -229,6 +231,82 @@ Nada desta parte foi testado em aparelho. O teste precisa do laboratório do ser
 - **Sem rede aos 20 s:** o `terminate` não sai do celular. O app fecha a tela, e o conversor desliga em 30 s: conferir se o
   lado do contato termina sozinho.
 
+### Etapa 5: ligar pelo número alternativo
+
+Pronta no app em 27/12/2026, no ramo `feat/arqos-provedor-secundario`, sem mudança nas partes nativas. **Só tem testes
+automáticos: nada desta etapa rodou em aparelho nem contra o servidor de verdade.** O roteiro está em
+[desenvolvimento.md](desenvolvimento.md#ligações-pelo-número-alternativo-teste-no-aparelho) e o desenho, em
+[2026-12-27-arqos-provedor-secundario-design.md](../superpowers/specs/2026-12-27-arqos-provedor-secundario-design.md).
+
+A inbox pode ter um segundo número só para ligações, o **número alternativo**, pela Meta ou pela ZuckZap. Ele é cadastrado
+no painel web. O que a etapa 5 faz no app:
+
+- toda ligação começa pelo número principal. O alternativo só é usado depois que o corretor escolhe em uma caixa;
+- **caixa 1, o lead ainda não autorizou ligações pela Meta:** oferece pedir autorização, usar o número alternativo ou
+  cancelar. O (i) explica o que é o número alternativo. Se o lead já tinha autorizado, "Pedir autorização" liga na hora;
+- **caixa 2, o número alternativo é da Meta:** avisa que a ligação sai pela Meta e precisa da autorização do lead, e
+  pergunta se continua;
+- **caixa 3, a linha principal da ZuckZap falhou** (desconectada, com o acesso inválido ou, se o alternativo for da Meta,
+  com o serviço fora do ar): oferece o número alternativo;
+- fechar uma caixa não manda nada ao lead e não liga. A caixa também fecha, sem mandar nada, se chegar uma ligação, se o
+  app sair da frente ou se o corretor sair da conta;
+- toca e atende a ligação que chega pelo número alternativo, e a mantém em uma troca de rede quando ele é da ZuckZap;
+- guarda a autorização do lead separada para cada número. O telefone verde no topo da conversa vale só para o principal;
+- vale no topo da conversa, nos detalhes do contato e na aba "Ligações".
+
+Quem decide oferecer o número alternativo é o servidor: a caixa só aparece quando a resposta traz `alternate`. Inbox sem
+número alternativo, ou servidor antigo, funciona como antes.
+
+#### O que o app usa do contrato
+
+O contrato em vigor é a seção 4 do desenho do servidor, no repositório `cw-arqos`:
+`docs/superpowers/specs/2026-12-27-provedor-secundario-design.md`. Os textos combinados e o rascunho anterior estão em
+[contratos/](contratos/). `line` é `primary` (o número principal) ou `secondary` (o alternativo); ausente, vale `primary`.
+
+| Onde                                                       | Campos que o app usa                                                                                                                                |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbox, em `whatsapp_calling_config`                        | `secondary: { provider, enabled }`. O app não lê `offer_alternate`: com a opção desligada, o servidor não manda `alternate`                         |
+| `GET inboxes/:id/whatsapp_calls/rtc_config`                | Manda `line=secondary` para o conversor do número alternativo; sem `line`, é o do principal                                                         |
+| `POST conversations/:id/whatsapp_calls/connect`            | Manda `line`, `supports_alternate: true`, `device_id` e, só na Meta, `sdp`                                                                          |
+| Resposta 200 do `connect`                                  | `call_id`, `inbox_id`, `line`, `provider` e `pickup_event`. Se `line` ou `provider` não forem os pedidos, o app encerra a ligação e avisa           |
+| Resposta 202 do `connect`                                  | `permission_requested`, `line` e `alternate: { line, provider }`. Com `alternate`, nada foi mandado ao lead; sem ele, o servidor já tentou o pedido |
+| Recusa do `connect`                                        | `code`, `dialed`, `alternate` e `error`. Um `code` conhecido usa o texto do app; um desconhecido, o de `error`; sem os dois, o aviso genérico       |
+| `POST conversations/:id/whatsapp_calls/request_permission` | Manda `line`; lê `permission_requested` e `permission_status` (`requested` ou `approved`) e, na recusa, `code` e `error`                            |
+| `whatsapp_call.incoming` e `whatsapp_calls/pending`        | `line` e `provider`, que é o da linha da ligação                                                                                                    |
+| `whatsapp_call.permission_update`                          | `line`                                                                                                                                              |
+
+`rtc_offer`, `accept`, `pre_accept`, `pass`, `terminate` e `status` não mudaram. O app nunca repete o `connect` nem o pedido
+de autorização por conta própria.
+
+#### Ordem para liberar
+
+1. Publicar o servidor.
+2. Criar a instância do número novo na ZuckZap.
+3. Instalar o build novo do app nos celulares.
+4. Cadastrar o número alternativo na inbox de teste e seguir o roteiro.
+
+**Em produção, só ative o número alternativo depois que os celulares tiverem o build novo:** um build antigo não atende a
+ligação que chega por ele. Publicar o servidor, gerar o build e ativar o número precisam do OK do dono.
+
+#### O que fica fora da etapa 5
+
+- **Mensagens pelo número alternativo (fase 2): não foi feita.** Até lá, uma mensagem de texto mandada ao número alternativo
+  não aparece no app;
+- **Cadastrar o número alternativo pelo app:** só no painel web.
+
+#### Limites conhecidos da etapa 5
+
+- **App recém-aberto, ainda sem a lista de inboxes:** se a resposta ao atender se perder, vale a regra antiga, e o app pode
+  encerrar uma ligação em que o servidor não gravou o aparelho;
+- **Recusa da Meta sem `code`, de um servidor antigo:** aparece só o aviso genérico, sem o motivo.
+
+#### Decisões pendentes do Felipe
+
+- **Aviso depois de pedir autorização.** Hoje o app diz "Pedido de permissão enviado ao cliente. Você será avisado quando
+  ele autorizar."; o arquivo de textos diz "Pedido de autorização enviado ao lead.". Qual fica?
+- **Nome do (i) para o leitor de tela:** está "Sobre o número alternativo", que não veio do arquivo de textos.
+- **Falha da Meta por outro motivo que não a autorização:** hoje o app só avisa. Deve oferecer o número alternativo?
+
 ### A resolver antes de liberar aos corretores
 
 Vindos da etapa 1:
@@ -262,9 +340,10 @@ Os itens são os da tabela em "O que falta".
 3. **Terminar os testes da etapa 4 (wzz) no laboratório:** seguir os testes 4.12 a 4.18 do roteiro no iPhone, e o roteiro
    todo no Android, com um build novo e o laboratório ligado de novo. A etapa 4 troca o áudio nativo do item 4, que fica como
    plano B. Depois vem o toque com o app fechado.
-4. **Validar no Android**, incluindo a tela cheia e os limites de bateria dos fabricantes (item 5).
-5. **Resolver os itens adiados** da lista acima.
-6. **Conferir quem a roleta chama com o app fechado:** o corretor do time só é chamado se o servidor o considerar online
+4. **Testar a etapa 5:** seguir a "Ordem para liberar" e o roteiro dela.
+5. **Validar no Android**, incluindo a tela cheia e os limites de bateria dos fabricantes (item 5).
+6. **Resolver os itens adiados** da lista acima.
+7. **Conferir quem a roleta chama com o app fechado:** o corretor do time só é chamado se o servidor o considerar online
    (item 9a).
 
 O restante deste documento é o levantamento feito **antes** da etapa 1; as notas indicam o que mudou de mais importante. Onde
@@ -273,7 +352,7 @@ ele divergir desta seção, vale esta seção.
 **Como ler este documento**
 
 - Foi feito lendo código. Nenhuma ligação foi testada em aparelho, e a configuração de produção não foi consultada.
-- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, a 3, em `feat/arqos-ligacoes-ajustes`, e a 4, em `feat/arqos-ligacoes-zuckzap` e `feat/arqos-ligacoes-zuckzap-rede`). "Servidor" é o `cw-arqos` na versão
+- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, a 3, em `feat/arqos-ligacoes-ajustes`, a 4, em `feat/arqos-ligacoes-zuckzap` e `feat/arqos-ligacoes-zuckzap-rede`, e a 5, em `feat/arqos-provedor-secundario`). "Servidor" é o `cw-arqos` na versão
   `v4.20.2-arqos7.27.4`, a que foi lida; todos os caminhos marcados "servidor" são dessa versão. Em 26/12/2026, a produção está na
   `v4.20.2-arqos7.30.0`.
 - "Hipótese" marca o que não dá para confirmar no código. "Não encontrei" diz o que foi procurado.
