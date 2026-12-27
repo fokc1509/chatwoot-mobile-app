@@ -1,15 +1,18 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
+import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import type { RootState } from '@/store';
 
 /** Whether the contact lets the company call them; only known for what happened with the app open. */
 export type ArqosCallPermission = 'waiting' | 'approved' | 'denied';
 
-type Target = { accountId: number; conversationDisplayId: number };
+// Without a line, the primary.
+type Target = { accountId: number; conversationDisplayId: number; line?: CallLine };
 
-// Conversation numbers repeat across accounts.
-const keyOf = ({ accountId, conversationDisplayId }: Target) =>
-  `${accountId}:${conversationDisplayId}`;
+// Conversation numbers repeat across accounts. Each line has its own number, which the contact
+// allows apart from the other.
+const keyOf = ({ accountId, conversationDisplayId, line }: Target) =>
+  `${accountId}:${conversationDisplayId}${line === 'secondary' ? ':secondary' : ''}`;
 
 const initialState: Record<string, ArqosCallPermission> = {};
 
@@ -42,7 +45,8 @@ export const selectArqosCallPermission = (
   state: RootState,
   accountId: number,
   conversationDisplayId: number,
+  line?: CallLine,
 ): ArqosCallPermission | undefined =>
-  state.arqosPermissions[keyOf({ accountId, conversationDisplayId })];
+  state.arqosPermissions[keyOf({ accountId, conversationDisplayId, line })];
 
 export default arqosPermissionSlice.reducer;

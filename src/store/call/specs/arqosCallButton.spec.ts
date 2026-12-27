@@ -122,6 +122,22 @@ describe('selectArqosCallButton', () => {
     expect(selectArqosCallButton(state, conversation(status))).toBe(expected);
   });
 
+  it.each(['waiting', 'approved', 'denied'] as const)(
+    'ignores the permission of the alternate line: %s',
+    known => {
+      const inbox = {
+        ...META,
+        whatsappCallingConfig: { provider: 'meta', secondary: { provider: 'meta', enabled: true } },
+      };
+      const only = stateWith({ inbox, permissions: { '1:42:secondary': known } });
+      expect(selectArqosCallButton(only, conversation())).toBe('idle');
+      const both = { '1:42': 'approved', '1:42:secondary': known } as const;
+      expect(selectArqosCallButton(stateWith({ inbox, permissions: both }), conversation())).toBe(
+        'approved',
+      );
+    },
+  );
+
   it('ignores the permission of the same number in another account', () => {
     const state = stateWith({ permissions: { '2:42': 'approved' } });
     expect(selectArqosCallButton(state, conversation())).toBe('idle');

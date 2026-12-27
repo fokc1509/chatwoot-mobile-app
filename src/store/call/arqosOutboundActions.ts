@@ -356,14 +356,14 @@ const watchPlaced = (
 
 /** The contact allowed or refused to be called. The user calls again on their own. */
 export const applyPermissionUpdate = (store: Store, event: ArqosPermissionUpdateEvent) => {
-  const { account_id: accountId, conversation_id: conversationDisplayId } = event;
+  const { account_id: accountId, conversation_id: conversationDisplayId, line } = event;
   const status = ({ APPROVED: 'approved', DENIED: 'denied' } as const)[event.status ?? ''];
   const state = store.getState();
   if (!status || Number(accountId) !== Number(selectCurrentUserAccountId(state))) return;
   const isWaiting =
-    selectArqosCallPermission(state, accountId, conversationDisplayId) === 'waiting';
+    selectArqosCallPermission(state, accountId, conversationDisplayId, line) === 'waiting';
   if (!isWaiting && !selectConversationById(state, conversationDisplayId)) return;
-  store.dispatch(permissionUpdated({ accountId, conversationDisplayId, status }));
+  store.dispatch(permissionUpdated({ accountId, conversationDisplayId, line, status }));
   notify(`${TEXTS}.${status === 'approved' ? 'PERMISSION_APPROVED' : 'PERMISSION_DENIED'}`);
 };
 
@@ -413,6 +413,7 @@ const place = async (
   const ring = async ({
     callId: callSid,
     inboxId: callInboxId,
+    line,
     hasPickupEvent: tellsPickup = false,
   }: Extract<ArqosConnectResult, { kind: 'ringing' }>): Promise<StartArqosCallResult> => {
     // The converter connects before the contact picks up, so its audio never counts as the pickup.
@@ -459,7 +460,7 @@ const place = async (
         keepCheckingPickup({ dispatch, getState }, callSid);
       }
     });
-    dispatch(permissionCleared(target));
+    dispatch(permissionCleared({ ...target, line }));
     dispatch(markLocalCall(callSid));
     // The system call bridge reports it to the phone from the store.
     dispatch(addCall(call));

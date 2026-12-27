@@ -33,6 +33,7 @@ export const selectArqosCallButton = (
   }
   // Only Meta asks the contact for permission.
   if (hasArqosWzzCalling(inbox)) return 'idle';
+  // Of the primary line, which every tap tries first; the alternate has no state here.
   // The conversation only tells how it was when the app loaded it.
   const permission =
     selectArqosCallPermission(state, Number(selectCurrentUserAccountId(state)), conversation.id) ??

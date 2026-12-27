@@ -19,7 +19,7 @@ import { arqosCallActions } from '../arqosCallActions';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync } from '../arqosCallSync';
 import { arqosOutboundActions, checkOutboundPickup } from '../arqosOutboundActions';
-import { selectArqosCallPermission } from '../arqosPermissionSlice';
+import { permissionRequested, selectArqosCallPermission } from '../arqosPermissionSlice';
 import { callActions } from '../callActions';
 import { addCall, clearActiveCall, clearLocalCall, removeCall, setSystemUuid } from '../callSlice';
 import { CallService } from '../callService';
@@ -434,6 +434,44 @@ describe('a contact who has to allow the call first', () => {
     arqosCallHandlers.permissionUpdate(store, { ...event, status: 'APPROVED', ...overrides });
     expect(store.getState().arqosPermissions).toEqual(before);
     expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['APPROVED', 'approved', 'PERMISSION_APPROVED'],
+    ['DENIED', 'denied', 'PERMISSION_DENIED'],
+  ])('keeps an update of the alternate line apart: %s', async (status, state, key) => {
+    await start();
+    showToast.mockClear();
+    arqosCallHandlers.permissionUpdate(store, { ...event, line: 'secondary', status });
+    expect(store.getState().arqosPermissions).toEqual({
+      '1:42': 'waiting',
+      '1:42:secondary': state,
+    });
+    expect(showToast.mock.calls).toEqual([[text(key)]]);
+  });
+
+  it('tells an update of an unknown conversation only for the line that waits', () => {
+    service.connect.mockReset();
+    const target = { accountId: 1, conversationDisplayId: 99 };
+    run(permissionRequested({ ...target, line: 'secondary' }));
+    const update = { ...event, conversation_id: 99, status: 'APPROVED' };
+    arqosCallHandlers.permissionUpdate(store, { ...update, line: 'primary' });
+    expect(showToast).not.toHaveBeenCalled();
+    arqosCallHandlers.permissionUpdate(store, { ...update, line: 'secondary' });
+    expect(store.getState().arqosPermissions).toEqual({ '1:99:secondary': 'approved' });
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['primary', { '1:42:secondary': 'waiting' }],
+    ['secondary', { '1:42': 'waiting' }],
+  ] as const)('is forgotten only for the line that rings: %s', async (line, left) => {
+    const target = { accountId: 1, conversationDisplayId: 42 };
+    run(permissionRequested(target));
+    run(permissionRequested({ ...target, line: 'secondary' }));
+    service.connect.mockReset().mockResolvedValueOnce({ ...RINGING, line });
+    await expect(start()).resolves.toBe('ringing');
+    expect(store.getState().arqosPermissions).toEqual(left);
   });
 
   it('is remembered, without a notice, when the user had given up', async () => {
