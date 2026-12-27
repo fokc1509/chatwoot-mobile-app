@@ -39,20 +39,23 @@ const Host = () => {
   return null;
 };
 
-test.each([
+test.each<[string, object, boolean, number, object?]>([
   ['an Arqos Meta inbox', ARQOS_INBOX, true, 1],
   ['an Arqos Meta inbox on a server without upstream VoIP push', ARQOS_INBOX, false, 1],
   ['an upstream calling inbox', UPSTREAM_INBOX, true, 1],
   ['an upstream calling inbox on a server without VoIP push', UPSTREAM_INBOX, false, 0],
-  ['an Arqos wzz inbox with converter', WZZ_INBOX, true, 0],
+  ['an Arqos wzz inbox with converter', WZZ_INBOX, false, 1, { '1:7': true }],
+  ['an Arqos wzz inbox without converter', WZZ_INBOX, false, 1, { '1:7': false }],
+  ['an Arqos wzz inbox not asked about yet', WZZ_INBOX, false, 1],
+  ['an Arqos wzz inbox switched off', { ...WZZ_INBOX, callingEnabled: false }, true, 0],
   ['no calling inbox', PLAIN_INBOX, true, 0],
-])('%s', async (_name, inbox, serverSupportsVoip, registrations) => {
+])('%s', async (_name, inbox, serverSupportsVoip, registrations, arqosConverters = {}) => {
   jest.clearAllMocks();
   mockServerSupportsVoip = serverSupportsVoip;
   mockState = {
     inboxes: { ids: [7], entities: { 7: { id: 7, ...inbox } } },
     auth: { user: { id: 1, account_id: 1 } },
-    arqosConverters: { '1:7': true },
+    arqosConverters,
   };
   await act(async () => {
     create(<Host />);

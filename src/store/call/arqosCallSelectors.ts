@@ -1,6 +1,10 @@
 import { createSelector } from '@reduxjs/toolkit';
 
-import { hasArqosMetaCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import {
+  hasArqosCalling,
+  hasArqosMetaCalling,
+  hasArqosWzzCalling,
+} from '@/services/voice/arqos/arqosCallMapping';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
@@ -13,9 +17,12 @@ import { selectHasConverter } from './arqosConverterSlice';
 import { selectCalls } from './callSelectors';
 import type { LiveCall } from './callTypes';
 
-/** Only for what belongs to Meta calls, such as the VoIP push; otherwise `selectHasArqosCalling`. */
-export const selectHasArqosMetaInbox = createSelector(selectAllInboxes, inboxes =>
-  inboxes.some(hasArqosMetaCalling),
+/**
+ * Some inbox takes calls by configuration, through Meta or wzz. For what prepares the phone to
+ * ring, which must not wait to learn of a converter; to call, use `selectHasArqosCalling`.
+ */
+export const selectHasArqosCallingInbox = createSelector(selectAllInboxes, inboxes =>
+  inboxes.some(hasArqosCalling),
 );
 
 /** The app can call through the inbox: with Meta, or with ZuckZap (`wzz`) and a converter. */

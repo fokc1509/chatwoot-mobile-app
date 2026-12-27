@@ -8,7 +8,7 @@ import {
   selectCallConversationId,
   selectDeclineLabelKey,
   selectHasArqosCalling,
-  selectHasArqosMetaInbox,
+  selectHasArqosCallingInbox,
   showsHoldControl,
 } from '../arqosCallSelectors';
 import type { LiveCall } from '../callTypes';
@@ -65,16 +65,16 @@ describe('calling in the app', () => {
   it.each<[string, Inbox, Record<number, boolean>, boolean, boolean]>([
     ['Meta', inbox(7, 'meta'), {}, true, true],
     ['Meta switched off', inbox(7, 'meta', false), {}, false, false],
-    ['wzz with converter', inbox(7, 'wzz'), { 7: true }, true, false],
+    ['wzz with converter', inbox(7, 'wzz'), { 7: true }, true, true],
     ['wzz switched off', inbox(7, 'wzz', false), { 7: true }, false, false],
-    ['wzz without converter', inbox(7, 'wzz'), { 7: false }, false, false],
-    ['wzz unknown', inbox(7, 'wzz'), { 8: true }, false, false],
+    ['wzz without converter', inbox(7, 'wzz'), { 7: false }, false, true],
+    ['wzz unknown', inbox(7, 'wzz'), { 8: true }, false, true],
     ['no calling', { id: 7 } as Inbox, { 7: true }, false, false],
-  ])('%s', (_, entry, converters, canCall, isMeta) => {
+  ])('%s', (_, entry, converters, canCall, isConfigured) => {
     const state = withInboxes([{ id: 1 } as Inbox, entry], converters);
     expect(canCallThroughInbox(state, entry)).toBe(canCall);
     expect(selectHasArqosCalling(state)).toBe(canCall);
-    expect(selectHasArqosMetaInbox(state)).toBe(isMeta);
+    expect(selectHasArqosCallingInbox(state)).toBe(isConfigured);
   });
 
   it('is not possible without an inbox', () => {
