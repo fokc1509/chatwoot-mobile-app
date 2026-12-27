@@ -5,6 +5,12 @@ import type { ARQOS_PICKUP } from './arqosPickupContract';
 // Call contract of the Arqos server (cw-arqos `arqos_whatsapp_calls_controller.rb`, `call_ringer.rb`).
 // Realtime events and HTTP responses both arrive with the server's snake_case keys.
 
+/** The call line of an inbox. Where the server names none, it is the primary. */
+export type CallLine = 'primary' | 'secondary';
+export type LineProvider = 'meta' | 'wzz';
+/** The line the server offers when the one asked for cannot call. */
+export type AlternateOffer = { line: CallLine; provider: LineProvider };
+
 /** `whatsapp_call.incoming`: it is this user's turn to answer. */
 export type ArqosIncomingEvent = {
   call_id: string;
@@ -15,7 +21,9 @@ export type ArqosIncomingEvent = {
   inbox_id: number;
   account_id: number;
   contact_name?: string | null;
+  // That of the call's line.
   provider?: string;
+  line?: CallLine;
   ring_seconds?: number;
 };
 
@@ -57,24 +65,50 @@ export type ArqosPermissionUpdateEvent = {
   account_id: number;
   // APPROVED or DENIED.
   status?: string;
+  line?: CallLine;
+  provider?: string;
 };
 
-/** Response of `whatsapp_calls/connect`; with 202 the server asked the contact for permission. */
+/** Response of `whatsapp_calls/connect`; with 202 the contact has to allow the call first. */
 export type ArqosConnectResponse = {
   call_id?: string;
   permission_required?: boolean;
+  permission_requested?: boolean;
   conversation_id: number;
   inbox_id: number;
+  line?: string;
   provider?: string;
+  // Not checked: see `alternateOf`.
+  alternate?: unknown;
   [ARQOS_PICKUP.responseFlag]?: boolean;
 };
 
+/** The optional fields of a line are always there when `connect` was given one. */
 export type ArqosConnectResult =
-  // `hasPickupEvent`: the server will tell when the contact picks up.
-  | { kind: 'ringing'; callId: string; inboxId: number; hasPickupEvent?: boolean }
-  // Placed without the audio of this device: the contact would hear nothing.
+  | {
+      kind: 'ringing';
+      callId: string;
+      inboxId: number;
+      line?: CallLine;
+      provider?: LineProvider;
+      // The server will tell when the contact picks up.
+      hasPickupEvent?: boolean;
+    }
+  // Placed by another line or provider, without the audio of this device: the contact would hear
+  // nothing.
   | { kind: 'other_provider'; callId: string; inboxId: number }
-  | { kind: 'permission_required'; inboxId: number };
+  | {
+      kind: 'permission_required';
+      inboxId: number;
+      line?: CallLine;
+      // The contact got the request. False with an `alternate`, which the user may prefer, or when
+      // sending it failed.
+      requested?: boolean;
+      alternate?: AlternateOffer | null;
+    };
+
+/** Answer to a request to call the contact; `approved`: they had already allowed it. */
+export type ArqosPermissionStatus = 'requested' | 'approved';
 
 /** Response of `whatsapp_calls/rtc_config`; `expires_at` in epoch seconds. */
 export type ArqosRtcConfigResponse = {

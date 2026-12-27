@@ -1,6 +1,8 @@
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { isExpiredSession, isPermissionDenied } from '@/utils/unauthorized';
 
+import type { AlternateOffer } from './arqosCallTypes';
+
 export type ArqosCallErrorKind = 'gone' | 'forbidden' | 'session' | 'failed';
 
 /** What a failed call request means to the broker. */
@@ -62,17 +64,29 @@ export const classifyArqosRtcError = (error: unknown): ArqosRtcErrorKind => {
   return classifyArqosCallError(error);
 };
 
-const errorTextOf = (error: unknown): string | undefined => {
-  const text = (error as { response?: { data?: { error?: unknown } | null } }).response?.data
-    ?.error;
-  return typeof text === 'string' ? text.trim() || undefined : undefined;
+type ErrorBody = { error?: unknown; code?: unknown; dialed?: unknown; alternate?: unknown };
+
+/** The JSON body of a failed request; empty for a gateway's page or without a response. */
+const errorBodyOf = (error: unknown): ErrorBody => {
+  const data = (error as { response?: { data?: unknown } } | null | undefined)?.response?.data;
+  return typeof data === 'object' && data !== null ? data : {};
 };
+
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' ? value.trim() || undefined : undefined;
+
+const errorTextOf = (error: unknown): string | undefined => textOf(errorBodyOf(error).error);
 
 /** The text a 422 brings to show to the user. */
 export const serverErrorText = (error: unknown): string | undefined =>
   getHttpStatus(error) === 422 ? errorTextOf(error) : undefined;
 
 const MAX_NOTICE_LENGTH = 200;
+
+const noticeTextOf = (error: unknown): string | undefined => {
+  const text = errorTextOf(error);
+  return text && text.length <= MAX_NOTICE_LENGTH ? text : undefined;
+};
 
 /**
  * The text of a ZuckZap `connect` that the server refused before dialing: 503 when all lines are
@@ -82,6 +96,38 @@ const MAX_NOTICE_LENGTH = 200;
 export const notDialedText = (error: unknown): string | undefined => {
   const status = getHttpStatus(error);
   if (status !== 502 && status !== 503) return undefined;
-  const text = errorTextOf(error);
-  return text && text.length <= MAX_NOTICE_LENGTH ? text : undefined;
+  return noticeTextOf(error);
+};
+
+/** The offer in an answer of the server, or null when this app does not know its values. */
+export const alternateOf = (value: unknown): AlternateOffer | null => {
+  const { line, provider } = (value ?? {}) as { line?: unknown; provider?: unknown };
+  if (line !== 'primary' && line !== 'secondary') return null;
+  if (provider !== 'meta' && provider !== 'wzz') return null;
+  return { line, provider };
+};
+
+/** What the server tells about a request it refused; `text` is only for an unknown `code`. */
+export type ArqosPermissionFailure = { code?: string; text?: string };
+
+export type ArqosConnectFailure = ArqosPermissionFailure & {
+  // Null when it is not known: the contact's phone may ring.
+  dialed: boolean | null;
+  alternate: AlternateOffer | null;
+};
+
+/** Why `requestPermission` failed. */
+export const permissionFailure = (error: unknown): ArqosPermissionFailure => ({
+  code: textOf(errorBodyOf(error).code),
+  text: noticeTextOf(error),
+});
+
+/** Why `connect` failed, and the line the server offers instead. */
+export const connectFailure = (error: unknown): ArqosConnectFailure => {
+  const { dialed, alternate } = errorBodyOf(error);
+  return {
+    ...permissionFailure(error),
+    dialed: typeof dialed === 'boolean' ? dialed : null,
+    alternate: alternateOf(alternate),
+  };
 };

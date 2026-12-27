@@ -4,7 +4,9 @@ import {
   classifyArqosCallError,
   classifyArqosConnectError,
   classifyArqosRtcError,
+  connectFailure,
   notDialedText,
+  permissionFailure,
   serverErrorText,
 } from '../arqosCallErrors';
 
@@ -99,5 +101,99 @@ describe('notDialedText', () => {
     ['a network error', new Error('Network Error'), undefined],
   ])('%s', (_name, error, expected) => {
     expect(notDialedText(error)).toBe(expected);
+  });
+});
+
+const HTML = '<html>Service Unavailable</html>';
+const UNREADABLE: [string, unknown][] = [
+  ['an HTML page', httpError(503, HTML)],
+  ['no body', httpError(502)],
+  ['a null body', httpError(502, null)],
+  ['values that are not text', httpError(422, { error: { a: 1 }, code: 7 })],
+  ['blank values', httpError(422, { error: '  ', code: ' ' })],
+  ['a network error', new Error('Network Error')],
+  ['no error value', undefined],
+];
+
+describe('connectFailure', () => {
+  const WZZ = { line: 'secondary', provider: 'wzz' };
+  const META = { line: 'secondary', provider: 'meta' };
+
+  it.each<[string, number, boolean | null, object | null]>([
+    ['line_token_invalid', 422, false, null],
+    ['line_disconnected', 422, false, WZZ],
+    ['provider_unreachable', 422, false, META],
+    ['dial_unconfirmed', 422, null, null],
+    ['call_in_progress', 422, false, null],
+    ['calls_disabled', 422, false, null],
+    ['line_changed', 422, false, null],
+    ['provider_error', 422, false, null],
+    ['lines_busy', 503, false, WZZ],
+  ])('reads %s', (code, status, dialed, alternate) => {
+    const body = { error: ' Sem linha ', code, dialed, line: 'primary', alternate };
+    expect(connectFailure(httpError(status, body))).toEqual({
+      code,
+      dialed,
+      alternate,
+      text: 'Sem linha',
+    });
+  });
+
+  it('tells that the call was dialed', () => {
+    expect(connectFailure(httpError(422, { dialed: true })).dialed).toBe(true);
+  });
+
+  it('reads the text alone of an older server', () => {
+    expect(connectFailure(httpError(422, { error: 'Sem linha' }))).toEqual({
+      dialed: null,
+      alternate: null,
+      text: 'Sem linha',
+    });
+  });
+
+  it.each([
+    [200, 'x'.repeat(200)],
+    [201, undefined],
+  ])('reads a text of %i characters if it fits a notice', (length, expected) => {
+    expect(connectFailure(httpError(422, { error: 'x'.repeat(length) })).text).toBe(expected);
+  });
+
+  it.each([
+    ['an unknown line', { line: 'third', provider: 'wzz' }],
+    ['an unknown provider', { line: 'secondary', provider: 'twilio' }],
+    ['no line', { provider: 'wzz' }],
+    ['no provider', { line: 'secondary' }],
+    ['text', 'secondary'],
+    ['a list', ['secondary', 'wzz']],
+  ])('offers no alternate given %s', (_name, alternate) => {
+    expect(connectFailure(httpError(422, { code: 'line_disconnected', alternate }))).toEqual({
+      code: 'line_disconnected',
+      dialed: null,
+      alternate: null,
+    });
+  });
+
+  it.each(UNREADABLE)('knows nothing from %s', (_name, error) => {
+    expect(connectFailure(error)).toEqual({ dialed: null, alternate: null });
+  });
+
+  it('does not take a value that is not true or false as dialed or not', () => {
+    expect(connectFailure(httpError(422, { dialed: 'false' })).dialed).toBeNull();
+  });
+});
+
+describe('permissionFailure', () => {
+  it.each(['permission_rate_limited', 'permission_request_failed', 'line_changed'])(
+    'reads %s',
+    code => {
+      expect(permissionFailure(httpError(422, { code, error: 'Aguarde.' }))).toEqual({
+        code,
+        text: 'Aguarde.',
+      });
+    },
+  );
+
+  it.each(UNREADABLE)('knows nothing from %s', (_name, error) => {
+    expect(permissionFailure(error)).toEqual({});
   });
 });

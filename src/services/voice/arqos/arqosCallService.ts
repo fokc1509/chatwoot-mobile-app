@@ -4,18 +4,20 @@ import { apiService, type AccountScopedRequestConfig } from '@/services/APIServi
 import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
-import { isUnsettledRtcRequest } from './arqosCallErrors';
+import { alternateOf, isUnsettledRtcRequest } from './arqosCallErrors';
 import { ARQOS_RTC_CALL_STATES } from './arqosCallTypes';
 import type {
   ArqosCallState,
   ArqosConnectResponse,
   ArqosConnectResult,
   ArqosPendingCall,
+  ArqosPermissionStatus,
   ArqosRtcCallState,
   ArqosRtcConfig,
   ArqosRtcConfigResponse,
   ArqosRtcOfferResponse,
   ArqosRtcState,
+  CallLine,
 } from './arqosCallTypes';
 import { ARQOS_PICKUP } from './arqosPickupContract';
 
@@ -44,12 +46,14 @@ const rtcConfigs = new Map<string, RtcConfigEntry>();
 const requestRtcConfig = async (
   inboxId: number,
   accountId: number,
+  line: CallLine,
 ): Promise<{ config: ArqosRtcConfig; validUntil: number }> => {
   const { data } = await apiService
     .get<ArqosRtcConfigResponse>(`inboxes/${inboxId}/whatsapp_calls/rtc_config`, {
       ...OPT_OUT,
       timeout: TIMEOUT_MS,
       accountId,
+      ...(line === 'secondary' ? { params: { line } } : {}),
     } as AccountScopedRequestConfig)
     .catch(error => {
       // A server without the route has no converter.
@@ -91,14 +95,24 @@ const postCallAction = async (
   return response.data;
 };
 
+type ConnectOptions = {
+  // Only for Meta; without it the call goes through ZuckZap, whose offer goes later.
+  sdp?: string;
+  line: CallLine;
+  accountId: number;
+};
+
+/** Without a `line`, for callers that do not know lines: they could not show an alternate. */
 const postConnect = async (
   conversationDisplayId: number,
-  body: { sdp?: string },
-  provider: 'meta' | 'wzz',
-  accountId: number,
+  { sdp, line, accountId }: Omit<ConnectOptions, 'line'> & { line?: CallLine },
 ): Promise<ArqosConnectResult> => {
+  const provider = sdp === undefined ? 'wzz' : 'meta';
   // With it, the server checks for a free line of the converter before it dials.
-  const payload = await withDeviceId(body);
+  const payload = await withDeviceId({
+    ...(line ? { line, supports_alternate: true } : {}),
+    ...(sdp === undefined ? {} : { sdp }),
+  });
   // Never repeated: an older server could dial twice.
   const { data, status } = await apiService.post<ArqosConnectResponse>(
     `conversations/${conversationDisplayId}/whatsapp_calls/connect`,
@@ -106,13 +120,29 @@ const postConnect = async (
     { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
   );
   if (status === 202 || data.permission_required) {
-    return { kind: 'permission_required', inboxId: data.inbox_id };
+    const result = { kind: 'permission_required', inboxId: data.inbox_id } as const;
+    if (!line) return result;
+    return {
+      ...result,
+      line: data.line === 'secondary' ? 'secondary' : 'primary',
+      // An older server does not say it: it always sends the request. With an alternate, even one
+      // this app does not know, nothing was sent.
+      requested: data.permission_requested ?? !data.alternate,
+      alternate: alternateOf(data.alternate),
+    };
   }
   if (!data.call_id) throw new Error('The server returned no call id');
   const call = { callId: data.call_id, inboxId: data.inbox_id };
-  if (data.provider !== provider) return { kind: 'other_provider', ...call };
+  // An older server ignores the line and calls by the primary.
+  const isOtherLine = line !== undefined && (data.line ?? 'primary') !== line;
+  if (isOtherLine || data.provider !== provider) return { kind: 'other_provider', ...call };
   const hasPickupEvent = data[ARQOS_PICKUP.responseFlag] === true;
-  return { kind: 'ringing', ...call, ...(hasPickupEvent ? { hasPickupEvent } : {}) };
+  return {
+    kind: 'ringing',
+    ...call,
+    ...(line ? { line, provider } : {}),
+    ...(hasPickupEvent ? { hasPickupEvent } : {}),
+  };
 };
 
 /**
@@ -144,33 +174,72 @@ export class ArqosCallService {
     return { ...data.additional_attributes, inbox_id: data.inbox_id };
   }
 
-  /** Calls the contact of a conversation (its display id) with this device's SDP offer. */
+  /** @deprecated Calls by Meta without naming a line. */
   static async connect(
     conversationDisplayId: number,
     sdp: string,
     accountId: number,
+  ): Promise<ArqosConnectResult>;
+  /**
+   * Calls the contact of a conversation (its display id) by a line of the inbox: by Meta with this
+   * device's SDP offer, by ZuckZap without one, which goes later with `rtcOffer`.
+   */
+  static async connect(
+    conversationDisplayId: number,
+    options: ConnectOptions,
+  ): Promise<ArqosConnectResult>;
+  static async connect(
+    conversationDisplayId: number,
+    options: ConnectOptions | string,
+    accountId?: number,
   ): Promise<ArqosConnectResult> {
-    return postConnect(conversationDisplayId, { sdp }, 'meta', accountId);
+    return postConnect(
+      conversationDisplayId,
+      typeof options === 'string' ? { sdp: options, accountId: accountId! } : options,
+    );
   }
 
-  /** Calls the contact through ZuckZap; the offer goes later, with `rtcOffer`. */
+  /** @deprecated Calls by ZuckZap without naming a line. */
   static async connectRtc(
     conversationDisplayId: number,
     accountId: number,
   ): Promise<ArqosConnectResult> {
-    return postConnect(conversationDisplayId, {}, 'wzz', accountId);
+    return postConnect(conversationDisplayId, { accountId });
+  }
+
+  /** Asks the contact to allow calls by a line. Never repeated: each one is a message to them. */
+  static async requestPermission(
+    conversationDisplayId: number,
+    line: CallLine,
+    accountId: number,
+  ): Promise<ArqosPermissionStatus> {
+    const { data } = await apiService.post<{
+      permission_requested?: boolean;
+      permission_status?: string;
+    }>(`conversations/${conversationDisplayId}/whatsapp_calls/request_permission`, { line }, {
+      ...OPT_OUT,
+      timeout: CONNECT_TIMEOUT_MS,
+      accountId,
+    } as AccountScopedRequestConfig);
+    if (data?.permission_status === 'approved') return 'approved';
+    if (!data?.permission_requested) throw new Error('The server did not request the permission');
+    return 'requested';
   }
 
   /**
-   * The converter of an inbox and its ICE servers, kept until close to their expiry; that there is
-   * none is kept for 2 hours.
+   * The converter of an inbox's line and its ICE servers, kept until close to their expiry; that
+   * there is none is kept for 2 hours.
    */
-  static async rtcConfig(inboxId: number, accountId: number): Promise<ArqosRtcConfig> {
-    const key = `${accountId}:${inboxId}`;
+  static async rtcConfig(
+    inboxId: number,
+    accountId: number,
+    line: CallLine = 'primary',
+  ): Promise<ArqosRtcConfig> {
+    const key = `${accountId}:${inboxId}${line === 'secondary' ? ':secondary' : ''}`;
     const known = rtcConfigs.get(key);
     if (known && Date.now() < known.validUntil) return known.config;
 
-    const request = requestRtcConfig(inboxId, accountId);
+    const request = requestRtcConfig(inboxId, accountId, line);
     // While the request is open, other callers wait for it.
     const entry: RtcConfigEntry = {
       config: request.then(({ config }) => config),

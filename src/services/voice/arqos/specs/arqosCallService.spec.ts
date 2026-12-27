@@ -4,6 +4,7 @@ import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
 import { classifyArqosRtcError } from '../arqosCallErrors';
 import { ArqosCallService } from '../arqosCallService';
+import type { CallLine } from '../arqosCallTypes';
 
 jest.mock('@/services/APIService', () => ({
   apiService: { get: jest.fn(), post: jest.fn() },
@@ -203,6 +204,165 @@ describe('ArqosCallService', () => {
     });
   });
 
+  describe('connect() by a line', () => {
+    const URL = 'conversations/42/whatsapp_calls/connect';
+    const CONFIG = { ...OPT_OUT, timeout: 20_000, accountId: 5 };
+    const answer = (data: object, status = 200) =>
+      post.mockResolvedValueOnce({ status, data: { conversation_id: 42, inbox_id: 7, ...data } });
+    const byMeta = (line: CallLine) =>
+      ArqosCallService.connect(42, { sdp: 'v=0 offer', line, accountId: 5 });
+    const byWzz = (line: CallLine) => ArqosCallService.connect(42, { line, accountId: 5 });
+
+    it.each(['primary', 'secondary'] as const)('calls by the %s line of Meta', async line => {
+      answer({ call_id: 'c1', line, provider: 'meta', pickup_event: true });
+      await expect(byMeta(line)).resolves.toStrictEqual({
+        kind: 'ringing',
+        callId: 'c1',
+        inboxId: 7,
+        line,
+        provider: 'meta',
+        hasPickupEvent: true,
+      });
+      expect(post.mock.calls).toStrictEqual([
+        [URL, { line, supports_alternate: true, sdp: 'v=0 offer', device_id: DEVICE }, CONFIG],
+      ]);
+    });
+
+    it.each(['primary', 'secondary'] as const)('calls by the %s line of ZuckZap', async line => {
+      answer({ call_id: 'c1', line, provider: 'wzz' });
+      await expect(byWzz(line)).resolves.toStrictEqual({
+        kind: 'ringing',
+        callId: 'c1',
+        inboxId: 7,
+        line,
+        provider: 'wzz',
+      });
+      expect(post.mock.calls).toStrictEqual([
+        [URL, { line, supports_alternate: true, device_id: DEVICE }, CONFIG],
+      ]);
+    });
+
+    it('calls without the device when its id cannot be read', async () => {
+      readDeviceId.mockRejectedValue(new Error('no id'));
+      answer({ call_id: 'c1', line: 'secondary', provider: 'wzz' });
+      await expect(byWzz('secondary')).resolves.toMatchObject({ kind: 'ringing' });
+      expect(post.mock.calls[0][1]).toStrictEqual({ line: 'secondary', supports_alternate: true });
+    });
+
+    it('reads a call without a line, of an older server, as the primary', async () => {
+      answer({ call_id: 'c1', provider: 'meta' });
+      await expect(byMeta('primary')).resolves.toMatchObject({ kind: 'ringing', line: 'primary' });
+    });
+
+    it.each<[string, CallLine, object]>([
+      ['by the primary when it ignored the line', 'secondary', { provider: 'wzz' }],
+      ['by the line not asked for', 'primary', { line: 'secondary', provider: 'wzz' }],
+      ['by an unknown line', 'primary', { line: 'third', provider: 'wzz' }],
+      ['through another provider', 'primary', { line: 'primary', provider: 'meta' }],
+    ])('tells apart a call placed %s', async (_name, line, data) => {
+      answer({ call_id: 'c1', ...data });
+      await expect(byWzz(line)).resolves.toStrictEqual({
+        kind: 'other_provider',
+        callId: 'c1',
+        inboxId: 7,
+      });
+    });
+
+    const OFFER = { line: 'secondary', provider: 'wzz' };
+    it.each<[string, object, object]>([
+      [
+        'an older server, which sent the request',
+        { permission_required: true },
+        { line: 'primary', requested: true, alternate: null },
+      ],
+      [
+        'the request sent',
+        { line: 'primary', permission_requested: true, alternate: null },
+        { line: 'primary', requested: true, alternate: null },
+      ],
+      [
+        'the request that failed',
+        { line: 'primary', permission_requested: false, alternate: null },
+        { line: 'primary', requested: false, alternate: null },
+      ],
+      [
+        'the alternate offered, with nothing sent',
+        { line: 'primary', permission_requested: false, alternate: OFFER },
+        { line: 'primary', requested: false, alternate: OFFER },
+      ],
+      [
+        'the alternate offered without telling that nothing was sent',
+        { alternate: OFFER },
+        { line: 'primary', requested: false, alternate: OFFER },
+      ],
+      [
+        'an unknown alternate',
+        { alternate: { line: 'third', provider: 'wzz' } },
+        { line: 'primary', requested: false, alternate: null },
+      ],
+    ])('reads a 202 with %s', async (_name, data, expected) => {
+      answer(data, 202);
+      await expect(byMeta('primary')).resolves.toStrictEqual({
+        kind: 'permission_required',
+        inboxId: 7,
+        ...expected,
+      });
+    });
+
+    it('reads a 202 of the secondary', async () => {
+      answer({ line: 'secondary', permission_requested: true, alternate: null }, 202);
+      await expect(byMeta('secondary')).resolves.toMatchObject({ line: 'secondary' });
+    });
+
+    it('sends the request only once, and lets the caller handle a failure', async () => {
+      const error = { response: { status: 503 } };
+      post.mockRejectedValue(error);
+      await expect(byWzz('primary')).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a success without a call id', async () => {
+      answer({ line: 'primary', provider: 'wzz' });
+      await expect(byWzz('primary')).rejects.toThrow();
+    });
+  });
+
+  describe('requestPermission()', () => {
+    it.each(['primary', 'secondary'] as const)('asks for the %s line', async line => {
+      post.mockResolvedValueOnce({
+        data: { permission_requested: true, line, permission_status: 'requested' },
+      });
+      await expect(ArqosCallService.requestPermission(42, line, 5)).resolves.toBe('requested');
+      expect(post.mock.calls).toStrictEqual([
+        [
+          'conversations/42/whatsapp_calls/request_permission',
+          { line },
+          { ...OPT_OUT, timeout: 20_000, accountId: 5 },
+        ],
+      ]);
+    });
+
+    it.each([
+      [{ permission_requested: true, permission_status: 'approved' }, 'approved'],
+      [{ permission_requested: true }, 'requested'],
+    ])('reads %j as %s', async (data, expected) => {
+      post.mockResolvedValueOnce({ data });
+      await expect(ArqosCallService.requestPermission(42, 'primary', 5)).resolves.toBe(expected);
+    });
+
+    it.each([[{}], [''], [{ permission_requested: false }]])('rejects the body %j', async data => {
+      post.mockResolvedValueOnce({ data });
+      await expect(ArqosCallService.requestPermission(42, 'primary', 5)).rejects.toThrow();
+    });
+
+    it('sends the request only once, and lets the caller handle a failure', async () => {
+      const error = { response: { status: 422 } };
+      post.mockRejectedValue(error);
+      await expect(ArqosCallService.requestPermission(42, 'primary', 5)).rejects.toBe(error);
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('rtcConfig()', () => {
     const NOW = 1_800_000_000_000;
     const MINUTE = 60_000;
@@ -269,6 +429,34 @@ describe('ArqosCallService', () => {
       await ArqosCallService.rtcConfig(7, 6);
       await ArqosCallService.rtcConfig(8, 5);
       expect(get).toHaveBeenCalledTimes(3);
+    });
+
+    it('names only the secondary line', async () => {
+      const url = 'inboxes/7/whatsapp_calls/rtc_config';
+      const config = { ...OPT_OUT, timeout: 8_000, accountId: 5 };
+      await ArqosCallService.rtcConfig(7, 5, 'primary');
+      await ArqosCallService.rtcConfig(7, 5, 'secondary');
+      expect(get.mock.calls).toStrictEqual([
+        [url, config],
+        [url, { ...config, params: { line: 'secondary' } }],
+      ]);
+    });
+
+    it('shares the answer of the primary with callers that name no line', async () => {
+      await ArqosCallService.rtcConfig(7, 5);
+      await ArqosCallService.rtcConfig(7, 5, 'primary');
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['primary', 'secondary'],
+      ['secondary', 'primary'],
+    ] as const)('does not answer for the other line when the %s has none', async (off, on) => {
+      get.mockResolvedValueOnce({ data: { enabled: false } });
+      await expect(ArqosCallService.rtcConfig(7, 5, off)).resolves.toEqual({ enabled: false });
+      await expect(ArqosCallService.rtcConfig(7, 5, on)).resolves.toMatchObject({ enabled: true });
+      await expect(ArqosCallService.rtcConfig(7, 5, off)).resolves.toEqual({ enabled: false });
+      expect(get).toHaveBeenCalledTimes(2);
     });
 
     it('asks again after resetRtcConfig()', async () => {
