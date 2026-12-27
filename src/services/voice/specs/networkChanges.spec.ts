@@ -60,6 +60,13 @@ it('takes an undetermined connection as online', () => {
   expect(watch({ ...wifi, isConnected: null }).calls()).toEqual([[WIFI, null]]);
 });
 
+it('takes a network that it does not recognise as online', () => {
+  // As Android reports it.
+  const unrecognised = { type: 'unknown', isConnected: false, details: null };
+  expect(watch(unrecognised).calls()).toEqual([[{ type: 'unknown', isOnline: true }, null]]);
+  expect(watch(wifi, unrecognised, wifi).calls()).toEqual([[WIFI, null]]);
+});
+
 it('does not take the type unknown as a change', () => {
   const { calls } = watch(wifi, unknown, wifi, unknown, cellular);
   expect(calls()).toEqual([

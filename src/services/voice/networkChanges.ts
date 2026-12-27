@@ -18,7 +18,8 @@ export const watchNetwork = (
     // The first report may come after the end.
     if (isStopped) return;
     const before = last;
-    const isOnline = isConnected !== false;
+    // Android reports a network that it does not recognise as unknown and not connected.
+    const isOnline = isConnected !== false || type === UNKNOWN;
     const isSameOnline = before?.isOnline === isOnline;
     const now = { type: type === UNKNOWN && before && isSameOnline ? before.type : type, isOnline };
     last = now;

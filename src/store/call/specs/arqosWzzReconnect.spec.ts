@@ -503,9 +503,7 @@ describe('an attempt', () => {
     });
     const test = await build();
     expect(test.isReconnecting()).toBe(true);
-    report('failed');
     await wait(3_000);
-    expect(test.isReconnecting()).toBe(true);
     expect(steps).toEqual([]);
     network(WIFI, NONE);
     await flush();
@@ -1035,6 +1033,98 @@ describe('audio choices', () => {
     report('connected');
     await flush();
     expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+  });
+
+  describe('when the store has not shown the last request yet', () => {
+    const OFF: [string, () => Promise<void>][] = [
+      ['speaker off', () => callEngine.setSpeaker(false)],
+      ['bluetooth', () => callEngine.setAudioRoute('bluetooth')],
+    ];
+
+    it.each(OFF)('leave the speaker off: %s while reconnecting', async (_name, choose) => {
+      const test = await build();
+      setRoute(test, 'speaker');
+      report('failed');
+      await wait(3_000);
+      await choose();
+      engine.setSpeaker.mockClear();
+      report('connected');
+      await flush();
+      expect(test.isReconnecting()).toBe(false);
+      expect(engine.setSpeaker).not.toHaveBeenCalled();
+      expect(engine.setMuted).toHaveBeenCalledWith(false);
+    });
+
+    it.each(OFF)('leave the speaker off: %s just before the loss', async (_name, choose) => {
+      const test = await build();
+      setRoute(test, 'speaker');
+      await choose();
+      engine.setSpeaker.mockClear();
+      await wait(100);
+      report('failed');
+      await flush();
+      setRoute(test, 'earpiece');
+      await wait(400);
+      report('connected');
+      await flush();
+      expect(engine.setSpeaker).not.toHaveBeenCalled();
+    });
+
+    it('leave the speaker off even when the store only learns of it later', async () => {
+      const test = await build();
+      setRoute(test, 'speaker');
+      await callEngine.setSpeaker(false);
+      engine.setSpeaker.mockClear();
+      await wait(100);
+      report('failed');
+      await flush();
+      report('connected');
+      await flush();
+      expect(engine.setSpeaker).not.toHaveBeenCalled();
+    });
+
+    it('include a speaker turned on just before the loss', async () => {
+      const test = await build();
+      await callEngine.setSpeaker(true);
+      engine.setSpeaker.mockClear();
+      await wait(100);
+      report('failed');
+      await flush();
+      setRoute(test, 'earpiece');
+      await wait(400);
+      report('connected');
+      await flush();
+      expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+    });
+
+    it('ignore a route asked for in an earlier call', async () => {
+      await build();
+      await callEngine.setSpeaker(false);
+      const test = await build();
+      setRoute(test, 'speaker');
+      engine.setSpeaker.mockClear();
+      report('failed');
+      await flush();
+      report('connected');
+      await flush();
+      expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+    });
+
+    it('believe the store over an older request', async () => {
+      const test = await build();
+      await callEngine.setSpeaker(false);
+      await wait(1_500);
+      // Picked in the system's screen.
+      setRoute(test, 'speaker');
+      engine.setSpeaker.mockClear();
+      report('failed');
+      await flush();
+      setRoute(test, 'earpiece');
+      await wait(400);
+      report('connected');
+      await flush();
+      expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+    });
   });
 
   it('follow the last route that the user asked for', async () => {

@@ -15,9 +15,8 @@ import { getHttpStatus } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
 import { reconnectEnded, reconnectStarted } from './arqosReconnectSlice';
-import { followSpeaker } from './arqosSpeaker';
-import { keepAudioChoices } from './callActions';
-import { selectCalls } from './callSelectors';
+import { followSpeaker, hasLeftSpeakerSince } from './arqosSpeaker';
+import { selectCalls, selectIsMuted, selectIsOnHold, selectIsSpeakerOn } from './callSelectors';
 
 // Callbacks, so that this module does not import arqosCallActions back.
 export type WzzWatchOptions = {
@@ -77,6 +76,7 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
   const accountId = options.call.accountId ?? selectCurrentUserAccountId(getState());
   const userId = selectUserId(getState());
   const session = callEngine.session();
+  const firstConnection = callEngine.connection();
   const log = (step: string) => callLogger.debug(`reconnect: ${step}`, callSid);
 
   let isStopped = false;
@@ -141,9 +141,15 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
 
   const finish = async () => {
     log('done');
+    const lostAt = loss ? loss.deadline - RECONNECT_LIMIT_MS : Date.now();
     const mustRestoreSpeaker = endLoss();
-    if (mustRestoreSpeaker) await callEngine.setSpeaker(true).catch(() => {});
-    if (isCallCurrent()) await keepAudioChoices(getState);
+    // Not `keepAudioChoices`: the store may still show a speaker that the user has just left.
+    await callEngine.setMuted(selectIsMuted(getState())).catch(() => {});
+    if (selectIsOnHold(getState())) await callEngine.setHold(true).catch(() => {});
+    if (!isCallCurrent() || hasLeftSpeakerSince(lostAt, firstConnection)) return;
+    if (mustRestoreSpeaker || selectIsSpeakerOn(getState())) {
+      await callEngine.setSpeaker(true).catch(() => {});
+    }
   };
 
   const retryLater = () => {

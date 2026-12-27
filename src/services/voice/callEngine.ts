@@ -24,7 +24,7 @@ import {
 } from '@/services/voice/chatwootCalls';
 
 /** `earpiece` also stands for just leaving the speaker. */
-export type RouteRequest = { route: AudioRoute; connection: number };
+export type RouteRequest = { route: AudioRoute; connection: number; at: number };
 
 export type CallEngine = {
   whatsapp: {
@@ -46,7 +46,7 @@ export type CallEngine = {
   connection: () => number;
   /** How many times a route was asked for through the app. */
   routeRequests: () => number;
-  /** The last of them, and the `connection()` it was made on. */
+  /** The last of them, with the `connection()` it was made on and its time (epoch ms). */
   requestedRoute: () => RouteRequest | null;
   setMuted: (muted: boolean) => Promise<void>;
   setSpeaker: (enabled: boolean) => Promise<void>;
@@ -145,13 +145,13 @@ export const callEngine: CallEngine = {
   },
   setSpeaker: async enabled => {
     routeRequests += 1;
-    requestedRoute = { route: enabled ? 'speaker' : 'earpiece', connection };
+    requestedRoute = { route: enabled ? 'speaker' : 'earpiece', connection, at: Date.now() };
     if (activeProvider === 'twilio') nativeSetSpeakerOn(enabled);
     else await webrtcEngine.setSpeaker(enabled);
   },
   setAudioRoute: async route => {
     routeRequests += 1;
-    requestedRoute = { route, connection };
+    requestedRoute = { route, connection, at: Date.now() };
     nativeSetAudioRoute(route);
     if (Platform.OS === 'android' && !hasNativeAudioRouting() && activeProvider !== 'twilio') {
       await webrtcEngine.setSpeaker(route === 'speaker');

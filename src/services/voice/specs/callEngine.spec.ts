@@ -79,19 +79,38 @@ describe('callEngine.routeRequests', () => {
 });
 
 describe('callEngine.requestedRoute', () => {
-  it('tells the last route asked for through the app, and on which connection', async () => {
+  it('tells the last route asked for through the app, when, and on which connection', async () => {
     const connection = callEngine.connection();
+    const before = Date.now();
     await callEngine.setSpeaker(true);
-    expect(callEngine.requestedRoute()).toEqual({ route: 'speaker', connection });
+    expect(callEngine.requestedRoute()?.at).toBeGreaterThanOrEqual(before);
+    expect(callEngine.requestedRoute()?.at).toBeLessThanOrEqual(Date.now());
+    expect(callEngine.requestedRoute()).toEqual({
+      route: 'speaker',
+      connection,
+      at: expect.any(Number),
+    });
 
     await callEngine.setAudioRoute('bluetooth');
-    expect(callEngine.requestedRoute()).toEqual({ route: 'bluetooth', connection });
+    expect(callEngine.requestedRoute()).toEqual({
+      route: 'bluetooth',
+      connection,
+      at: expect.any(Number),
+    });
 
     await callEngine.setAudioRoute('speaker');
-    expect(callEngine.requestedRoute()).toEqual({ route: 'speaker', connection });
+    expect(callEngine.requestedRoute()).toEqual({
+      route: 'speaker',
+      connection,
+      at: expect.any(Number),
+    });
 
     await callEngine.setSpeaker(false);
-    expect(callEngine.requestedRoute()).toEqual({ route: 'earpiece', connection });
+    expect(callEngine.requestedRoute()).toEqual({
+      route: 'earpiece',
+      connection,
+      at: expect.any(Number),
+    });
   });
 });
 
