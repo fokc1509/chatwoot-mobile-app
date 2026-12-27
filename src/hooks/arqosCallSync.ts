@@ -2,12 +2,18 @@ import { AppState, AppStateStatus } from 'react-native';
 
 import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
-import { hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { wzzLines } from '@/services/voice/arqos/arqosCallMapping';
 import { selectHasArqosCalling, selectHasRingingArqosCall } from '@/store/call/arqosCallSelectors';
 import { arqosCallSync } from '@/store/call/arqosCallSync';
 import { probeConverters } from '@/store/call/arqosConverter';
 import { selectHasConverter } from '@/store/call/arqosConverterSlice';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+
+/** The wzz lines of all inboxes; `key` tells them apart. */
+const wzzLinesOf = (inboxes: ReturnType<typeof selectAllInboxes>) =>
+  inboxes.flatMap(inbox =>
+    wzzLines(inbox).map(line => ({ inboxId: inbox.id, line, key: `${inbox.id}:${line}` })),
+  );
 
 type Store = {
   dispatch: AppDispatch;
@@ -20,7 +26,7 @@ export const ARQOS_CALL_POLL_INTERVAL_MS = 3 * 1000;
 /**
  * Keeps the ringing Arqos calls in step with the server: once the account's calling inboxes are
  * known, when the app comes back to the foreground, and repeatedly while a call rings. The
- * realtime connection does it on its own when it connects. Also asks which wzz inboxes have the
+ * realtime connection does it on its own when it connects. Also asks which wzz lines have the
  * converter, when they become known and in the foreground. Returns the unsubscribe function.
  */
 export const registerArqosCallSync = (store: Store): (() => void) => {
@@ -42,7 +48,7 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
   // arrive. Asking about them in the new account would be of no use.
   let oldInboxes: ReturnType<typeof selectAllInboxes> | null = null;
   let probedInboxes: ReturnType<typeof selectAllInboxes> | null = null;
-  let probedIds = '';
+  let probedLines = '';
   const probe = ({ isRepeat = false } = {}) => {
     const state = store.getState();
     const inboxes = selectAllInboxes(state);
@@ -50,29 +56,31 @@ export const registerArqosCallSync = (store: Store): (() => void) => {
     if (selected !== account) {
       account = selected;
       oldInboxes = inboxes;
-      probedIds = '';
+      probedLines = '';
     }
     if (inboxes === oldInboxes) return;
     oldInboxes = null;
     // At most once for each list that arrives: a failure must not repeat on every action.
     if (inboxes === probedInboxes && !isRepeat) return;
     probedInboxes = inboxes;
-    const wzz = inboxes.filter(hasArqosWzzCalling);
-    const ids = wzz.map(({ id }) => id).join();
-    const isNew = ids !== probedIds;
-    probedIds = ids;
-    const isUnanswered = wzz.some(({ id }) => selectHasConverter(state, id) === undefined);
+    const wzz = wzzLinesOf(inboxes);
+    const keys = wzz.map(({ key }) => key).join();
+    const isNew = keys !== probedLines;
+    probedLines = keys;
+    const isUnanswered = wzz.some(
+      ({ inboxId, line }) => selectHasConverter(state, inboxId, undefined, line) === undefined,
+    );
     if (wzz.length && (isNew || isUnanswered || isRepeat)) probeConverters(store);
   };
 
-  let converters: number[] = [];
-  /** Whether a wzz inbox turned out to have the converter since the last time. */
+  let converters: string[] = [];
+  /** Whether a wzz line turned out to have the converter since the last time. */
   const hasNewConverter = (state: RootState) => {
     const known = converters;
-    converters = selectAllInboxes(state)
-      .filter(inbox => hasArqosWzzCalling(inbox) && selectHasConverter(state, inbox.id))
-      .map(({ id }) => id);
-    return converters.some(id => !known.includes(id));
+    converters = wzzLinesOf(selectAllInboxes(state))
+      .filter(({ inboxId, line }) => selectHasConverter(state, inboxId, undefined, line))
+      .map(({ key }) => key);
+    return converters.some(key => !known.includes(key));
   };
 
   const update = () => {

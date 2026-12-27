@@ -284,6 +284,20 @@ describe('triggers', () => {
 });
 
 describe('an attempt', () => {
+  it('asks for the converter of the line that carries the call', async () => {
+    const test = await build();
+    watchWzzCall({
+      call: { callSid: SID, inboxId: 7, accountId: 3, line: 'secondary' },
+      dispatch: test.store.dispatch as unknown as AppDispatch,
+      getState: test.getState,
+      ...test.on,
+    });
+    network(CELLULAR, WIFI);
+    await flush();
+    expect(service.rtcConfig.mock.calls).toEqual([[7, 3, 'secondary']]);
+    expect(service.rtcOffer).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the steps in order and ends with the connection', async () => {
     const test = await build();
     const lostAt = Date.now();

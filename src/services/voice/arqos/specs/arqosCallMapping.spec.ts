@@ -5,11 +5,16 @@ import { getVoiceCallProvider } from '@/utils/inboxUtils';
 
 import {
   arqosIncomingToCall,
+  hasAnyArqosCalling,
+  hasAnyWzzLine,
   hasArqosCalling,
   hasArqosMetaCalling,
   hasArqosWzzCalling,
+  inboxLines,
+  lineProvider,
+  wzzLines,
 } from '../arqosCallMapping';
-import type { ArqosIncomingEvent, ArqosPendingCall } from '../arqosCallTypes';
+import type { ArqosIncomingEvent, ArqosPendingCall, CallLine } from '../arqosCallTypes';
 
 const NOW = 1_766_600_000_000;
 
@@ -165,5 +170,57 @@ describe('hasArqosMetaCalling', () => {
     });
     expect(hasArqosMetaCalling(fromServer)).toBe(true);
     expect(getVoiceCallProvider(fromServer)).toBeNull();
+  });
+});
+
+describe('the lines of an inbox', () => {
+  type Config = Inbox['whatsappCallingConfig'];
+  const inbox = (config: Config, callingEnabled = true) =>
+    ({ id: 7, callingEnabled, whatsappCallingConfig: config }) as Inbox;
+  const wzz = { provider: 'wzz', enabled: true };
+  const meta = { provider: 'meta', enabled: true };
+
+  it.each<[string, Inbox | undefined, string | null, string | null]>([
+    ['no inbox', undefined, null, null],
+    ['no secondary', inbox({ provider: 'meta' }), 'meta', null],
+    ['a null secondary', inbox({ provider: 'wzz', secondary: null }), 'wzz', null],
+    ['a wzz secondary', inbox({ provider: 'meta', secondary: wzz }), 'meta', 'wzz'],
+    ['a Meta secondary', inbox({ provider: 'wzz', secondary: meta }), 'wzz', 'meta'],
+    ['two of a kind', inbox({ provider: 'wzz', secondary: wzz }), 'wzz', 'wzz'],
+    [
+      'a secondary switched off',
+      inbox({ provider: 'meta', secondary: { ...wzz, enabled: false } }),
+      'meta',
+      null,
+    ],
+    [
+      'an unknown secondary',
+      inbox({ provider: 'meta', secondary: { ...wzz, provider: 'x' } }),
+      'meta',
+      null,
+    ],
+    ['an unknown primary', inbox({ provider: 'x', secondary: wzz }), null, 'wzz'],
+    ['calling switched off', inbox({ provider: 'meta', secondary: wzz }, false), null, null],
+  ])('%s', (_, value, primary, secondary) => {
+    const providers = { primary, secondary };
+    const lines = (['primary', 'secondary'] as CallLine[]).filter(line => providers[line]);
+    expect(lineProvider(value, 'primary')).toBe(primary);
+    expect(lineProvider(value, 'secondary')).toBe(secondary);
+    expect(inboxLines(value)).toEqual(lines);
+    expect(wzzLines(value)).toEqual(lines.filter(line => providers[line] === 'wzz'));
+    expect(hasAnyArqosCalling(value)).toBe(lines.length > 0);
+    expect(hasAnyWzzLine(value)).toBe([primary, secondary].includes('wzz'));
+    // These answer for the primary line alone.
+    expect(hasArqosCalling(value)).toBe(primary !== null);
+    expect(hasArqosMetaCalling(value)).toBe(primary === 'meta');
+    expect(hasArqosWzzCalling(value)).toBe(primary === 'wzz');
+  });
+
+  it('gives a call the line of its event, and none when the server names none', () => {
+    const event = { ...pending, provider: 'wzz', sdp: null };
+    const secondary = arqosIncomingToCall({ ...event, line: 'secondary' }, NOW);
+    expect(secondary).toMatchObject({ line: 'secondary', media: 'wzz' });
+    expect(arqosIncomingToCall({ ...incoming, line: 'secondary' }, NOW)?.line).toBe('secondary');
+    expect(arqosIncomingToCall(event, NOW)?.line).toBeUndefined();
   });
 });

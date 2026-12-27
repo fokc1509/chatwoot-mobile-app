@@ -39,3 +39,17 @@ it('forgets all of them on logout', () => {
 it('tolerates a state without the slice', () => {
   expect(selectHasConverter(stateOf(undefined), 8)).toBeUndefined();
 });
+
+it('keeps the lines of an inbox apart, and the key of the primary as it was', () => {
+  const line = 'secondary' as const;
+  const off = reducer(
+    undefined,
+    converterKnown({ accountId: 1, inboxId: 8, line: 'primary', enabled: false }),
+  );
+  expect(selectHasConverter(stateOf(off), 8, 1, line)).toBeUndefined();
+  const both = reducer(off, converterKnown({ accountId: 1, inboxId: 8, line, enabled: true }));
+  expect(both).toEqual({ '1:8': false, '1:8:secondary': true });
+  expect(selectHasConverter(stateOf(both), 8)).toBe(false);
+  expect(selectHasConverter(stateOf(both), 8, undefined, 'primary')).toBe(false);
+  expect(selectHasConverter(stateOf(both), 8, undefined, line)).toBe(true);
+});

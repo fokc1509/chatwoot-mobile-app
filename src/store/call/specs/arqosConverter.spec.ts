@@ -426,3 +426,74 @@ describe('the pending list', () => {
     expect(calls(store)).toEqual([]);
   });
 });
+
+describe('the secondary line', () => {
+  const line = 'secondary' as const;
+  const withSecondary = (inbox: typeof META_INBOX) => ({
+    ...inbox,
+    whatsappCallingConfig: {
+      ...inbox.whatsappCallingConfig,
+      secondary: { provider: 'wzz', enabled: true },
+    },
+  });
+  const onSecondary = event({ inbox_id: 7, line });
+
+  it('is asked about on its own', async () => {
+    rtcConfig.mockResolvedValueOnce(OFF).mockResolvedValueOnce(ON);
+    await expect(ensureConverter(as(store), { inboxId: 8 })).resolves.toBe(false);
+    await expect(ensureConverter(as(store), { inboxId: 8, line })).resolves.toBe(true);
+    expect(rtcConfig.mock.calls).toEqual([
+      [8, 1],
+      [8, 1, line],
+    ]);
+    expect(store.getState().arqosConverters).toEqual({ '1:8': false, '1:8:secondary': true });
+  });
+
+  it('is probed in every inbox that has it', async () => {
+    store = build([withSecondary(META_INBOX), withSecondary(WZZ_INBOX)]);
+    rtcConfig.mockRejectedValueOnce(new Error('Network Error'));
+    await probeConverters(as(store));
+    expect(rtcConfig.mock.calls).toEqual([
+      [7, 1, line],
+      [8, 1],
+      [8, 1, line],
+    ]);
+    expect(store.getState().arqosConverters).toEqual({ '1:8': true, '1:8:secondary': true });
+  });
+
+  it('rings in a Meta inbox once its own converter is confirmed', async () => {
+    // The converter of the primary says nothing.
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 7, enabled: false }));
+    arqosCallHandlers.incoming(as(store), onSecondary);
+    expect(calls(store)).toEqual([]);
+    await flush();
+    expect(rtcConfig.mock.calls).toEqual([[7, 1, line]]);
+    expect(calls(store)).toEqual([expect.objectContaining({ inboxId: 7, media: 'wzz', line })]);
+  });
+
+  it('does not ring without its own converter, whatever the primary has', async () => {
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 7, enabled: true }));
+    rtcConfig.mockResolvedValueOnce(OFF);
+    arqosCallHandlers.incoming(as(store), onSecondary);
+    await flush();
+    expect(rtcConfig).toHaveBeenCalledTimes(1);
+    expect(calls(store)).toEqual([]);
+  });
+
+  it('reaches a call reported by push, which does not name it', async () => {
+    store.dispatch(addCall({ ...placeholder, inboxId: 7 }));
+    fetchPending.mockResolvedValueOnce([onSecondary]);
+    await expect(arqosCallLookup.complete(as(store), SID)).resolves.toBe('ready');
+    expect(rtcConfig.mock.calls).toEqual([[7, 1, line]]);
+    expect(calls(store)).toEqual([expect.objectContaining({ media: 'wzz', line })]);
+  });
+
+  it('makes the pending list worth asking for', async () => {
+    store = build([withSecondary({ ...META_INBOX, whatsappCallingConfig: { provider: 'other' } })]);
+    await arqosCallSync.syncPending(as(store));
+    expect(fetchPending).not.toHaveBeenCalled();
+    store.dispatch(converterKnown({ accountId: 1, inboxId: 7, line, enabled: true }));
+    await arqosCallSync.syncPending(as(store));
+    expect(fetchPending).toHaveBeenCalledTimes(1);
+  });
+});

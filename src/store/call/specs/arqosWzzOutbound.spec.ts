@@ -1091,4 +1091,9 @@ describe('createWzzOffer', () => {
     service.rtcConfig.mockResolvedValue({ enabled: false });
     await expect(createWzzOffer(8, 1)).rejects.toThrow('The inbox has no converter');
   });
+
+  it('goes through the converter of the line it is given', async () => {
+    await createWzzOffer(8, 1, { line: 'secondary' });
+    expect(service.rtcConfig.mock.calls).toEqual([[8, 1, 'secondary']]);
+  });
 });

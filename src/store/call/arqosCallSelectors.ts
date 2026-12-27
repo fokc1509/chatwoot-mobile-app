@@ -1,10 +1,11 @@
 import { createSelector } from '@reduxjs/toolkit';
 
 import {
-  hasArqosCalling,
-  hasArqosMetaCalling,
-  hasArqosWzzCalling,
+  hasAnyArqosCalling,
+  inboxLines,
+  lineProvider,
 } from '@/services/voice/arqos/arqosCallMapping';
+import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
@@ -18,21 +19,31 @@ import { selectCalls } from './callSelectors';
 import type { LiveCall } from './callTypes';
 
 /**
- * Some inbox takes calls by configuration, through Meta or wzz. For what prepares the phone to
- * ring, which must not wait to learn of a converter; to call, use `selectHasArqosCalling`.
+ * Some inbox takes calls by configuration, through Meta or wzz, on any line. For what prepares the
+ * phone to ring, which must not wait to learn of a converter; to call, use `canCallThroughInbox`.
  */
 export const selectHasArqosCallingInbox = createSelector(selectAllInboxes, inboxes =>
-  inboxes.some(hasArqosCalling),
+  inboxes.some(hasAnyArqosCalling),
 );
 
-/** The app can call through the inbox: with Meta, or with ZuckZap (`wzz`) and a converter. */
-export const canCallThroughInbox = (state: RootState, inbox: Inbox | undefined): boolean =>
-  hasArqosMetaCalling(inbox) ||
-  (hasArqosWzzCalling(inbox) && selectHasConverter(state, inbox?.id) === true);
+/** The app can take part in the calls of the line: Meta, or ZuckZap (`wzz`) with a converter. */
+const isLineUsable = (state: RootState, inbox: Inbox | undefined, line: CallLine): boolean => {
+  const provider = lineProvider(inbox, line);
+  return (
+    provider === 'meta' ||
+    (provider === 'wzz' && selectHasConverter(state, inbox?.id, undefined, line) === true)
+  );
+};
 
-/** Some inbox can call in the app: through Meta, or through wzz with a converter. */
+/** The app can call through the inbox, which always starts with its primary line. */
+export const canCallThroughInbox = (state: RootState, inbox: Inbox | undefined): boolean =>
+  isLineUsable(state, inbox, 'primary');
+
+/** Calls can arrive that the app can answer, on any line of some inbox. */
 export const selectHasArqosCalling = (state: RootState): boolean =>
-  selectAllInboxes(state).some(inbox => canCallThroughInbox(state, inbox));
+  selectAllInboxes(state).some(inbox =>
+    inboxLines(inbox).some(line => isLineUsable(state, inbox, line)),
+  );
 
 /** An Arqos call rings for the user, who is not answering it. */
 export const isArqosCallRinging = (state: RootState, call: LiveCall) =>

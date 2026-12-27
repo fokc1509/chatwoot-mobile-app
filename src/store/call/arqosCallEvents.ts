@@ -56,7 +56,7 @@ export const arqosCallEvents = {
     const isWaiting = isArqosPlaceholder(existing);
     if (existing && !isWaiting && isTaken(state, existing)) return IGNORE;
     if (call.media === 'wzz') {
-      const hasConverter = selectHasConverter(state, call.inboxId, call.accountId);
+      const hasConverter = selectHasConverter(state, call.inboxId, call.accountId, call.line);
       if (hasConverter === undefined) return { action: 'check-converter' };
       if (!hasConverter) return IGNORE;
     }

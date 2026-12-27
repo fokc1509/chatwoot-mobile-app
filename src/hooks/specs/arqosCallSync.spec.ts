@@ -196,6 +196,47 @@ describe('the converters of wzz inboxes', () => {
     },
   );
 
+  describe('on a secondary line', () => {
+    const secondary = { provider: 'wzz', enabled: true };
+    const MIXED = { ...META_INBOX, whatsappCallingConfig: { provider: 'meta', secondary } };
+    const TWO_WZZ = { ...WZZ_INBOX, whatsappCallingConfig: { provider: 'wzz', secondary } };
+    const onSecondary = (inboxId: number, enabled: boolean) =>
+      converterKnown({ accountId: 1, inboxId, line: 'secondary', enabled });
+
+    test('are asked about when it is the only wzz line, and sync once on', () => {
+      store.dispatch(load(MIXED));
+      register();
+      expect(probe).toHaveBeenCalledTimes(1);
+      syncPending.mockClear();
+      store.dispatch(onSecondary(7, true));
+      store.dispatch({ type: 'test/anything' });
+      expect(syncPending).toHaveBeenCalledTimes(1);
+    });
+
+    test('are asked about when the line appears in a known inbox', () => {
+      store.dispatch(load(WZZ_INBOX));
+      store.dispatch(converter(8, true));
+      register();
+      probe.mockClear();
+      store.dispatch(load(TWO_WZZ));
+      expect(probe).toHaveBeenCalledTimes(1);
+    });
+
+    test('are not taken for answered because the primary line is', () => {
+      store.dispatch(load(TWO_WZZ));
+      register();
+      store.dispatch(converter(8, true));
+      probe.mockClear();
+      syncPending.mockClear();
+      store.dispatch(load(TWO_WZZ));
+      expect(probe).toHaveBeenCalledTimes(1);
+      store.dispatch(onSecondary(8, true));
+      expect(syncPending).toHaveBeenCalledTimes(1);
+      store.dispatch(load(TWO_WZZ));
+      expect(probe).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('are not asked about in an account that only calls through Meta', () => {
     store.dispatch(load(META_INBOX));
     register();

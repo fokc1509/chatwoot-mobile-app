@@ -48,14 +48,14 @@ const applyIncoming = (store: Store, decision: ArqosIncomingDecision) => {
 };
 
 type Arrival = { event: ArqosIncomingEvent; now: number; wasInStore: boolean };
-// Calls held back until the server tells whether their inbox has the converter; the latest event
+// Calls held back until the server tells whether their line has the converter; the latest event
 // of each one counts. `wasInStore`: the phone reported it, before or during the request.
 const heldBack = new Map<string, Arrival>();
 const heldBackKey = (state: RootState, callSid: string) =>
   `${selectArqosSession(state)}:${callSid}`;
 
 const ringIfConverter = async (store: Store, event: ArqosIncomingEvent, now: number) => {
-  const { call_id: callSid, inbox_id: inboxId, account_id: accountId } = event;
+  const { call_id: callSid, inbox_id: inboxId, account_id: accountId, line } = event;
   const key = heldBackKey(store.getState(), callSid);
   const held = heldBack.get(key);
   if (held) {
@@ -68,7 +68,7 @@ const ringIfConverter = async (store: Store, event: ArqosIncomingEvent, now: num
   const unsubscribe = store.subscribe(() => {
     entry.wasInStore ||= isInStore(store, callSid);
   });
-  await ensureConverter(store, { inboxId, accountId });
+  await ensureConverter(store, { inboxId, accountId, line });
   unsubscribe();
   heldBack.delete(key);
   // Another user or account now.

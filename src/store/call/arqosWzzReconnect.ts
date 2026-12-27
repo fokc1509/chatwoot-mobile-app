@@ -3,6 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import i18n from '@/i18n';
 import { isUnsettledRtcRequest } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import { fixAnswerSetup } from '@/services/voice/arqos/arqosOutbound';
 import { noteReconnect, wzzOfferOptions } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
@@ -14,13 +15,14 @@ import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelec
 import { getHttpStatus } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
+import { lineRtcConfig } from './arqosConverter';
 import { reconnectEnded, reconnectStarted } from './arqosReconnectSlice';
 import { followSpeaker, hasLeftSpeakerSince } from './arqosSpeaker';
 import { selectCalls, selectIsMuted, selectIsOnHold, selectIsSpeakerOn } from './callSelectors';
 
 // Callbacks, so that this module does not import arqosCallActions back.
 export type WzzWatchOptions = {
-  call: { callSid: string; inboxId: number; accountId: number | undefined };
+  call: { callSid: string; inboxId: number; accountId: number | undefined; line?: CallLine };
   dispatch: AppDispatch;
   getState: () => RootState;
   /** Drops the limit on the time the audio has to connect: the 20 s here replace it. */
@@ -74,7 +76,7 @@ export const stopWatchingWzzCall = () => stopCurrent?.();
 export const watchWzzCall = (options: WzzWatchOptions) => {
   stopWatchingWzzCall();
   const { dispatch, getState } = options;
-  const { callSid, inboxId } = options.call;
+  const { callSid, inboxId, line } = options.call;
   const accountId = options.call.accountId ?? selectCurrentUserAccountId(getState());
   const userId = selectUserId(getState());
   const session = callEngine.session();
@@ -191,7 +193,7 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
 
     try {
       if (!accountId) throw new Error('Call has no account');
-      const config = await ArqosCallService.rtcConfig(inboxId, accountId);
+      const config = await lineRtcConfig({ inboxId, accountId, line });
       if (!isWanted() || isTimeOver()) return;
       if (!config.enabled) {
         log('failed (no converter)');

@@ -209,8 +209,13 @@ const endEvent = (overrides: Partial<SystemCall> = {}): CallKitActionEvent => ({
   ...system(overrides),
   type: 'end',
 });
-const loadInbox = (provider: string) => {
-  const inbox = { id: 7, callingEnabled: true, whatsappCallingConfig: { provider } };
+const loadInbox = (provider: string, secondaryProvider?: string) => {
+  const secondary = secondaryProvider ? { provider: secondaryProvider, enabled: true } : null;
+  const inbox = {
+    id: 7,
+    callingEnabled: true,
+    whatsappCallingConfig: { provider, secondary },
+  };
   store.dispatch({ type: 'test/inboxes', state: { ids: [7], entities: { 7: inbox } } });
 };
 const applyAndroid = (...actions: PendingCallAction[]) => {
@@ -971,6 +976,50 @@ describe('the end of an answered call that the app lost', () => {
       expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
       expect(calls().localCallSid).toBe('next');
     });
+  });
+
+  describe.each([
+    ['meta', 'wzz'],
+    ['wzz', 'meta'],
+  ])('in an inbox with a %s and a %s line', (primary, secondary) => {
+    beforeEach(() => loadInbox(primary, secondary));
+
+    it.each<[string, Partial<ArqosCallState>, 'terminate' | 'pass' | null]>([
+      ['answered on this device', { call_device_id: 'app:me' }, 'terminate'],
+      // A Meta call never has one.
+      ['answered without a device', {}, 'terminate'],
+      ['answered on the web panel', { call_device_id: null }, null],
+      ['answered on another device', { call_device_id: 'app:other' }, null],
+      ['still ringing', { call_status: 'ringing' }, 'pass'],
+    ])('takes care of a call %s', async (_, overrides, request) => {
+      service.callState.mockResolvedValue(state(overrides));
+      await close();
+      expect(service.terminate).toHaveBeenCalledTimes(request === 'terminate' ? 1 : 0);
+      expect(service.pass).toHaveBeenCalledTimes(request === 'pass' ? 1 : 0);
+    });
+
+    const inStore = { callSid: SID, backend: 'arqos', callDirection: 'inbound' } as const;
+
+    it('goes by the audio of a wzz call that is still in the store', async () => {
+      store.dispatch(addCall({ ...inStore, media: 'wzz' }));
+      service.callState.mockResolvedValue(state());
+      await close();
+      expectNothingSent();
+    });
+
+    it('goes by the offer of a Meta call that is still in the store', async () => {
+      store.dispatch(addCall({ ...inStore, sdpOffer: 'v=0 offer' }));
+      service.callState.mockResolvedValue(state({ call_device_id: 'app:other' }));
+      await close();
+      expect(service.terminate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not take an inbox with two wzz lines for a Meta one', async () => {
+    loadInbox('wzz', 'wzz');
+    service.callState.mockResolvedValue(state());
+    await close();
+    expectNothingSent();
   });
 
   // What an earlier ZuckZap call left in the conversation says nothing about this one.

@@ -77,6 +77,21 @@ describe('calling in the app', () => {
     expect(selectHasArqosCallingInbox(state)).toBe(isConfigured);
   });
 
+  it('counts the secondary line to receive calls, but not to place one', () => {
+    const secondary = { provider: 'wzz', enabled: true };
+    const entry = {
+      ...inbox(7, 'wzz'),
+      whatsappCallingConfig: { provider: 'wzz', secondary },
+    } as Inbox;
+    const state = {
+      ...withInboxes([entry], { 7: false }),
+      arqosConverters: { '1:7': false, '1:7:secondary': true },
+    } as RootState;
+    expect(canCallThroughInbox(state, entry)).toBe(false);
+    expect(selectHasArqosCalling(state)).toBe(true);
+    expect(selectHasArqosCallingInbox(state)).toBe(true);
+  });
+
   it('is not possible without an inbox', () => {
     expect(canCallThroughInbox(withInboxes([]), undefined)).toBe(false);
     expect(selectHasArqosCalling(withInboxes([], { 7: true }))).toBe(false);

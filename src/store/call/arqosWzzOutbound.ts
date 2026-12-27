@@ -1,5 +1,6 @@
 import { hasArqosMetaCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import { wzzOfferOptions } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
@@ -10,7 +11,7 @@ import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
-import { ensureConverter } from './arqosConverter';
+import { ensureConverter, lineRtcConfig } from './arqosConverter';
 import { selectHasConverter } from './arqosConverterSlice';
 import type { StartArqosCallParams } from './arqosOutboundActions';
 
@@ -69,6 +70,8 @@ export const outboundMedia = (
 };
 
 type WzzOfferOptions = {
+  /** The line of the call; absent: the primary. */
+  line?: CallLine;
   /** Checked before the microphone opens. */
   isCancelled?: () => boolean;
   /** Tells which engine session belongs to the call, as soon as there is one. */
@@ -82,11 +85,11 @@ type WzzOfferOptions = {
 export const createWzzOffer = async (
   inboxId: number,
   accountId: number,
-  { isCancelled, ownMedia }: WzzOfferOptions = {},
+  { line, isCancelled, ownMedia }: WzzOfferOptions = {},
 ): Promise<string> => {
   // `rtc_offer` cannot go without it, and by then the contact's phone would ring.
   await getSubscriptionDeviceId();
-  const config = await ArqosCallService.rtcConfig(inboxId, accountId);
+  const config = await lineRtcConfig({ inboxId, accountId, line });
   if (!config.enabled) throw new Error('The inbox has no converter');
   if (isCancelled?.()) throw new Error('The call was given up');
   const offering = callEngine.whatsapp.createOffer(config.iceServers, wzzOfferOptions());

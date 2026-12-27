@@ -309,6 +309,20 @@ describe('answering', () => {
     expect(notices()).toEqual([]);
   });
 
+  it('uses the converter of the secondary line, also to reconnect', async () => {
+    const test = build();
+    test.store.dispatch(addCall({ callSid: SID, callDirection: 'inbound', line: 'secondary' }));
+    await expect(answerSlowly(test)).resolves.toEqual({ status: 'joined' });
+    expect(service.rtcConfig.mock.calls).toEqual([[7, 3, 'secondary']]);
+    network(CELLULAR, WIFI);
+    await flush();
+    expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+    expect(service.rtcConfig.mock.calls).toEqual([
+      [7, 3, 'secondary'],
+      [7, 3, 'secondary'],
+    ]);
+  });
+
   it('accepts as soon as the audio connects, and only once', async () => {
     const test = build();
     const joining = test.answer();

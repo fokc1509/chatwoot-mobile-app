@@ -1,9 +1,10 @@
 import { VOICE_CALL_PROVIDERS } from '@/constants';
 import i18n from '@/i18n';
 import {
-  hasArqosCalling,
-  hasArqosMetaCalling,
-  hasArqosWzzCalling,
+  hasAnyArqosCalling,
+  hasAnyWzzLine,
+  inboxLines,
+  lineProvider,
 } from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callLogger } from '@/services/voice/callLogger';
@@ -75,11 +76,18 @@ export const isArqosSystemCall = (state: RootState, system: SystemReportedCall):
   if (system.accountId != null && Number(system.accountId) !== selected) return false;
   const inboxes = selectAllInboxes(state);
   const inbox = inboxes.find(entry => entry.id === system.inboxId);
-  return inbox ? hasArqosCalling(inbox) : inboxes.some(hasArqosCalling);
+  return inbox ? hasAnyArqosCalling(inbox) : inboxes.some(hasAnyArqosCalling);
 };
 
 const inboxOf = (state: RootState, { inboxId }: SystemReportedCall) =>
   selectAllInboxes(state).find(inbox => inbox.id === inboxId);
+
+/** How the audio of a call travels, if the store still has it; the system does not tell. */
+const knownProvider = (state: RootState, { callSid }: SystemReportedCall) => {
+  const call = selectCalls(state).find(entry => entry.callSid === callSid);
+  if (call?.media === 'wzz') return 'wzz';
+  return call?.sdpOffer ? 'meta' : undefined;
+};
 
 const DIRECTION_TRIES = 3;
 const DIRECTION_INTERVAL_MS = 3_000;
@@ -89,6 +97,7 @@ const CLOSE_LOST_LIMIT_MS = 20_000;
 const findAndCloseLostWzzCall = async (
   system: SystemReportedCall,
   getState: () => RootState,
+  mayBeMeta: boolean,
   isLate: () => boolean,
 ) => {
   const { callSid, inboxId, accountId, conversationDisplayId } = system;
@@ -117,7 +126,9 @@ const findAndCloseLostWzzCall = async (
       const claim = await findClaim(call, getState);
       callLogger.debug(`arqos unadopted wzz: ${claim}`, callSid);
       if (isStopped()) return;
-      if (claim === 'claimed') await requestQuietly('terminate', target);
+      // The server never records a device for a Meta call.
+      const isOurs = claim === 'claimed' || (claim === 'unnamed' && mayBeMeta);
+      if (isOurs) await requestQuietly('terminate', target);
       if (claim === 'ringing') await requestQuietly('pass', target);
       return;
     } catch (error) {
@@ -131,9 +142,13 @@ const findAndCloseLostWzzCall = async (
  * Closes a ZuckZap call that the user hung up after the app lost it. Ends it only if this device
  * answered it, and passes it on if it still rings. Android does not say who made the call, and one
  * made by the user must never be passed on, so nothing is sent until that is known. Gives up after
- * `CLOSE_LOST_LIMIT_MS`.
+ * `CLOSE_LOST_LIMIT_MS`. With `mayBeMeta`, the call may be one of the inbox's Meta line instead.
  */
-const closeLostWzzCall = (system: SystemReportedCall, getState: () => RootState) => {
+const closeLostWzzCall = (
+  system: SystemReportedCall,
+  getState: () => RootState,
+  mayBeMeta: boolean,
+) => {
   let isLate = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<void>(resolve => {
@@ -142,7 +157,7 @@ const closeLostWzzCall = (system: SystemReportedCall, getState: () => RootState)
       resolve();
     }, CLOSE_LOST_LIMIT_MS);
   });
-  const closing = findAndCloseLostWzzCall(system, getState, () => isLate);
+  const closing = findAndCloseLostWzzCall(system, getState, mayBeMeta, () => isLate);
   return Promise.race([closing, limit]).finally(() => clearTimeout(timer));
 };
 
@@ -247,12 +262,17 @@ export const arqosSystemCall = {
     }
     if (system.answered) {
       const inbox = inboxOf(store.getState(), system);
-      if (hasArqosWzzCalling(inbox)) {
+      const provider = knownProvider(store.getState(), system);
+      if (provider ? provider === 'wzz' : hasAnyWzzLine(inbox)) {
+        const mayBeMeta =
+          !provider && inboxLines(inbox).some(line => lineProvider(inbox, line) === 'meta');
         // Not awaited: Android's next action would wait.
-        trackActionDrain(closeLostWzzCall(system, store.getState));
+        trackActionDrain(closeLostWzzCall(system, store.getState, mayBeMeta));
         return;
       }
-      await endIfClaimed(system, store.getState, { mayBeWzz: !hasArqosMetaCalling(inbox) });
+      // Without a wzz line, any line of the inbox is Meta's.
+      const mayBeWzz = !provider && !hasAnyArqosCalling(inbox);
+      await endIfClaimed(system, store.getState, { mayBeWzz });
       return;
     }
     // Android's Telecom does not know of a decline made on the notification.

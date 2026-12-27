@@ -80,7 +80,7 @@ const lookUp = async (api: Api, callSid: string): Promise<ArqosLookupResult> => 
     const { item, requestedAt } = listing;
     const listed = item && isWaiting() ? arqosIncomingToCall(item, requestedAt) : null;
     if (listed?.media === 'wzz' && listed.inboxId) {
-      await ensureConverter(api, { inboxId: listed.inboxId, accountId });
+      await ensureConverter(api, { inboxId: listed.inboxId, accountId, line: listed.line });
     }
     const isTurnOver = listed?.media === 'wzz' && (listed.ringExpiresAt ?? 0) <= Date.now();
     // Ended here or completed by the socket meanwhile: the list is older than that.

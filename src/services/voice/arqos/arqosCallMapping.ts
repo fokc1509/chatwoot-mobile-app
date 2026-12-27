@@ -2,28 +2,59 @@ import { VOICE_CALL_PROVIDERS } from '@/constants';
 import type { LiveCallInput } from '@/store/call/callTypes';
 import type { Inbox } from '@/types/Inbox';
 
-import type { ArqosIncomingEvent, ArqosPendingCall } from './arqosCallTypes';
+import type {
+  ArqosIncomingEvent,
+  ArqosPendingCall,
+  CallLine,
+  LineProvider,
+} from './arqosCallTypes';
 
 const META_PROVIDER = 'meta';
 const WZZ_PROVIDER = 'wzz';
 
-const callsThrough = (inbox: Inbox | undefined, provider: string): boolean =>
-  inbox?.callingEnabled === true && inbox.whatsappCallingConfig?.provider === provider;
-
-/** An Arqos API inbox that takes calls through Meta. */
-export const hasArqosMetaCalling = (inbox: Inbox | undefined): boolean =>
-  callsThrough(inbox, META_PROVIDER);
+const LINES: CallLine[] = ['primary', 'secondary'];
 
 /**
- * An Arqos API inbox that takes calls through ZuckZap. The app can only take part in them when
- * the server has the converter (see `selectHasConverter`).
+ * The provider of an inbox's call line; null when the line does not exist or is off. As on the
+ * server, an inbox with calling off has no line at all.
+ */
+export const lineProvider = (inbox: Inbox | undefined, line: CallLine): LineProvider | null => {
+  if (inbox?.callingEnabled !== true) return null;
+  const config = inbox.whatsappCallingConfig;
+  const secondary = config?.secondary?.enabled === true ? config.secondary : undefined;
+  const provider = line === 'secondary' ? secondary?.provider : config?.provider;
+  return provider === META_PROVIDER || provider === WZZ_PROVIDER ? provider : null;
+};
+
+/** The lines through which an inbox takes calls, by configuration. */
+export const inboxLines = (inbox: Inbox | undefined): CallLine[] =>
+  LINES.filter(line => lineProvider(inbox, line) !== null);
+
+/** Those of `inboxLines` that go through ZuckZap, each with a converter of its own. */
+export const wzzLines = (inbox: Inbox | undefined): CallLine[] =>
+  LINES.filter(line => lineProvider(inbox, line) === WZZ_PROVIDER);
+
+/** An Arqos API inbox whose primary line takes calls through Meta. */
+export const hasArqosMetaCalling = (inbox: Inbox | undefined): boolean =>
+  lineProvider(inbox, 'primary') === META_PROVIDER;
+
+/**
+ * An Arqos API inbox whose primary line takes calls through ZuckZap. The app can only take part in
+ * them when the server has the converter (see `selectHasConverter`).
  */
 export const hasArqosWzzCalling = (inbox: Inbox | undefined): boolean =>
-  callsThrough(inbox, WZZ_PROVIDER);
+  lineProvider(inbox, 'primary') === WZZ_PROVIDER;
 
-/** Either of the two, by configuration. */
+/** The primary line takes calls through either of the two, by configuration. */
 export const hasArqosCalling = (inbox: Inbox | undefined): boolean =>
-  hasArqosMetaCalling(inbox) || hasArqosWzzCalling(inbox);
+  lineProvider(inbox, 'primary') !== null;
+
+/** Any line takes calls, by configuration. */
+export const hasAnyArqosCalling = (inbox: Inbox | undefined): boolean =>
+  inboxLines(inbox).length > 0;
+
+/** Any line takes calls through ZuckZap. */
+export const hasAnyWzzLine = (inbox: Inbox | undefined): boolean => wzzLines(inbox).length > 0;
 
 /** The call to ring for an incoming event or pending item; null when the app cannot answer it. */
 export const arqosIncomingToCall = (
@@ -49,6 +80,7 @@ export const arqosIncomingToCall = (
     inboxId: event.inbox_id,
     accountId: event.account_id,
     conversationDisplayId: event.conversation_id,
+    ...(event.line ? { line: event.line } : {}),
     ...(isWzz ? { media: 'wzz' as const } : { sdpOffer: sdp ?? undefined }),
     caller: { name: event.contact_name, phone: event.from },
     ringExpiresAt: now + ringSeconds * 1000,

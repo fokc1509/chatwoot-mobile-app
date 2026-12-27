@@ -25,6 +25,7 @@ import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast } from '@/utils/toastUtils';
 
+import { lineRtcConfig } from './arqosConverter';
 import { followSpeaker } from './arqosSpeaker';
 import { watchWzzCall } from './arqosWzzReconnect';
 import { keepAudioChoices, type JoinCallResult } from './callActions';
@@ -148,7 +149,7 @@ export const answerWzzCall = async (
   context: WzzJoinContext,
 ): Promise<JoinCallResult> => {
   const { dispatch, getState, isAbandoned } = context;
-  const { callSid, inboxId, accountId, ringExpiresAt = 0 } = call;
+  const { callSid, inboxId, accountId, line, ringExpiresAt = 0 } = call;
   const log = (step: string) => callLogger.debug(`arqos wzz join: ${step}`, callSid);
   // Never the error itself, which carries the SDP.
   const logError = (step: string, error: unknown) =>
@@ -204,11 +205,11 @@ export const answerWzzCall = async (
 
   const target = () => {
     if (!inboxId || !accountId) throw new Error('Call has no inbox or account');
-    return { inboxId, accountId };
+    return { inboxId, accountId, line };
   };
   const fetchServers = async () => {
     step = 'config';
-    const config = await ArqosCallService.rtcConfig(target().inboxId, target().accountId);
+    const config = await lineRtcConfig(target());
     if (!config.enabled) throw new Error('The inbox has no converter');
     return config.iceServers;
   };
