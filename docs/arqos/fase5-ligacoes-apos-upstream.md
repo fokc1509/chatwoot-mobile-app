@@ -6,8 +6,9 @@ Data: 25/12/2026; situação atualizada em 26/12/2026. A fase 5 é o corretor re
 áudio. Mas ele fala com o sistema de ligações do Chatwoot, e a Arqos usa outro, feito em casa. A etapa 1 ligou as telas
 prontas ao nosso servidor para **receber ligações da Meta com o app aberto**, e a etapa 2, para **tocar com o app
 fechado**: as duas passaram no teste no iPhone. A etapa 3, **ligar para o cliente**, está pronta no app e espera um build
-novo e o teste. A etapa 4, **ligações pela ZuckZap (wzz)** com o app aberto, também está pronta no app; faltam o
-laboratório, o build e o teste. Depois falta validar no Android.
+novo e o teste. A etapa 4, **ligações pela ZuckZap (wzz)** com o app aberto, foi testada no laboratório, em um
+iPhone; a troca de rede no meio dessas ligações está pronta no app e falta testar no aparelho. Depois falta validar no
+Android.
 
 ## Situação em 26/12/2026
 
@@ -16,7 +17,8 @@ laboratório, o build e o teste. Depois falta validar no Android.
 | 1. Receber pela Meta, app aberto  | **Testada no iPhone em 26/12/2026: todos os itens passaram**                                     |
 | 2. Receber pela Meta, app fechado | **Testada no iPhone em 26/12/2026: funcionou.** Os ajustes feitos depois entram no próximo build |
 | 3. Ligar para o cliente pela Meta | Pronta no app; **faltam o build e o teste no aparelho**                                          |
-| 4. ZuckZap (wzz), app aberto      | Pronta no app em 26/12/2026; **faltam o laboratório, o build e o teste**                         |
+| 4. ZuckZap (wzz), app aberto      | **Testada no laboratório, no iPhone, em 26/12/2026**; falta o Android                            |
+| 4. Troca de rede na ligação wzz   | Pronta no app; **falta testar no aparelho**                                                      |
 | Demais                            | Não começadas; veja "Etapas que faltam"                                                          |
 
 ### Etapa 1: app aberto
@@ -93,8 +95,8 @@ ligação pela Meta.
 
 ### Etapa 4: ligações pela ZuckZap (wzz)
 
-Pronta no app em 26/12/2026, no ramo `feat/arqos-ligacoes-zuckzap`, sem mudança nas partes nativas. **Não rodou em aparelho
-nem contra um servidor:** só passou nos testes automáticos. O roteiro está em
+Pronta no app em 26/12/2026, no ramo `feat/arqos-ligacoes-zuckzap`, sem mudança nas partes nativas. **A ligação
+foi testada no laboratório, em um iPhone, em 26/12/2026.** No Android, ainda não. O roteiro está em
 [desenvolvimento.md](desenvolvimento.md#ligações-por-zuckzap-laboratório) e o desenho, em
 [2026-12-26-arqos-ligacoes-zuckzap-design.md](../superpowers/specs/2026-12-26-arqos-ligacoes-zuckzap-design.md).
 
@@ -104,7 +106,15 @@ O que a etapa 4 faz, com o app aberto:
 - liga pela conversa, pelos detalhes do contato e pela Fila; o tempo só conta quando o contato atende;
 - mostra o texto do servidor quando a ZuckZap recusa a ligação;
 - ignora a linha sem conversor: não toca e não mostra o botão;
-- nas versões de desenvolvimento, mostra as medidas da ligação e permite forçar a retransmissão.
+- nas versões de desenvolvimento, mostra as medidas da ligação e permite forçar a retransmissão;
+- mantém a ligação em uma troca de rede ou queda curta (veja abaixo).
+
+**Troca de rede no meio da ligação: pronta no app; falta testar no aparelho.** Está no ramo
+`feat/arqos-ligacoes-zuckzap-rede`, sem mudança nas partes nativas, e o desenho, em
+[2026-12-26-arqos-ligacoes-zuckzap-troca-de-rede-design.md](../superpowers/specs/2026-12-26-arqos-ligacoes-zuckzap-troca-de-rede-design.md).
+Vale para a ligação já atendida e para a de saída que ainda chama. O app mostra "Reconectando…", refaz a conexão do som e
+mantém o mudo, o viva-voz e o tempo. Se não conseguir em 20 s, encerra e avisa "A ligação caiu por falta de conexão.". As
+ligações da Meta não mudam.
 
 **Do que depende:**
 
@@ -155,10 +165,12 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 - **`call_device_id` só vale para a wzz.** Em ligação da Meta, o app ignora a chave, que pode ter sobrado de outra ligação.
 - **`whatsapp_call.accepted` depois de `whatsapp_call.terminated`:** ignorado.
 - **Sem som:** o app encerra em 20 s; o conversor, em 30 s sem o app.
+- **Troca de rede:** o app fecha a conexão antiga, abre outra e manda um `rtc_offer` com `offer_id` **novo**, na mesma ligação.
+  As repetições dessa oferta usam o mesmo `offer_id`. Tudo cabe em 20 s contados da perda; sem rede, o app espera ela voltar
+  dentro desse prazo. Com 409, fecha a tela sem mandar pedido. Outro erro final, ou o fim do prazo: `terminate`.
 
 #### O que fica fora da etapa 4
 
-- **Trocar de rede no meio da ligação:** falta o app fazer uma oferta nova; o contrato já permite.
 - **Tocar com o app fechado:** o servidor ainda não manda push de ligação da wzz.
 - **Linha da ZuckZap acoplada a uma inbox da Meta**, e a convivência das duas na mesma inbox.
 - **Áudio PCM direto no app:** é o plano B, se o conversor for reprovado no teste.
@@ -175,6 +187,37 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 - **App fechado à força entre `connect` e `rtc_offer`:** o conversor ainda não conhece a ligação e não a encerra. O servidor
   precisa vigiar isso antes de liberar aos corretores;
 - **Registro de depuração:** o registro de áudio que já existia mostra endereços IP. Só roda no perfil `development`.
+
+#### Adiados nas revisões da troca de rede
+
+- **Troca durante a primeira conexão:** se a rede mudar com o primeiro `connect` ou a primeira oferta ainda em aberto, o app
+  não percebe a troca. A ligação então termina pelo estado da conexão ou pelo limite de 20 s sem som;
+- **Primeira oferta que falha de vez:** se as 3 tentativas rápidas (cerca de 1 s) falharem antes de o celular avisar que
+  perdeu a rede, a ligação termina com "Não foi possível conectar a ligação.", em vez de reconectar;
+- **Aviso errado de "sem internet":** se o celular disser que está sem rede quando o app começa a vigiar a ligação e nunca
+  corrigir isso, uma ligação que funciona é encerrada em 20 s;
+- **Rede que some e volta com a conexão boa:** o app refaz a conexão uma vez mesmo assim, com um silêncio curto;
+- **Viva-voz:** se o corretor sair do viva-voz pelo app e, na mesma reconexão, escolhê-lo na tela do sistema, o app não o pede
+  de novo.
+
+#### O que só o aparelho responde na troca de rede
+
+Nada desta parte foi testado em aparelho. O teste precisa do laboratório do servidor ligado de novo; o roteiro são os testes
+4.12 a 4.17 de [desenvolvimento.md](desenvolvimento.md#testes-no-laboratório). Falta saber:
+
+- **iPhone, som depois de reconectar:** a ligação pode ficar muda nos dois sentidos, porque o iPhone só libera o áudio uma vez
+  por ligação. Se acontecer, parar e avisar antes de mexer no código;
+- **iPhone, tela bloqueada:** o sistema pode suspender o app enquanto não há som, e os tempos atrasam. Se o app acordar depois
+  dos 20 s, encerra a ligação em vez de tentar de novo;
+- **Android, segunda reconexão da mesma ligação:** conferir se o contato continua ouvindo o corretor e se o app não fecha;
+- **Viva-voz:** o celular pode sair dele sozinho quando o som recomeça. O app o liga de novo, mas uma saída de som escolhida na
+  tela do sistema durante a reconexão pode ser desfeita;
+- **Demora do aviso de rede:** o celular pode avisar tarde, ou não avisar, como de um Wi-Fi para outro ou com VPN. O app
+  também observa a própria conexão; medir o tempo até "Reconectando…";
+- **Oferta antiga que chega depois da nova:** pode tomar o lugar dela no conversor. A conexão nova falha, e o app reconecta
+  outra vez: observar uma segunda reconexão logo após a primeira;
+- **Sem rede aos 20 s:** o `terminate` não sai do celular. O app fecha a tela, e o conversor desliga em 30 s: conferir se o
+  lado do contato termina sozinho.
 
 ### A resolver antes de liberar aos corretores
 
@@ -206,8 +249,9 @@ Os itens são os da tabela em "O que falta".
 
 1. **Testar a etapa 3 no iPhone:** gerar o build novo e seguir o roteiro (itens 3 e 11).
 2. **Servidor avisar o momento em que o cliente atende:** o app já está pronto para o aviso; falta o servidor enviá-lo.
-3. **Testar a etapa 4 (wzz) no laboratório:** pronta no app; faltam o laboratório, o build e o teste. Ela troca o áudio nativo
-   do item 4, que fica como plano B. Depois vêm a troca de rede no meio da ligação e o toque com o app fechado.
+3. **Terminar os testes da etapa 4 (wzz) no laboratório:** seguir os testes 4.12 a 4.17 do roteiro no iPhone, e o roteiro
+   todo no Android, com um build novo e o laboratório ligado de novo. A etapa 4 troca o áudio nativo do item 4, que fica como
+   plano B. Depois vem o toque com o app fechado.
 4. **Validar no Android**, incluindo a tela cheia e os limites de bateria dos fabricantes (item 5).
 5. **Resolver os itens adiados** da lista acima.
 6. **Conferir quem a roleta chama com o app fechado:** o corretor do time só é chamado se o servidor o considerar online
@@ -219,7 +263,7 @@ ele divergir desta seção, vale esta seção.
 **Como ler este documento**
 
 - Foi feito lendo código. Nenhuma ligação foi testada em aparelho, e a configuração de produção não foi consultada.
-- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, a 3, em `feat/arqos-ligacoes-ajustes`, e a 4, em `feat/arqos-ligacoes-zuckzap`). "Servidor" é o `cw-arqos` na versão
+- "App" é este repositório, no ramo `feat/arqos-upstream-sync` (a etapa 1 está em `feat/arqos-ligacoes-meta`, a 2, em `feat/arqos-ligacoes-push`, a 3, em `feat/arqos-ligacoes-ajustes`, e a 4, em `feat/arqos-ligacoes-zuckzap` e `feat/arqos-ligacoes-zuckzap-rede`). "Servidor" é o `cw-arqos` na versão
   `v4.20.2-arqos7.27.4`; todos os caminhos marcados "servidor" são dessa versão.
 - "Hipótese" marca o que não dá para confirmar no código. "Não encontrei" diz o que foi procurado.
 
@@ -414,7 +458,8 @@ Andamento em 26/12/2026:
 - **Item 1:** feito para Android e iPhone físico. A etapa 2 exige builds novos.
 - **Item 2 (só Meta) e a parte de receber do item 3:** feitos e testados no iPhone.
 - **A parte de ligar do item 3 e o item 11:** feitos no app, sem o discador; faltam o build e o teste.
-- **Item 4:** trocado pelo conversor no servidor (etapa 4). Pronto no app; faltam o laboratório, o build e o teste.
+- **Item 4:** trocado pelo conversor no servidor (etapa 4). Testado no laboratório, no iPhone; faltam o
+  teste da troca de rede e o Android.
 - **Itens 6, 7 e 8, e a parte do app no item 10:** feitos e testados no iPhone.
 - **Item 5:** a parte do app está implementada, sem teste em aparelho Android.
 - **Item 9c:** o app já segue o tempo de toque que o servidor mandar; a duração da vez não mudou.

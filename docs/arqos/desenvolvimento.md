@@ -885,8 +885,9 @@ no Wi-Fi ou no 4G/5G. Não envie o número de telefone.
 Este é o roteiro das ligações pela **ZuckZap** (wzz), o outro caminho de WhatsApp da Arqos: receber, atender e ligar com o
 app **aberto**. O som passa por uma peça nova do servidor, o **conversor**, que traduz o áudio da ZuckZap para o do app.
 
-**Situação em 26/12/2026:** pronto no app, com testes automáticos. Ainda não rodou em aparelho nem contra um servidor.
-Faltam o laboratório, o build e este teste.
+**Situação em 26/12/2026:** a ligação foi testada no laboratório, em um iPhone. A **troca de rede** no meio da ligação
+(testes 4.12 a 4.17) está pronta no app, com testes automáticos, e falta testar no aparelho: precisa de um build novo e do
+laboratório ligado de novo. No Android, nada da ZuckZap foi testado ainda.
 
 O teste **não usa a produção**: usa um laboratório, que é um Chatwoot descartável, com uma conta de teste.
 
@@ -900,7 +901,7 @@ O teste **não usa a produção**: usa um laboratório, que é um Chatwoot desca
    - quem faz o papel do contato. Se for um celular de verdade, use só um **seu ou da equipe**. Se for a ZuckZap
      **simulada**, não há segundo celular: essa pessoa faz a ligação chegar, atender e desligar, e você ouve a sua
      própria voz de volta.
-2. **App novo.** O build precisa do OK do responsável. Na máquina Linux, no ramo `feat/arqos-ligacoes-zuckzap`:
+2. **App novo.** O build precisa do OK do responsável. Na máquina Linux, no ramo `feat/arqos-ligacoes-zuckzap-rede`:
 
    ```bash
    pnpm exec eas build --profile preview --platform ios
@@ -927,19 +928,23 @@ O teste **não usa a produção**: usa um laboratório, que é um Chatwoot desca
 2. **Segure o dedo** no texto da versão, a última linha da tela.
    **O que deve acontecer:** abre "Ações de Depuração", com a parte "Diagnóstico de ligação".
 
-| Na tela                        | O que é                                                                             | O que anotar      |
-| ------------------------------ | ----------------------------------------------------------------------------------- | ----------------- |
-| "Forçar retransmissão (relay)" | Obriga o som a passar pelo TURN. Vale só para a ZuckZap                             | Ligada ou não     |
-| "Tempo de ida e volta"         | Quanto o som demora entre o app e o conversor, ida e volta (RTT)                    | Número, em ms     |
-| "Perda"                        | Parte do som que não chegou                                                         | Número, em %      |
-| "Variação (jitter)"            | Quanto o ritmo de chegada do som oscila                                             | Número, em ms     |
-| "Rota"                         | Caminho do som: primeiro o lado do celular, depois o do conversor, e o tipo de rede | O texto, completo |
+| Na tela                        | O que é                                                                                           | O que anotar      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------- |
+| "Forçar retransmissão (relay)" | Obriga o som a passar pelo TURN. Vale só para a ZuckZap                                           | Ligada ou não     |
+| "Tempo de ida e volta"         | Quanto o som demora entre o app e o conversor, ida e volta (RTT)                                  | Número, em ms     |
+| "Perda"                        | Parte do som que não chegou                                                                       | Número, em %      |
+| "Variação (jitter)"            | Quanto o ritmo de chegada do som oscila                                                           | Número, em ms     |
+| "Rota"                         | Caminho do som: primeiro o lado do celular, depois o do conversor, e o tipo de rede               | O texto, completo |
+| "Reconexões"                   | Quantas vezes o app refez a conexão do som, e quanto demorou cada uma. Só aparece se houve alguma | O texto, completo |
 
 Na rota, `relay` quer dizer que aquele lado passa pelo TURN; `host`, `srflx` e `prflx` são caminhos sem ele.
 
 - **Anote logo depois de cada ligação.** O app mede a cada 5 segundos e guarda só a última medida. Converse pelo menos 30
   segundos. Cada ligação nova apaga os números da anterior: depois de uma de menos de 5 segundos, aparece "Nenhuma ligação
   medida ainda.".
+- **Como ler "Reconexões":** `2 (1.8 s, 2.4 s)` quer dizer duas reconexões, a primeira em 1,8 segundo e a segunda em 2,4. O
+  tempo vai da perda da conexão até o som conectar de novo. Só entram as que deram certo: a que derrubou a ligação não é
+  contada. As de quando o contato ainda não tinha atendido também contam.
 - Os números não mudam com a tela aberta: feche e abra de novo.
 - Antes da primeira ligação, ou depois de sair da conta, também aparece "Nenhuma ligação medida ainda.".
 - A chave de retransmissão vale a partir da **próxima** ligação e **desliga sozinha** quando o app é
@@ -950,14 +955,16 @@ Na rota, `relay` quer dizer que aquele lado passa pelo TURN; `host`, `srflx` e `
 - **Com o app fechado não toca.** O laboratório não tem credencial de push, e o servidor ainda não manda aviso de ligação da
   ZuckZap. Deixe o app aberto na tela.
 - **Um silêncio curto logo depois de atender**, enquanto o som conecta. Anote quantos segundos.
-- **Trocar de rede no meio da ligação pode derrubá-la.** Troque entre uma ligação e outra.
+- **"Reconectando…" ao trocar de rede no meio da ligação**, com alguns segundos de silêncio. O app tenta por até 20
+  segundos; se não conseguir, encerra. Nos testes 4.1 a 4.11, troque de rede só entre uma ligação e outra.
 - **Não há pedido de permissão ao cliente** nem telefone verde: isso é só da Meta.
 - **Uma ligação por vez.** O conversor do protótipo só aguenta uma: não teste com dois celulares ao mesmo tempo.
 - **Não há botão de espera.** Se a tela do iPhone oferecer espera, não use.
 
 ### Testes no laboratório
 
-Faça tudo no iPhone e depois repita no Android. Espere uns 10 segundos entre as ligações e anote a **hora de cada uma**.
+Faça tudo no iPhone e depois repita no Android. **Deixe os testes 4.11 e 4.17 para o fim**, porque são em produção; os
+outros são no laboratório. Espere uns 10 segundos entre as ligações e anote a **hora de cada uma**.
 "Contato" é o segundo celular ou a pessoa que cuida da ZuckZap simulada. Se algo travar, desligue pelo contato.
 
 **Teste 4.1 — Receber, atender e conversar**
@@ -1055,13 +1062,75 @@ Só faça se o laboratório tiver a fila com o número do teste. Se não tiver, 
 
 **Teste 4.11 — A Meta continua funcionando**
 
-Este é o único em **produção**, porque o código é compartilhado.
+Este e o 4.17 são os únicos em **produção**, porque o código é compartilhado.
 
 1. Em **Configurações**, toque em **Sair**. Em **Alterar URL**, volte ao endereço que você anotou e entre com o seu usuário.
 2. Siga a [preparação](#preparação) e os [cuidados](#cuidado-a-ligação-pode-tocar-para-corretores) da Meta e faça o
    teste 1 de lá.
 3. Siga os [cuidados ao ligar](#segurança-ao-ligar) e faça o teste 3.2.
    **O que deve acontecer:** as duas ligações funcionam como nos roteiros da Meta.
+
+**Teste 4.12 — Trocar de rede no meio da ligação**
+
+Volte ao laboratório, se já tiver feito o 4.11. Confira que o 4G/5G está ligado e funcionando.
+
+1. Com o Wi-Fi ligado, o contato liga, você atende e vocês conversam por uns 30 segundos.
+2. Desligue o Wi-Fi do celular e conte os segundos de silêncio.
+   **O que deve acontecer:** aparece "Reconectando…" e, depois, o som volta nos **dois sentidos**. O tempo da ligação
+   continua de onde estava, sem recomeçar.
+3. Ligue o Wi-Fi de novo e espere o celular voltar para ele.
+   **O que deve acontecer:** o mesmo do passo 2.
+4. Repita os passos 2 e 3 até completar **três idas e voltas**, na mesma ligação. A cada troca, anote quanto demorou para
+   aparecer "Reconectando…", os segundos de silêncio e se veio outra reconexão logo em seguida.
+   **O que deve acontecer:** o som volta todas as vezes, e o app não fecha sozinho. Se a ligação ficar **muda** depois de
+   reconectar, pare e avise.
+5. Desligue, abra o diagnóstico e anote a linha "Reconexões".
+
+**Teste 4.13 — Trocar de rede com mudo, viva-voz e tela bloqueada**
+
+Faça uma ligação para cada item, trocando de Wi-Fi para 4G/5G no meio dela.
+
+1. Ligue o **Mudo** e troque de rede.
+   **O que deve acontecer:** o mudo continua ligado, e o contato não ouve você em momento nenhum. Tire o mudo: ele volta a
+   ouvir.
+2. Ligue o **Viva-voz** e troque de rede.
+   **O que deve acontecer:** o som volta no alto-falante.
+3. **Bloqueie a tela** e troque de rede; por exemplo, saia do alcance do Wi-Fi.
+   **O que deve acontecer:** o som volta, e a ligação continua na tela de ligação do sistema.
+
+**Teste 4.14 — Modo avião**
+
+Confira que o modo avião desligou também o Wi-Fi; em alguns celulares ele continua ligado.
+
+1. No meio de uma ligação, ligue o modo avião por **5 segundos** e desligue.
+   **O que deve acontecer:** aparece "Reconectando…", e a ligação volta quando a rede volta.
+2. Em outra ligação, ligue o modo avião por **30 segundos**.
+   **O que deve acontecer:** em cerca de 20 segundos o app encerra e mostra "A ligação caiu por falta de conexão.". Do lado
+   do contato, a ligação termina em até uns 30 segundos.
+
+**Teste 4.15 — Trocar de rede com o contato ainda tocando**
+
+1. Ligue para o contato e, com ele tocando, troque de rede. Ele não atende ainda.
+   **O que deve acontecer:** aparece "Reconectando…" e, depois, "Chamando…" de novo. O contato continua tocando.
+2. Ligue de novo, troque de rede e peça ao contato para atender **enquanto aparece "Reconectando…"**.
+   **O que deve acontecer:** a ligação passa a contar o tempo, e o som vem nos dois sentidos quando a conexão volta.
+
+**Teste 4.16 — Encerrar durante "Reconectando…"**
+
+Para ter tempo, ligue o modo avião: "Reconectando…" fica na tela por até 20 segundos.
+
+1. No meio de uma ligação, ligue o modo avião e desligue a ligação **pelo app**.
+   **O que deve acontecer:** a tela fecha na hora, e o sinal de microfone em uso, no alto do celular, apaga. Desligue o
+   modo avião.
+2. Em outra ligação, troque de Wi-Fi para 4G/5G e peça ao **contato** para desligar enquanto aparece "Reconectando…".
+   **O que deve acontecer:** a tela fecha assim que o aviso chega ao app, e o sinal de microfone apaga.
+
+**Teste 4.17 — Trocar de rede em uma ligação da Meta**
+
+Em **produção**, logo depois do 4.11, com os mesmos cuidados.
+
+1. No meio de uma ligação da Meta, troque de Wi-Fi para 4G/5G.
+   **O que deve acontecer:** o mesmo de antes desta etapa: a ligação **pode cair**. "Reconectando…" não aparece.
 
 ### Se aparecer uma mensagem no laboratório
 
@@ -1072,6 +1141,7 @@ Este é o único em **produção**, porque o código é compartilhado.
 | "Não foi possível ligar por esta inbox."                      | A inbox está sem conversor, o TURN não respondeu ou o servidor recusou sem dizer o motivo                                                                                                       |
 | Um texto diferente dos desta tabela, ao ligar                 | É o motivo mandado pelo servidor quando a ZuckZap recusa. Copie                                                                                                                                 |
 | "A ligação foi encerrada."                                    | O contato recusou, ou a ligação terminou antes de ele atender                                                                                                                                   |
+| "A ligação caiu por falta de conexão."                        | A rede caiu ou mudou, e o app não conseguiu refazer a conexão do som: passaram 20 segundos ou o servidor recusou                                                                                |
 | "O cliente não atendeu."                                      | Passaram 60 segundos sem o contato atender                                                                                                                                                      |
 | "Aguarde, a ligação anterior ainda está sendo encerrada."     | Espere até um minuto e ligue de novo                                                                                                                                                            |
 | "Seu perfil não permite essa ação."                           | O usuário de teste não tem acesso à inbox ou à conversa                                                                                                                                         |
@@ -1080,7 +1150,9 @@ Este é o único em **produção**, porque o código é compartilhado.
 ### Limites conhecidos desta etapa
 
 - **O app precisa estar aberto.** Fechado, não toca.
-- **Trocar de rede no meio da ligação não é tratado:** a ligação pode cair.
+- **Trocar de rede:** o app refaz a conexão por até 20 segundos, só nas ligações da ZuckZap. Nas da Meta, a ligação pode
+  cair. Falta testar no aparelho; os casos que ainda escapam estão em
+  [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md#adiados-nas-revisões-da-troca-de-rede).
 - **Linha sem conversor é ignorada:** o app não toca nem mostra o botão. O painel web segue como hoje.
 - **Se o app abrir sem internet**, o botão só aparece depois que a conexão volta. Se demorar, saia do app e volte.
 - **Resposta perdida ao atender.** Se a internet falhar bem na hora, o app pergunta ao servidor quem atendeu. Para isso, o
@@ -1092,31 +1164,47 @@ Este é o único em **produção**, porque o código é compartilhado.
 
 Use uma cópia para o iPhone e outra para o Android, com o modelo e a versão do sistema.
 
-| Teste | O que conferir                                 | Passou? | Hora | O que apareceu |
-| ----- | ---------------------------------------------- | ------- | ---- | -------------- |
-| —     | Telefone no topo da conversa                   |         |      |                |
-| 4.1   | Toca, atende, som nos dois sentidos, sem eco   |         |      |                |
-| 4.1   | Mudo e viva-voz                                |         |      |                |
-| 4.1   | Desligar pelo app encerra nos dois             |         |      |                |
-| 4.2   | Contato desliga; contato desiste               |         |      |                |
-| 4.3   | Passar ou recusar                              |         |      |                |
-| 4.3   | Para de tocar sozinho no fim da vez            |         |      |                |
-| 4.3   | Atender quase no fim da vez                    |         |      |                |
-| 4.4   | Ligar pela conversa, som nos dois sentidos     |         |      |                |
-| 4.4   | O tempo só conta depois que o contato atende   |         |      |                |
-| 4.5   | Desistir, ser recusado, não ser atendido       |         |      |                |
-| 4.6   | Ligar pela Fila                                |         |      |                |
-| 4.7   | Texto da recusa da ZuckZap                     |         |      |                |
-| 4.8   | 4G/5G: receber e ligar                         |         |      |                |
-| 4.9   | Retransmissão forçada: rota começa por `relay` |         |      |                |
-| 4.10  | Sem conversor: sem botão e sem toque           |         |      |                |
-| 4.11  | Meta: receber e ligar                          |         |      |                |
+| Teste | O que conferir                                                   | Passou? | Hora | O que apareceu |
+| ----- | ---------------------------------------------------------------- | ------- | ---- | -------------- |
+| —     | Telefone no topo da conversa                                     |         |      |                |
+| 4.1   | Toca, atende, som nos dois sentidos, sem eco                     |         |      |                |
+| 4.1   | Mudo e viva-voz                                                  |         |      |                |
+| 4.1   | Desligar pelo app encerra nos dois                               |         |      |                |
+| 4.2   | Contato desliga; contato desiste                                 |         |      |                |
+| 4.3   | Passar ou recusar                                                |         |      |                |
+| 4.3   | Para de tocar sozinho no fim da vez                              |         |      |                |
+| 4.3   | Atender quase no fim da vez                                      |         |      |                |
+| 4.4   | Ligar pela conversa, som nos dois sentidos                       |         |      |                |
+| 4.4   | O tempo só conta depois que o contato atende                     |         |      |                |
+| 4.5   | Desistir, ser recusado, não ser atendido                         |         |      |                |
+| 4.6   | Ligar pela Fila                                                  |         |      |                |
+| 4.7   | Texto da recusa da ZuckZap                                       |         |      |                |
+| 4.8   | 4G/5G: receber e ligar                                           |         |      |                |
+| 4.9   | Retransmissão forçada: rota começa por `relay`                   |         |      |                |
+| 4.10  | Sem conversor: sem botão e sem toque                             |         |      |                |
+| 4.11  | Meta: receber e ligar                                            |         |      |                |
+| 4.12  | Wi-Fi → 4G/5G e volta, três vezes: som nos dois sentidos         |         |      |                |
+| 4.12  | O tempo da ligação não recomeça                                  |         |      |                |
+| 4.13  | Troca de rede com mudo                                           |         |      |                |
+| 4.13  | Troca de rede com viva-voz                                       |         |      |                |
+| 4.13  | Troca de rede com a tela bloqueada                               |         |      |                |
+| 4.14  | Modo avião por 5 s: a ligação volta                              |         |      |                |
+| 4.14  | Modo avião por 30 s: encerra em cerca de 20 s, com aviso         |         |      |                |
+| 4.15  | Troca de rede ainda chamando; atender durante "Reconectando…"    |         |      |                |
+| 4.16  | Encerrar dos dois lados durante "Reconectando…"; microfone apaga |         |      |                |
+| 4.17  | Meta: troca de rede, como antes                                  |         |      |                |
 
 Medidas, uma linha por ligação dos testes 4.1, 4.4, 4.8 e 4.9:
 
 | Teste | Hora | Rede e operadora | Relay forçado? | Segundos até o som | RTT (ms) | Perda (%) | Jitter (ms) | Rota | Nota do som (1 a 5) |
 | ----- | ---- | ---------------- | -------------- | ------------------ | -------- | --------- | ----------- | ---- | ------------------- |
 |       |      |                  |                |                    |          |           |             |      |                     |
+
+Trocas de rede, uma linha por troca dos testes 4.12 a 4.15:
+
+| Teste | Hora | De qual rede para qual | Segundos até "Reconectando…" | Segundos de silêncio | "Reconexões" no diagnóstico |
+| ----- | ---- | ---------------------- | ---------------------------- | -------------------- | --------------------------- |
+|       |      |                        |                              |                      |                             |
 
 **Para aprovar o conversor**, a equipe do servidor propôs um critério que inclui pelo menos 10 ligações, todas com som nos dois
 sentidos, tempo de ida e volta de até 200 ms no 4G (em 95% das medidas) e nota média 4 ou mais. O responsável ainda pode
