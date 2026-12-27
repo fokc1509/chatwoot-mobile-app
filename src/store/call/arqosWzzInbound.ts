@@ -386,6 +386,11 @@ export const answerWzzCall = async (
     endWithNotice();
   };
 
+  const keepMuteAndHold = async () => {
+    await callEngine.setMuted(selectIsMuted(getState())).catch(() => {});
+    if (selectIsOnHold(getState())) await callEngine.setHold(true).catch(() => {});
+  };
+
   /** For an active call without a connection at the converter. Its time limit is already set. */
   const connectActive = async (deadline: number) => {
     const stopSpeaker = followSpeaker(getState);
@@ -403,8 +408,7 @@ export const answerWzzCall = async (
         () => context.stopConnecting(callSid),
         () => {
           // A new engine session forgets them, and a reconnect may come before the end of this.
-          callEngine.setMuted(selectIsMuted(getState())).catch(() => {});
-          if (selectIsOnHold(getState())) callEngine.setHold(true).catch(() => {});
+          keepMuteAndHold();
           watch();
         },
       );
@@ -511,6 +515,7 @@ export const answerWzzCall = async (
   // Its first report tells of a connection lost during the `accept`.
   watch();
   if (!isPrepared) finishConnection(Date.now() + AUDIO_LIMIT_MS);
-  await keepAudioChoices(getState);
+  // A reconnect follows the speaker itself, and would take this for a choice of the user.
+  await (isTakenOver ? keepMuteAndHold() : keepAudioChoices(getState));
   return { status: 'joined' };
 };

@@ -361,6 +361,17 @@ describe('in the middle of a reconnect', () => {
   });
 });
 
+it('releases the microphone at once when End gets no response', async () => {
+  await answer('wzz');
+  network(CELLULAR);
+  await advance(100);
+  service.terminate.mockReturnValueOnce(new Promise(() => {}));
+  run(callActions.endCall());
+  await advance(0);
+  expectReleased();
+  expect(terminates()).toBe(1);
+});
+
 it('ends a Meta call 4 seconds after the loss, without following the network', async () => {
   await answer();
   last().change('disconnected');

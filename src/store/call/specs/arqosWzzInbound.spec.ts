@@ -768,6 +768,37 @@ describe('failures of accept', () => {
   });
 });
 
+it('restores the speaker of a call whose connection had failed when accept returned', async () => {
+  const accept = deferred<ArqosRtcState>();
+  service.acceptRtc.mockReturnValueOnce(accept.promise);
+  const test = build();
+  const available = ['earpiece' as const, 'speaker' as const];
+  const joining = answerSlowly(test);
+  await flush();
+  await flush();
+  test.store.dispatch(setAudioRoute({ current: 'speaker', available }));
+  test.store.dispatch(setMuted(true));
+  test.store.dispatch(setOnHold(true));
+  engine.hasConnectionFailed.mockReturnValue(true);
+  connection = 'failed';
+  accept.resolve('active');
+  await joining;
+  expect(engine.setMuted).toHaveBeenLastCalledWith(true);
+  expect(engine.setHold).toHaveBeenLastCalledWith(true);
+  await flush();
+  expect(engine.replaceConnection).toHaveBeenCalledTimes(1);
+  // The phone leaves the speaker a while after the old connection closes.
+  await wait(300);
+  test.store.dispatch(setAudioRoute({ current: 'earpiece', available }));
+  await wait(300);
+  // Asked for here, it would count as a choice of the user during the reconnect.
+  expect(engine.setSpeaker).not.toHaveBeenCalled();
+  report('connected');
+  await flush();
+  expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
+  expectActive(test);
+});
+
 describe('giving up', () => {
   it.each<[string, (gate: Promise<never>) => void]>([
     ['rtc_config', gate => service.rtcConfig.mockReturnValueOnce(gate)],
@@ -1196,6 +1227,48 @@ describe('a reconnect while the first offer is still open', () => {
     await flush();
     expect(engine.setSpeaker.mock.calls).toEqual([[true]]);
     expectActive(test);
+  });
+});
+
+describe('a phone that is offline when the watch starts', () => {
+  beforeEach(() => {
+    (watchNetwork as jest.Mock).mockImplementation(listener => {
+      network = listener;
+      listener(OFFLINE, null);
+      return () => {};
+    });
+  });
+  const answerOffline = async () => {
+    service.acceptRtc.mockResolvedValueOnce('none');
+    const test = build(3_000);
+    await test.answer();
+    await flush();
+    // It could only fail, which would end the call.
+    expect(service.rtcOffer).not.toHaveBeenCalled();
+    await wait(19_900);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+    expect(notices()).toEqual([]);
+    return test;
+  };
+
+  it('reconnects when the network returns', async () => {
+    const test = await answerOffline();
+    network(WIFI, OFFLINE);
+    await flush();
+    expect(engine.applyAnswer).toHaveBeenCalledTimes(1);
+    report('connected');
+    await wait(60_000);
+    expectActive(test);
+    expect(requests()).toEqual(NONE);
+  });
+
+  it('ends the call after 20 seconds without it', async () => {
+    const test = await answerOffline();
+    await wait(100);
+    expectClean(test);
+    expect(requests()).toEqual(TERMINATE);
+    expect(notices()).toEqual([CONNECTION_LOST]);
   });
 });
 

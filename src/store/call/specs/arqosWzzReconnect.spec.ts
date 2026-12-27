@@ -467,6 +467,34 @@ describe('an attempt', () => {
     expect(offers()).toHaveLength(2);
   });
 
+  it('takes a first report offline as a loss', async () => {
+    watchNetworkMock.mockImplementation(listener => {
+      network = listener;
+      listener(NONE, null);
+      return unsubscribe;
+    });
+    const test = await build();
+    expect(test.isReconnecting()).toBe(true);
+    await wait(LIMIT - 1);
+    expect(steps).toEqual([]);
+    expectNothingEnded(test);
+    await wait(1);
+    expectEndedOnce(test);
+  });
+
+  it('leaves no subscription when that report finds the call gone', async () => {
+    const test = await build();
+    stopWatchingWzzCall();
+    unsubscribe.mockClear();
+    test.store.dispatch(removeCall(SID));
+    watchNetworkMock.mockImplementation(listener => {
+      listener(NONE, null);
+      return unsubscribe;
+    });
+    test.watch();
+    expectStopped(test);
+  });
+
   it('waits for the network when the first report was offline', async () => {
     watchNetworkMock.mockImplementation(listener => {
       network = listener;
@@ -474,7 +502,7 @@ describe('an attempt', () => {
       return unsubscribe;
     });
     const test = await build();
-    expect(test.isReconnecting()).toBe(false);
+    expect(test.isReconnecting()).toBe(true);
     report('failed');
     await wait(3_000);
     expect(test.isReconnecting()).toBe(true);

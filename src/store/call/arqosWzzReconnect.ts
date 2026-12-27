@@ -288,8 +288,10 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
   const onNetwork = (now: NetworkState, before: NetworkState | null) => {
     if (isStopped) return;
     isOnline = now.isOnline;
-    if (!before || (!now.isOnline && !before.isOnline)) return;
-    if (now.isOnline === before.isOnline && now.type === before.type) return;
+    if (before) {
+      if (!now.isOnline && !before.isOnline) return;
+      if (now.isOnline === before.isOnline && now.type === before.type) return;
+    } else if (now.isOnline) return;
     if (!isCallCurrent()) return;
     loss ??= openLoss();
     // Bound to the network that is gone.
@@ -306,6 +308,11 @@ export const watchWzzCall = (options: WzzWatchOptions) => {
 
   stopCurrent = stop;
   unsubscribe = watchNetwork(onNetwork);
+  // A first report offline is a loss, which may have found the call gone.
+  if (isStopped) {
+    unsubscribe();
+    return;
+  }
   // Tells the current state at once, which may be a loss, or that the session is over.
   callEngine.whatsapp.watchConnection(onConnection);
 };
