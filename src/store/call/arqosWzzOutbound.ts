@@ -1,4 +1,4 @@
-import { hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { hasArqosMetaCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { wzzOfferOptions } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
@@ -50,7 +50,8 @@ const decideMedia = (
     state => mediaOf(state.inbox_id),
     error => {
       callLogger.debug(`arqos outbound inbox: failed (${getHttpStatus(error)})`, '-');
-      return { kind: 'unavailable' };
+      // Should the call be a ZuckZap one, the response of Meta's `connect` tells, and it is ended.
+      return { kind: inboxes.some(hasArqosMetaCalling) ? 'meta' : 'unavailable' };
     },
   );
 };

@@ -1,3 +1,5 @@
+import { randomUUID } from 'expo-crypto';
+
 import i18n from '@/i18n';
 import {
   classifyArqosRtcError,
@@ -11,6 +13,7 @@ import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
 import { callLogger } from '@/services/voice/callLogger';
 import type { SystemCallEndReason } from '@/services/voice/chatwootCalls';
+import { trackActionDrain } from '@/services/voice/pendingJoins';
 import {
   ensureMicrophonePermission,
   setWebrtcConnectedHandler,
@@ -73,16 +76,17 @@ const NOTICES: Record<ArqosRtcErrorKind, string | undefined> = {
 type RequestByError = Partial<Record<ArqosRtcErrorKind, ClaimRequest>>;
 // Not claimed: ending it would hang up on a contact the next agent can still answer.
 const AFTER_OFFER: RequestByError = { rejected: 'pass', unsettled: 'pass', failed: 'pass' };
-// ZuckZap may have answered a call whose `accept` gets a 422. An unsettled one is looked up.
-const AFTER_ACCEPT: RequestByError = { rejected: 'terminate', failed: 'pass' };
+// ZuckZap may have answered a call whose `accept` gets a 422.
+const AFTER_ACCEPT: RequestByError = { rejected: 'terminate' };
 
 const ALREADY_ENDED: JoinCallResult = { status: 'already_ended' };
 
-type ClaimState = 'claimed' | 'ringing' | 'gone' | 'unknown';
+type ClaimState = 'claimed' | 'unnamed' | 'ringing' | 'gone' | 'unknown';
 
 /**
- * What the conversation says after an `accept` without a response: 3 tries, 3 s apart, 15 s in all.
+ * What the conversation says after an `accept` of unknown outcome: 3 tries, 3 s apart, 15 s in all.
  * `claimed` only when this device took the call: the user may have answered it on the web panel.
+ * `unnamed` when the user has it, and the server did not record from where.
  * `ringing` only when nothing after that answer is unknown.
  */
 export const findClaim = async (call: LiveCall, getState: () => RootState): Promise<ClaimState> => {
@@ -104,8 +108,11 @@ export const findClaim = async (call: LiveCall, getState: () => RootState): Prom
         if (isStopped()) return 'unknown';
         const isMine = state.call_sid === callSid && Number(state.call_agent_id) === userId;
         callLogger.debug(`arqos wzz lookup: ${isMine ? state.call_status : 'not mine'}`, callSid);
-        const isThisDevice = !!deviceId && state.call_device_id === deviceId;
-        if (isMine && state.call_status === 'in-progress' && isThisDevice) return 'claimed';
+        if (isMine && state.call_status === 'in-progress') {
+          // Null, unlike a missing key, is the web panel.
+          if (state.call_device_id === undefined) return 'unnamed';
+          return deviceId && state.call_device_id === deviceId ? 'claimed' : 'gone';
+        }
         if (!isMine || state.call_status !== 'ringing') return 'gone';
         // The `accept` may still be on its way.
         isRinging = true;
@@ -203,6 +210,9 @@ export const answerWzzCall = async (
 
   // The engine session that carries the audio.
   let session: number;
+  // What was sent to the converter for that session, and its answer once it is being applied.
+  let sent: { sdp: string; offerId: string } | undefined;
+  let applying: Promise<void> | undefined;
   let step = 'device' as Step;
 
   const target = () => {
@@ -216,6 +226,29 @@ export const answerWzzCall = async (
     return config.iceServers;
   };
 
+  /** Sends the offer in `sent` and applies its answer; false once `isWanted` says no. */
+  const exchange = async (
+    { sdp, offerId }: NonNullable<typeof sent>,
+    isWanted: () => boolean,
+    deadline: number,
+  ): Promise<boolean> => {
+    step = 'rtc_offer';
+    const answer = await ArqosCallService.rtcOffer(
+      target().inboxId,
+      callSid,
+      sdp,
+      accountId,
+      deadline,
+      () => isWanted() && Date.now() < deadline,
+      offerId,
+    );
+    if (!isWanted()) return false;
+    step = 'answer';
+    applying = callEngine.whatsapp.applyAnswer(fixAnswerSetup(answer));
+    await applying;
+    return isWanted();
+  };
+
   /** Connects this device to the converter; false once `isWanted` says no. */
   const connectConverter = async (
     iceServers: IceServer[],
@@ -224,6 +257,8 @@ export const answerWzzCall = async (
     onConnected: () => void,
   ): Promise<boolean> => {
     step = 'offer';
+    sent = undefined;
+    applying = undefined;
     const offering = callEngine.whatsapp.createOffer(iceServers, wzzOfferOptions());
     const offered = callEngine.session();
     session = offered;
@@ -236,19 +271,8 @@ export const answerWzzCall = async (
     });
     const sdp = await offering;
     if (!isWanted()) return false;
-    step = 'rtc_offer';
-    const answer = await ArqosCallService.rtcOffer(
-      target().inboxId,
-      callSid,
-      sdp,
-      accountId,
-      deadline,
-      () => isWanted() && Date.now() < deadline,
-    );
-    if (!isWanted()) return false;
-    step = 'answer';
-    await callEngine.whatsapp.applyAnswer(fixAnswerSetup(answer));
-    return isWanted();
+    sent = { sdp, offerId: randomUUID() };
+    return exchange(sent, isWanted, deadline);
   };
 
   let isConnected = false;
@@ -272,21 +296,28 @@ export const answerWzzCall = async (
     } catch (error) {
       const kind = classifyArqosRtcError(error);
       logError('accept', error);
-      if (kind !== 'unsettled') {
-        if (kind === 'failed' && isAbandoned()) return leave();
-        return close(kind, AFTER_ACCEPT[kind]);
-      }
-      const lookup = findClaim(call, getState);
+      // The server may also have claimed the call before it failed.
+      if (kind !== 'unsettled' && kind !== 'failed') return close(kind, AFTER_ACCEPT[kind]);
+      const lookup = findClaim(call, getState).then(state => {
+        if (state !== 'unnamed') return state;
+        // After a failure, the server stopped before it recorded this device.
+        return kind === 'failed' ? state : 'gone';
+      });
       const found = isAbandoned() ? undefined : await unlessAbandoned(lookup);
       if (isAbandoned()) {
         // Goes on in the background, so that another call can be answered.
-        lookup.then(result => {
-          if (result === 'claimed') context.request('terminate', call);
-          if (result === 'ringing') context.request('pass', call);
-        });
+        trackActionDrain(
+          lookup.then(async result => {
+            if (result === 'claimed' || result === 'unnamed') {
+              await context.request('terminate', call);
+            }
+            if (result === 'ringing') await context.request('pass', call);
+          }),
+        );
         return close('unsettled');
       }
       if (found === 'gone') return close('gone');
+      if (found === 'unnamed') return close('failed', 'terminate');
       if (found !== 'claimed') return close('unsettled', found === 'ringing' ? 'pass' : undefined);
       rtc = 'active';
     }
@@ -316,6 +347,22 @@ export const answerWzzCall = async (
     });
   };
 
+  /** For an active call whose connection could not be made. */
+  const failActive = async (error: unknown) => {
+    if (!isCurrent()) return;
+    logError(`active ${step}`, error);
+    // Over, or answered elsewhere: a `terminate` could end someone else's call.
+    if (step === 'rtc_offer' && getHttpStatus(error) === 409) {
+      context.stopConnecting(callSid);
+      const dropping = context.drop(NOTICES.gone, 'answered_elsewhere');
+      dispatch(clearActiveCall());
+      await dropping;
+      return;
+    }
+    // Also hangs up a session that the failed offer left open.
+    endWithNotice();
+  };
+
   /** For an active call without a connection at the converter. Its time limit is already set. */
   const connectActive = async (deadline: number) => {
     const mustRestoreSpeaker = followSpeaker(getState);
@@ -333,20 +380,22 @@ export const answerWzzCall = async (
       if (mustRestoreSpeaker()) await callEngine.setSpeaker(true).catch(() => {});
       await keepAudioChoices(getState);
     } catch (error) {
-      if (!isCurrent()) return;
-      logError(`new ${step}`, error);
-      // Over, or answered elsewhere: a `terminate` could end someone else's call.
-      if (step === 'rtc_offer' && getHttpStatus(error) === 409) {
-        context.stopConnecting(callSid);
-        const dropping = context.drop(NOTICES.gone, 'answered_elsewhere');
-        dispatch(clearActiveCall());
-        await dropping;
-        return;
-      }
-      // Also hangs up a session that the failed offer left open.
-      endWithNotice();
+      await failActive(error);
     } finally {
       mustRestoreSpeaker();
+    }
+  };
+
+  /**
+   * For an active call accepted while its offer was on its way: a new offer would compete with that
+   * one, so the same one is repeated, which the server answers alike.
+   */
+  const finishConnection = async (deadline: number) => {
+    try {
+      if (applying) await applying;
+      else if (sent) await exchange(sent, isCurrent, deadline);
+    } catch (error) {
+      await failActive(error);
     }
   };
 
@@ -409,7 +458,9 @@ export const answerWzzCall = async (
   const claimed = await claim();
   if (typeof claimed !== 'string') return claimed;
 
-  if (!isPrepared || claimed === 'none') {
+  // An offer whose answer never got here may be unknown to the server: that is no lost connection.
+  const mustOffer = applying ? claimed === 'none' : !sent;
+  if (mustOffer) {
     log('claimed without a connection');
     // Whatever the old connection reports no longer counts.
     setWebrtcConnectedHandler(null);
@@ -423,6 +474,7 @@ export const answerWzzCall = async (
   // Upstream ends a lost connection only for an active call, and the engine reports it once.
   if (webrtcEngine.hasConnectionFailed()) return close('failed', 'terminate');
   activate();
+  if (!isPrepared) finishConnection(Date.now() + AUDIO_LIMIT_MS);
   await keepAudioChoices(getState);
   return { status: 'joined' };
 };

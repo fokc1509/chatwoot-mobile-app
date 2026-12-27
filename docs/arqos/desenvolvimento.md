@@ -917,7 +917,8 @@ O teste **não usa a produção**: usa um laboratório, que é um Chatwoot desca
    4. Entre com o usuário de teste e aceite o microfone.
 4. **Veja se o conversor está ligado.** Abra a conversa do teste, na inbox da ZuckZap.
    **O que deve acontecer:** há um telefone no topo da conversa. Se não houver, confira se o contato tem telefone, feche
-   o app por completo e abra de novo, para ele perguntar outra vez ao servidor. Se continuar sem o botão, pare e avise.
+   o app por completo e abra de novo, para ele perguntar outra vez ao servidor: se a resposta foi que não há conversor, o app
+   aberto só pergunta de novo depois de 2 horas. Se continuar sem o botão, pare e avise.
 5. **Atribua a conversa a você** e fique com o status online.
 
 ### Como abrir o diagnóstico
@@ -937,10 +938,12 @@ O teste **não usa a produção**: usa um laboratório, que é um Chatwoot desca
 Na rota, `relay` quer dizer que aquele lado passa pelo TURN; `host`, `srflx` e `prflx` são caminhos sem ele.
 
 - **Anote logo depois de cada ligação.** O app mede a cada 5 segundos e guarda só a última medida. Converse pelo menos 30
-  segundos. Depois de uma ligação de menos de 5 segundos, a tela ainda mostra os números da anterior.
+  segundos. Cada ligação nova apaga os números da anterior: depois de uma de menos de 5 segundos, aparece "Nenhuma ligação
+  medida ainda.".
 - Os números não mudam com a tela aberta: feche e abra de novo.
-- Antes da primeira ligação aparece "Nenhuma ligação medida ainda.".
-- A chave de retransmissão vale a partir da **próxima** ligação e **desliga sozinha** quando o app é fechado.
+- Antes da primeira ligação, ou depois de sair da conta, também aparece "Nenhuma ligação medida ainda.".
+- A chave de retransmissão vale a partir da **próxima** ligação e **desliga sozinha** quando o app é
+  fechado ou quando você sai da conta.
 
 ### O que é normal ver no laboratório
 

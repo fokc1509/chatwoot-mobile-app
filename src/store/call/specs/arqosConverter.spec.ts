@@ -130,24 +130,9 @@ describe('ensureConverter', () => {
     expect(known(store)).toBeUndefined();
   });
 
-  it('takes a server without the route as one without the converter', async () => {
-    rtcConfig.mockRejectedValueOnce({ response: { status: 404 } });
-    await expect(ensureConverter(as(store), { inboxId: 8 })).resolves.toBe(false);
-    expect(known(store)).toBe(false);
-  });
-
   it.each([401, 403, 500, 502])('leaves the inbox unknown on a %d', async status => {
     rtcConfig.mockRejectedValueOnce({ response: { status } });
     await expect(ensureConverter(as(store), { inboxId: 8 })).resolves.toBe(false);
-    expect(known(store)).toBeUndefined();
-  });
-
-  it('records no 404 after a logout', async () => {
-    const config = holdConfig();
-    const asking = ensureConverter(as(store), { inboxId: 8 });
-    store.dispatch({ type: 'auth/logout' });
-    config().reject({ response: { status: 404 } });
-    await expect(asking).resolves.toBe(false);
     expect(known(store)).toBeUndefined();
   });
 
@@ -174,20 +159,20 @@ describe('an account switch', () => {
   it('leaves what the old account knows, also when the new one is asked about its inboxes', async () => {
     await probeConverters(as(store));
     select(2);
-    rtcConfig.mockRejectedValueOnce({ response: { status: 404 } });
+    rtcConfig.mockResolvedValueOnce(OFF);
     await probeConverters(as(store));
     expect(known(store)).toBe(false);
     select(1);
     expect(known(store)).toBe(true);
   });
 
-  it('there and back is not affected by a late 404 of the other account', async () => {
+  it('there and back is not affected by a late answer of the other account', async () => {
     select(2);
     const config = holdConfig();
     const asking = probeConverters(as(store));
     select(1);
     await probeConverters(as(store));
-    config().reject({ response: { status: 404 } });
+    config().resolve(OFF);
     await asking;
     expect(known(store)).toBe(true);
     arqosCallHandlers.incoming(as(store), event());

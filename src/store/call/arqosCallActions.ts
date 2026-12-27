@@ -91,9 +91,15 @@ const isAnsweredElsewhere = async ({ call_device_id: answeredBy }: ArqosCallStat
 /**
  * For a claim whose outcome is unknown: the server may have given the call to this user, and then
  * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
- * For Meta calls, or when the provider is unknown; a ZuckZap call goes through `findClaim`.
+ * For Meta calls; a ZuckZap call goes through `findClaim`. When the provider is unknown,
+ * `mayBeWzz` also leaves alone a call that the user answered elsewhere. A Meta call must not be
+ * checked for that: the conversation may still name the device of an earlier ZuckZap call.
  */
-export const endIfClaimed = async (call: CallTarget, getState: () => RootState) => {
+export const endIfClaimed = async (
+  call: CallTarget,
+  getState: () => RootState,
+  { mayBeWzz = false } = {},
+) => {
   const { conversationDisplayId, callSid, accountId } = call;
   const userId = selectUserId(getState());
   if (!conversationDisplayId || !userId) return;
@@ -111,7 +117,7 @@ export const endIfClaimed = async (call: CallTarget, getState: () => RootState) 
         return;
       }
       if (isMine && state.call_status === 'in-progress') {
-        if (await isAnsweredElsewhere(state)) return;
+        if (mayBeWzz && (await isAnsweredElsewhere(state))) return;
         await requestQuietly('terminate', call);
         return;
       }

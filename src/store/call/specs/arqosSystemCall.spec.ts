@@ -947,6 +947,22 @@ describe('the end of an answered call that the app lost', () => {
       expect(service.callState).toHaveBeenCalledTimes(3);
     });
 
+    it('and holds a logout for 20 seconds at most, sending nothing after that', async () => {
+      loadInbox('wzz');
+      let answer!: (value: ArqosCallState) => void;
+      service.callState.mockReturnValue(new Promise(resolve => (answer = resolve)));
+      await arqosSystemCall.closeUnadopted(store, system({ answered: true }));
+      let isSettled = false;
+      actionDrainsSettled().then(() => (isSettled = true));
+      await wait(19_999);
+      expect(isSettled).toBe(false);
+      await wait(1);
+      expect(isSettled).toBe(true);
+      answer(state({ call_direction: 'outbound' }));
+      await flush();
+      expectNothingSent();
+    });
+
     it('and ends it afterwards when this device had answered', async () => {
       loadInbox('wzz');
       await answerNext();
@@ -955,6 +971,15 @@ describe('the end of an answered call that the app lost', () => {
       expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
       expect(calls().localCallSid).toBe('next');
     });
+  });
+
+  // What an earlier ZuckZap call left in the conversation says nothing about this one.
+  it.each([null, 'app:other'])('ends a Meta call whatever the device says: %s', async device => {
+    loadInbox('meta');
+    service.callState.mockResolvedValue(state({ call_device_id: device }));
+    await close();
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+    expect(service.pass).not.toHaveBeenCalled();
   });
 
   // Such as right after a restart, or in another account.

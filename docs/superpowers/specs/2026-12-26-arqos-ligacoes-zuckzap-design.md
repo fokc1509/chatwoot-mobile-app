@@ -37,6 +37,8 @@ Decisão do Felipe em 26/12/2026: seguir pela 1, começando por protótipo.
 
 ## Contrato usado pelo app (proposto pelo servidor)
 
+As regras finais estão em "Contract amendments", no [plano](../plans/2026-12-26-arqos-ligacoes-zuckzap.md), e na Etapa 4 de [fase5-ligacoes-apos-upstream.md](../../arqos/fase5-ligacoes-apos-upstream.md); valem sobre o texto abaixo.
+
 - `GET inboxes/:id/whatsapp_calls/rtc_config` → `{ enabled, ice_servers, expires_at }`. `enabled: false`: o app ignora chamadas wzz dessa inbox. `enabled: true` com lista vazia: erro.
 - `POST inboxes/:id/whatsapp_calls/rtc_offer { call_id, sdp, device_id, offer_id }` → `200 { call_id, sdp, offer_id }`. Finais: 404, 409, 422. Repetíveis com o mesmo `offer_id` (até 2 vezes): 502 e tempo esgotado.
 - **Entrada:** `whatsapp_call.incoming` (provider `wzz`, sem sdp) → `rtc_config` → usuário atende → `createOffer` → `rtc_offer` → aplica a resposta → `accept { call_id, device_id }` quando a conexão chega a `connected` ou 3 s depois da resposta, o que vier antes. `accept` responde `{ rtc: "active" }` ou `{ rtc: "none" }`; com `none`, novo `rtc_offer` com `offer_id` novo, e `terminate` se falhar. Sem `pre_accept`.

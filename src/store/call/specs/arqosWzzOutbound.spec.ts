@@ -49,6 +49,7 @@ jest.mock('@/store', () => {
   });
   const both = { ids: [7, 8], entities: { 7: inbox(7, 'meta'), 8: inbox(8, 'wzz') } };
   const metaOnly = { ids: [7], entities: { 7: inbox(7, 'meta') } };
+  const wzzOnly = { ids: [8], entities: { 8: inbox(8, 'wzz') } };
   const user = { id: 1, account_id: 1, accounts: [] };
   const reducer = combineReducers({
     calls,
@@ -59,6 +60,7 @@ jest.mock('@/store', () => {
     inboxes: (state = both, action: { type: string }) =>
       ({
         'test/metaOnly': metaOnly,
+        'test/wzzOnly': wzzOnly,
         'test/noInboxes': { ids: [], entities: {} },
         'inboxes/fetchInboxes/fulfilled': both,
       })[action.type] ?? state,
@@ -844,16 +846,36 @@ describe('a pickup whose event is lost', () => {
     expect(service.terminate).not.toHaveBeenCalled();
   });
 
-  it('closes the call, without a request, when the state says it is over', async () => {
+  it('is not asked before the converter answered the offer, as the call may seem over', async () => {
+    const answer = deferred<string>();
+    service.rtcOffer.mockReturnValueOnce(answer.promise);
+    service.rtcStatus.mockResolvedValue('ended');
+    await ring();
+    await checkOutboundPickup(store);
+    expect(service.rtcStatus).not.toHaveBeenCalled();
+    expect(calls().calls).toHaveLength(1);
+    service.rtcStatus.mockResolvedValue('active');
+    answer.resolve('v=0 answer');
+    await flush();
+    await checkOutboundPickup(store);
+    expect(service.rtcStatus).toHaveBeenCalledTimes(1);
+    connectAudio();
+    expect(isActive()).toBe(true);
+  });
+
+  it('closes the call at once, and ends it to be sure, when the state says it is over', async () => {
     await ringWithAudio();
     service.rtcStatus.mockResolvedValue('ended');
+    const request = deferred();
+    service.terminate.mockReturnValueOnce(request.promise);
     await wait(4_000);
     expectIdle();
+    request.resolve();
     terminated();
     accepted();
     await wait(60_000);
     expect(calls().calls).toEqual([]);
-    expect(service.terminate).not.toHaveBeenCalled();
+    expectTerminated();
     expect(notices()).toEqual([text('ENDED')]);
   });
 
@@ -867,6 +889,8 @@ describe('a pickup whose event is lost', () => {
     late.resolve('ended');
     await flush();
     expect(calls().calls).toEqual([expect.objectContaining({ callSid: 'wzz.2' })]);
+    // Only the end tapped by the user.
+    expectTerminated();
     expect(notices()).toEqual([]);
   });
 });
@@ -909,9 +933,13 @@ describe('outboundMedia', () => {
     expect(service.callState.mock.calls).toEqual([[44, 1]]);
   });
 
-  it('is unavailable when that request fails', async () => {
+  it.each([
+    ['Meta, as before there was ZuckZap,', 'test/unchanged', META],
+    ['nothing, in an account without Meta calls,', 'test/wzzOnly', UNAVAILABLE],
+  ])('takes %s when that request fails', async (_, type, media) => {
+    store.dispatch({ type });
     service.callState.mockRejectedValue(noResponse);
-    await expect(find({ conversationDisplayId: 44 })).resolves.toEqual(UNAVAILABLE);
+    await expect(find({ conversationDisplayId: 44 })).resolves.toEqual(media);
   });
 
   it('asks about a converter that is not known', async () => {
@@ -981,8 +1009,11 @@ describe('outboundMedia', () => {
     expect(notices()).toEqual([]);
   });
 
-  it('still calls through Meta, also when its inbox had to be asked for', async () => {
-    service.callState.mockResolvedValue({ inbox_id: 7 });
+  it.each([
+    ['had to be asked for', () => service.callState.mockResolvedValue({ inbox_id: 7 })],
+    ['could not be asked for', () => service.callState.mockRejectedValue(noResponse)],
+  ])('still calls through Meta when the inbox %s', async (_, prepare) => {
+    prepare();
     service.connect.mockReset().mockResolvedValue({ kind: 'ringing', callId: SID, inboxId: 7 });
     await expect(start({ inboxId: undefined, conversationDisplayId: 44 })).resolves.toBe('ringing');
     expect(engine.createOffer.mock.calls).toEqual([[undefined]]);

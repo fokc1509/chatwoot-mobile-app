@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 
 import { apiService, type AccountScopedRequestConfig } from '@/services/APIService';
+import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
 import { isUnsettledRtcRequest } from './arqosCallErrors';
@@ -33,7 +34,8 @@ const RTC_OFFER_ATTEMPTS = 3;
 const RTC_OFFER_RETRY_DELAY_MS = 500;
 // The TURN credentials must outlive the start of a call.
 const RTC_CONFIG_MARGIN_MS = 5 * 60_000;
-const RTC_DISABLED_TTL_MS = 5 * 60_000;
+// Agreed with the server, which most inboxes would otherwise ask at every return to the app.
+const RTC_DISABLED_TTL_MS = 2 * 60 * 60_000;
 
 type RtcConfigEntry = { config: Promise<ArqosRtcConfig>; validUntil: number };
 // In memory only: the TURN credentials are never stored.
@@ -43,10 +45,17 @@ const requestRtcConfig = async (
   inboxId: number,
   accountId: number,
 ): Promise<{ config: ArqosRtcConfig; validUntil: number }> => {
-  const { data } = await apiService.get<ArqosRtcConfigResponse>(
-    `inboxes/${inboxId}/whatsapp_calls/rtc_config`,
-    { ...OPT_OUT, timeout: TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
-  );
+  const { data } = await apiService
+    .get<ArqosRtcConfigResponse>(`inboxes/${inboxId}/whatsapp_calls/rtc_config`, {
+      ...OPT_OUT,
+      timeout: TIMEOUT_MS,
+      accountId,
+    } as AccountScopedRequestConfig)
+    .catch(error => {
+      // A server without the route has no converter.
+      if (getHttpStatus(error) === 404) return { data: { enabled: false } as const };
+      throw error;
+    });
   if (data?.enabled === false) {
     return { config: { enabled: false }, validUntil: Date.now() + RTC_DISABLED_TTL_MS };
   }
@@ -144,7 +153,10 @@ export class ArqosCallService {
     return postConnect(conversationDisplayId, {}, 'wzz', accountId);
   }
 
-  /** The converter of an inbox and its ICE servers, kept until close to their expiry. */
+  /**
+   * The converter of an inbox and its ICE servers, kept until close to their expiry; that there is
+   * none is kept for 2 hours.
+   */
   static async rtcConfig(inboxId: number, accountId: number): Promise<ArqosRtcConfig> {
     const key = `${accountId}:${inboxId}`;
     const known = rtcConfigs.get(key);
@@ -173,7 +185,8 @@ export class ArqosCallService {
 
   /**
    * Sends this device's SDP offer to the converter and returns the answer. An unsettled request is
-   * repeated while `canRetry` allows it; the server knows the repetition by its `offer_id`.
+   * repeated while `canRetry` allows it; the server knows the repetition by its `offer_id`, which
+   * the caller must give to send the same offer again on its own.
    * `deadline` (epoch ms) limits it all: no attempt starts after it or waits past it, and an
    * answer that still arrives later rejects as `unsettled`.
    */
@@ -184,10 +197,10 @@ export class ArqosCallService {
     accountId: number | undefined,
     deadline: number,
     canRetry: () => boolean = () => true,
+    offerId: string = randomUUID(),
   ): Promise<string> {
     // Required here: `accept` finds the connection by the same device.
     const deviceId = await getSubscriptionDeviceId();
-    const offerId = randomUUID();
     const isExpired = () => Date.now() >= deadline;
     const send = () =>
       apiService.post<ArqosRtcOfferResponse>(

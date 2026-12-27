@@ -240,15 +240,18 @@ describe('ArqosCallService', () => {
       expect(get).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps a disabled converter for 5 minutes', async () => {
-      get.mockResolvedValue({ data: { enabled: false } });
+    it.each<[string, () => void]>([
+      ['is turned off', () => get.mockResolvedValueOnce({ data: { enabled: false } })],
+      ['has no route (404)', () => get.mockRejectedValueOnce({ response: { status: 404 } })],
+    ])('remembers for 2 hours a converter that %s, then asks again', async (_name, arrange) => {
+      arrange();
       await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toEqual({ enabled: false });
-      jest.setSystemTime(NOW + 5 * MINUTE - 1);
-      await ArqosCallService.rtcConfig(7, 5);
+      jest.setSystemTime(NOW + 120 * MINUTE - 1);
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toEqual({ enabled: false });
       expect(get).toHaveBeenCalledTimes(1);
 
-      jest.setSystemTime(NOW + 5 * MINUTE);
-      await ArqosCallService.rtcConfig(7, 5);
+      jest.setSystemTime(NOW + 120 * MINUTE);
+      await expect(ArqosCallService.rtcConfig(7, 5)).resolves.toMatchObject({ enabled: true });
       expect(get).toHaveBeenCalledTimes(2);
     });
 
@@ -482,6 +485,13 @@ describe('ArqosCallService', () => {
       await offer();
       await offer();
       expect(offerIds()[1]).not.toBe(offerIds()[0]);
+    });
+
+    it('uses the id it is given, to send the same offer again', async () => {
+      await expect(
+        ArqosCallService.rtcOffer(7, 'c1', 'v=0 offer', 5, NOW + 60_000, () => true, 'mine'),
+      ).resolves.toBe('v=0 answer');
+      expect(offerIds()).toEqual(['mine']);
     });
 
     it.each([

@@ -122,7 +122,7 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 
 | Pedido                                                                                      | Resposta                                                                                                  |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `GET inboxes/:id/whatsapp_calls/rtc_config`                                                 | `{ enabled, ice_servers, expires_at }`. Com `enabled: false`, o app ignora a inbox na wzz                 |
+| `GET inboxes/:id/whatsapp_calls/rtc_config`                                                 | `{ enabled, ice_servers, expires_at }`. Com `enabled: false` ou 404, o app ignora a inbox na wzz          |
 | `POST inboxes/:id/whatsapp_calls/rtc_offer`, com `call_id`, `sdp`, `device_id` e `offer_id` | `{ call_id, sdp, offer_id }`. O `device_id` é obrigatório                                                 |
 | `POST inboxes/:id/whatsapp_calls/accept`, com `call_id` e `device_id`                       | `{ rtc: "active" }`, ou `{ rtc: "none" }` se falta conectar o som                                         |
 | `POST conversations/:id/whatsapp_calls/connect`, sem `sdp`                                  | `{ call_id, conversation_id, inbox_id, provider: "wzz", pickup_event: true }`; 422 traz o texto da recusa |
@@ -130,10 +130,16 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 
 - **Receber:** aviso `whatsapp_call.incoming` → `rtc_config` → o corretor atende → `rtc_offer` → `accept`. O `accept` sai
   quando o som conecta, 3 s depois da resposta do `rtc_offer` ou 1 s antes do fim da vez, o que vier primeiro.
+- **Sem conversor:** o app guarda essa resposta por 2 horas, para cada conta e inbox, até sair da conta ou fechar o app. Só
+  depois pergunta de novo.
 - **Pouco tempo de vez:** o `rtc_offer` não segura a vez. Se faltarem menos de 4 s, o app manda o `accept` primeiro e conecta
-  o som depois.
+  o som depois. Se já tinha mandado uma oferta e ainda não teve resposta, repete a mesma, com o mesmo `offer_id` e o mesmo SDP.
+  Um `offer_id` novo só vai com uma conexão nova, depois de fechar a antiga.
 - **Ligar:** `rtc_config` → `connect` → `rtc_offer` → aviso `whatsapp_call.accepted`. Como reserva, o app consulta `status` a
-  cada 4 s. Não há pedido de permissão.
+  cada 4 s, só depois de aplicar a resposta do `rtc_offer`; antes disso, o `status` pode dizer `ended` sem a ligação ter
+  acabado. Com `ended`, fecha a tela e manda `terminate` por garantia. Não há pedido de permissão.
+- **Fila sem saber a inbox:** o app consulta a conversa antes de ligar. Se a consulta falhar e a conta tiver inbox da Meta, liga
+  pela Meta; se o servidor ligar pela ZuckZap, o app encerra. Sem inbox da Meta, a ligação não sai.
 - **Repetição:** o `rtc_offer` é repetido até 2 vezes, com o mesmo `offer_id`, quando não há resposta ou ela é 502, 503, 504
   ou 520 a 524. Os outros erros são finais, inclusive o 500. A repetição para no fim da vez ou, depois de atender e ao ligar,
   em 20 s.
@@ -141,8 +147,12 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 - **409 no `rtc_offer`:** a ligação acabou ou foi atendida em outro lugar. O app só fecha a tela, sem `pass` nem
   `terminate`.
 - **422 no `accept`:** `terminate`, porque a ZuckZap pode ter atendido.
-- **Resposta perdida no `accept`:** o app consulta a conversa. A ligação é dele se estiver em curso, com este usuário e este
-  aparelho em `call_device_id`. Se ainda estiver tocando para ele, manda `pass`. Se estiver com outro, só fecha a tela.
+- **Resposta perdida ou erro 500 no `accept`:** o app consulta a conversa. A ligação é dele se estiver em curso, com este
+  usuário e este aparelho em `call_device_id`. Se ainda estiver tocando para ele, manda `pass`. Se estiver com outro, só
+  fecha a tela.
+  Depois de um 500, se estiver com este usuário e faltar a chave `call_device_id`, manda `terminate`: o servidor parou antes de
+  gravar o aparelho. A chave com valor nulo é outra coisa: quer dizer que foi atendida no painel web.
+- **`call_device_id` só vale para a wzz.** Em ligação da Meta, o app ignora a chave, que pode ter sobrado de outra ligação.
 - **`whatsapp_call.accepted` depois de `whatsapp_call.terminated`:** ignorado.
 - **Sem som:** o app encerra em 20 s; o conversor, em 30 s sem o app.
 
@@ -155,9 +165,9 @@ Vale esta versão; onde o desenho divergir, ele está desatualizado. Os endereç
 
 #### Adiados nas revisões da etapa 4
 
-- **Duas ofertas do mesmo aparelho:** se a vez está acabando com a primeira oferta em andamento, o app atende e manda outra,
-  com `offer_id` novo. Confirmar com o servidor que ele aceita isso;
 - **Viva-voz:** se o corretor o desligar nos segundos em que o som é refeito depois de atender, ele pode voltar ligado;
+- **Microfone ao abrir:** o app o pede a quem tem inbox da ZuckZap com ligação, mesmo que ela não tenha conversor. Esperar essa
+  resposta atrasaria o registro das notificações;
 - **Botão ausente:** se a consulta do conversor falhar, como ao abrir sem internet, o botão só aparece quando o app pergunta de
   novo: quando a conexão com o servidor volta, quando o corretor sai do app e volta, ou quando chega uma ligação;
 - **Ligação de outra conta:** se o app não conhece a inbox e a ligação ainda toca, ele não manda nada, e a vez acaba

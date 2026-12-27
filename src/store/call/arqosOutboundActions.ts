@@ -118,9 +118,8 @@ const failToConnect = (store: Store, callSid: string) => {
   if (isStillPlaced(store.getState(), callSid)) endWithNotice(store, callSid, 'CONNECT_FAILED');
 };
 
-/** The server says that the call is over: there is nothing left to end there. */
+/** The server says that the call is over. */
 const closeEnded = ({ dispatch, getState }: Store, callSid: string) => {
-  if (!isStillPlaced(getState(), callSid)) return;
   stopConnecting(callSid);
   notify(`${TEXTS}.ENDED`);
   dispatch(dismissCall(callSid));
@@ -181,14 +180,19 @@ export const checkOutboundPickup = async (store: Store): Promise<void> => {
   const current = placed;
   const call = current && findOutboundCall(store.getState(), current.callSid);
   if (!current?.hasPickupEvent || current.isPickedUp || !call?.conversationDisplayId) return;
+  // Until the converter has the offer, a call that was just placed may seem over.
+  if (call.media === 'wzz' && !current.isAnswered) return;
   const { callSid } = call;
   const ask = async () => {
     try {
       const state = await requestPickupState(call);
       callLogger.debug(`arqos pickup check: ${state}`, callSid);
-      if (state === 'ended') closeEnded(store, callSid);
-      if (state === 'picked up' && isStillPlaced(store.getState(), callSid)) {
-        applyOutboundPickup(store, { call_id: callSid });
+      if (!isStillPlaced(store.getState(), callSid)) return;
+      if (state === 'picked up') applyOutboundPickup(store, { call_id: callSid });
+      if (state === 'ended') {
+        closeEnded(store, callSid);
+        // Harmless if it is over; otherwise nobody else would stop the contact's phone.
+        trackActionDrain(outboundEnd.terminate(call, store.getState));
       }
     } catch (error) {
       callLogger.debug(`arqos pickup check: failed (${getHttpStatus(error)})`, callSid);
@@ -277,7 +281,8 @@ const sendWzzOffer = async (
     const status = getHttpStatus(error);
     // Never the error itself, which carries the SDP.
     callLogger.debug(`arqos rtc_offer: failed (${status})`, callSid);
-    if (status === 409) closeEnded(store, callSid);
+    // Over, or answered elsewhere: a `terminate` could end someone else's call.
+    if (status === 409 && isWanted()) closeEnded(store, callSid);
     else failToConnect(store, callSid);
   }
 };

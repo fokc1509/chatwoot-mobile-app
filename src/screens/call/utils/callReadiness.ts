@@ -1,9 +1,8 @@
 import { Platform } from 'react-native';
 import { PERMISSIONS, requestMultiple } from 'react-native-permissions';
 
+import { hasArqosCalling } from '@/services/voice/arqos/arqosCallMapping';
 import { store } from '@/store';
-import { selectHasArqosCalling } from '@/store/call/arqosCallSelectors';
-import { probeConverters } from '@/store/call/arqosConverter';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
 import { isVoiceCallEnabled } from '@/utils/inboxUtils';
 
@@ -16,10 +15,10 @@ const callPermissions = () => {
 };
 
 export const runCallReadiness = async () => {
-  await probeConverters(store);
-  const state = store.getState();
-  const inboxes = selectAllInboxes(state);
-  if (!inboxes.some(isVoiceCallEnabled) && !selectHasArqosCalling(state)) return;
+  const inboxes = selectAllInboxes(store.getState());
+  // By configuration: the push registration waits for this, and must not wait for the server to
+  // tell whether a wzz inbox has the converter.
+  if (!inboxes.some(inbox => isVoiceCallEnabled(inbox) || hasArqosCalling(inbox))) return;
 
   await requestMultiple(callPermissions());
 };

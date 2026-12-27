@@ -123,7 +123,7 @@ test('after an offline start, the reconnection finds the converter and the ringi
 test('a switch that remounts the tabs keeps what the first account knows', async () => {
   // The server only knows inbox 8 in account 1.
   rtcConfig.mockImplementation(async (inboxId: number, accountId: number) => {
-    if (inboxId === 8 && accountId !== 1) throw { response: { status: 404 } };
+    if (inboxId === 8 && accountId !== 1) return { enabled: false };
     return ON;
   });
   unregister = registerArqosCallSync(store);

@@ -1,6 +1,10 @@
 import { VOICE_CALL_PROVIDERS } from '@/constants';
 import i18n from '@/i18n';
-import { hasArqosCalling, hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
+import {
+  hasArqosCalling,
+  hasArqosMetaCalling,
+  hasArqosWzzCalling,
+} from '@/services/voice/arqos/arqosCallMapping';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { callLogger } from '@/services/voice/callLogger';
 import { endRingingNativeCall, endSystemCall } from '@/services/voice/chatwootCalls';
@@ -74,29 +78,31 @@ export const isArqosSystemCall = (state: RootState, system: SystemReportedCall):
   return inbox ? hasArqosCalling(inbox) : inboxes.some(hasArqosCalling);
 };
 
-const isWzzCall = (state: RootState, { inboxId }: SystemReportedCall) =>
-  hasArqosWzzCalling(selectAllInboxes(state).find(inbox => inbox.id === inboxId));
+const inboxOf = (state: RootState, { inboxId }: SystemReportedCall) =>
+  selectAllInboxes(state).find(inbox => inbox.id === inboxId);
 
 const DIRECTION_TRIES = 3;
 const DIRECTION_INTERVAL_MS = 3_000;
+// A logout waits for it all; offline, the requests alone would take much longer.
+const CLOSE_LOST_LIMIT_MS = 20_000;
 
-/**
- * Closes a ZuckZap call that the user hung up after the app lost it. Ends it only if this device
- * answered it, and passes it on if it still rings. Android does not say who made the call, and one
- * made by the user must never be passed on, so nothing is sent until that is known.
- */
-const closeLostWzzCall = async (system: SystemReportedCall, getState: () => RootState) => {
+const findAndCloseLostWzzCall = async (
+  system: SystemReportedCall,
+  getState: () => RootState,
+  isLate: () => boolean,
+) => {
   const { callSid, inboxId, accountId, conversationDisplayId } = system;
   const userId = selectUserId(getState());
   if (!conversationDisplayId || !userId) return;
   const target = { callSid, inboxId, accountId, conversationDisplayId };
+  const isStopped = () => isLate() || selectUserId(getState()) !== userId;
   for (let attempt = 1; attempt <= DIRECTION_TRIES; attempt += 1) {
     /* eslint-disable no-await-in-loop */
     if (attempt > 1) await new Promise(resolve => setTimeout(resolve, DIRECTION_INTERVAL_MS));
-    if (selectUserId(getState()) !== userId) return;
+    if (isStopped()) return;
     try {
       const state = await ArqosCallService.callState(conversationDisplayId, accountId);
-      if (selectUserId(getState()) !== userId) return;
+      if (isStopped()) return;
       if (state.call_sid !== callSid || Number(state.call_agent_id) !== userId) return;
       if (state.call_direction === 'outbound') {
         if (isOutboundOpen(state)) await outboundEnd.terminate(target, getState);
@@ -110,6 +116,7 @@ const closeLostWzzCall = async (system: SystemReportedCall, getState: () => Root
       };
       const claim = await findClaim(call, getState);
       callLogger.debug(`arqos unadopted wzz: ${claim}`, callSid);
+      if (isStopped()) return;
       if (claim === 'claimed') await requestQuietly('terminate', target);
       if (claim === 'ringing') await requestQuietly('pass', target);
       return;
@@ -118,6 +125,25 @@ const closeLostWzzCall = async (system: SystemReportedCall, getState: () => Root
     }
     /* eslint-enable no-await-in-loop */
   }
+};
+
+/**
+ * Closes a ZuckZap call that the user hung up after the app lost it. Ends it only if this device
+ * answered it, and passes it on if it still rings. Android does not say who made the call, and one
+ * made by the user must never be passed on, so nothing is sent until that is known. Gives up after
+ * `CLOSE_LOST_LIMIT_MS`.
+ */
+const closeLostWzzCall = (system: SystemReportedCall, getState: () => RootState) => {
+  let isLate = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>(resolve => {
+    timer = setTimeout(() => {
+      isLate = true;
+      resolve();
+    }, CLOSE_LOST_LIMIT_MS);
+  });
+  const closing = findAndCloseLostWzzCall(system, getState, () => isLate);
+  return Promise.race([closing, limit]).finally(() => clearTimeout(timer));
 };
 
 /** What the native side must know to recognize an Arqos call later; nothing for any other call. */
@@ -220,12 +246,13 @@ export const arqosSystemCall = {
       return;
     }
     if (system.answered) {
-      if (isWzzCall(store.getState(), system)) {
-        // Not awaited: offline the lookups take a minute, and Android's next action would wait.
+      const inbox = inboxOf(store.getState(), system);
+      if (hasArqosWzzCalling(inbox)) {
+        // Not awaited: Android's next action would wait.
         trackActionDrain(closeLostWzzCall(system, store.getState));
         return;
       }
-      await endIfClaimed(system, store.getState);
+      await endIfClaimed(system, store.getState, { mayBeWzz: !hasArqosMetaCalling(inbox) });
       return;
     }
     // Android's Telecom does not know of a decline made on the notification.
