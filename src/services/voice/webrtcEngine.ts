@@ -49,6 +49,8 @@ type Session = {
   isPcClosed: boolean;
   watcher: ConnectionWatcher | null;
   lostTimer: ReturnType<typeof setTimeout> | null;
+  /** Settles an open replacement at once. */
+  overtake: (() => void) | null;
   localStream: MediaStream;
   remoteStreams: MediaStream[];
   muted: boolean;
@@ -144,6 +146,15 @@ const waitForIceGatheringComplete = (pc: RTCPeerConnection, requireRelay = false
     };
   });
 
+// It runs inside `teardown`, which must finish, and before the next call opens.
+const notifyReleased = (watcher: ConnectionWatcher | null) => {
+  try {
+    watcher?.('released');
+  } catch {
+    if (__DEV__) console.log('[call] connection watcher failed on release');
+  }
+};
+
 const release = ({ pc, isPcClosed, localStream }: Session) => {
   localStream.getTracks().forEach(track => track.stop());
   if (!isPcClosed) pc.close();
@@ -162,7 +173,8 @@ const teardown = (only?: Session) => {
       inCallManager().setForceSpeakerphoneOn(false);
       inCallManager().stop();
     }
-    current.watcher?.('released');
+    current.overtake?.();
+    notifyReleased(current.watcher);
   }
 };
 
@@ -203,13 +215,14 @@ const wireConnection = (owner: Session, pc: RTCPeerConnection) => {
     if (__DEV__) console.log(`[call] connection: ${pc.connectionState}`);
     if (!isCurrent(owner, pc)) return;
     const state = pc.connectionState;
+    const { watcher } = owner;
     if (state === 'connected' && !hasConnected) {
       hasConnected = true;
       onConnected?.();
     }
-    if (owner.watcher) {
-      // The connected handler may have ended the session.
-      if (isCurrent(owner, pc)) owner.watcher(state);
+    if (watcher) {
+      // The connected handler may have ended the session or set another watcher.
+      if (isCurrent(owner, pc) && owner.watcher === watcher) watcher(state);
       return;
     }
     if (state === 'connected' || state === 'connecting') {
@@ -256,6 +269,7 @@ const openSession = async (
       isPcClosed: false,
       watcher: null,
       lostTimer: null,
+      overtake: null,
       localStream,
       remoteStreams: [],
       muted: pendingMuted,
@@ -294,6 +308,38 @@ const gatherOffer = async (owner: Session, pc: RTCPeerConnection, requireRelay?:
   return localSdp(pc);
 };
 
+const openReplacement = async (owner: Session, iceServers: IceServer[], options: OfferOptions) => {
+  owner.overtake?.();
+  owner.overtake = null;
+  clearLostTimer(owner);
+  // Never two live connections.
+  if (!owner.isPcClosed) {
+    owner.isPcClosed = true;
+    owner.pc.close();
+  }
+  owner.remoteStreams = [];
+  const pc = createConnection(iceServers, options.iceTransportPolicy);
+  owner.pc = pc;
+  owner.isPcClosed = false;
+  try {
+    wireConnection(owner, pc);
+    owner.localStream.getTracks().forEach(track => pc.addTrack(track, owner.localStream));
+    const overtaken = new Promise<never>((_, reject) => {
+      owner.overtake = () => reject(new Error('Superseded by a newer call'));
+    });
+    const sdp = await Promise.race([gatherOffer(owner, pc, options.requireRelay), overtaken]);
+    if (!isCurrent(owner, pc)) throw new Error('Superseded by a newer call');
+    return sdp;
+  } catch (error) {
+    // Whoever overtook this attempt has already closed its connection.
+    if (isCurrent(owner, pc)) {
+      owner.isPcClosed = true;
+      pc.close();
+    }
+    throw error;
+  }
+};
+
 export const webrtcEngine = {
   async createAnswer(sdpOffer: string, iceServers?: IceServer[]) {
     const opened = await openSession(iceServers);
@@ -326,35 +372,14 @@ export const webrtcEngine = {
     }
   },
 
-  /** New connection for the current session: same microphone track, audio route and mute. */
-  async replaceConnection(iceServers: IceServer[], options: OfferOptions): Promise<string> {
-    const owner = session;
-    if (!owner) throw new Error('No call in progress');
+  /**
+   * New connection for the current session: same microphone track, audio route and mute.
+   * Throws at once, before it touches anything, when it cannot replace.
+   */
+  replaceConnection(iceServers: IceServer[], options: OfferOptions): Promise<string> {
+    if (!session) throw new Error('No call in progress');
     if (!iceServers.length) throw new RelayUnavailableError();
-    clearLostTimer(owner);
-    // Never two live connections.
-    if (!owner.isPcClosed) {
-      owner.isPcClosed = true;
-      owner.pc.close();
-    }
-    owner.remoteStreams = [];
-    const pc = createConnection(iceServers, options.iceTransportPolicy);
-    owner.pc = pc;
-    owner.isPcClosed = false;
-    try {
-      wireConnection(owner, pc);
-      owner.localStream.getTracks().forEach(track => pc.addTrack(track, owner.localStream));
-      const sdp = await gatherOffer(owner, pc, options.requireRelay);
-      if (!isCurrent(owner, pc)) throw new Error('Superseded by a newer call');
-      return sdp;
-    } catch (error) {
-      // Whoever overtook this attempt has already closed its connection.
-      if (isCurrent(owner, pc)) {
-        owner.isPcClosed = true;
-        pc.close();
-      }
-      throw error;
-    }
+    return openReplacement(session, iceServers, options);
   },
 
   /** For the current session, replacements included; it no longer reports a lost connection. */

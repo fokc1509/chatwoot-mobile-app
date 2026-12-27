@@ -86,8 +86,10 @@ export const callEngine: CallEngine = {
     },
     applyAnswer: sdpAnswer => webrtcEngine.applyAnswer(sdpAnswer),
     replaceConnection: async (iceServers, options) => {
+      // Throws when it refuses, and then the connection is still the same one.
+      const offer = webrtcEngine.replaceConnection(iceServers, options);
       connection += 1;
-      return webrtcEngine.replaceConnection(iceServers, options);
+      return offer;
     },
     watchConnection: watcher => webrtcEngine.watchConnection(watcher),
     hangup: async () => {

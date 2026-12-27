@@ -191,14 +191,18 @@ describe('replacing the connection of a call', () => {
 
   it('refuses an empty list of servers and leaves the connection open', async () => {
     const old = await openCall();
+    const connection = callEngine.connection();
     const { settled } = await replace([]);
+    expect(callEngine.connection()).toBe(connection);
     expect(settled.mock.calls[0][0].error).toBeInstanceOf(RelayUnavailableError);
     expect(old.close).not.toHaveBeenCalled();
     expect(construct).toHaveBeenCalledTimes(1);
   });
 
   it('refuses without a session', async () => {
+    const connection = callEngine.connection();
     const { settled } = await replace();
+    expect(callEngine.connection()).toBe(connection);
     expect(settled).toHaveBeenCalledWith({ error: new Error('No call in progress') });
     expect(construct).not.toHaveBeenCalled();
   });
@@ -240,7 +244,10 @@ describe('replacing the connection of a call', () => {
         } else pc.createOffer.mockRejectedValueOnce(new Error('native'));
         return pc as unknown as RTCPeerConnection;
       });
+      const connection = callEngine.connection();
       const failed = await replace();
+      // The old connection is closed, so an answer to its offer is worth nothing.
+      expect(callEngine.connection()).not.toBe(connection);
       expect(failed.settled).toHaveBeenCalledWith({ error: new Error('native') });
       connections.forEach(pc => expect(pc.close).toHaveBeenCalledTimes(1));
       expect(track.stop).not.toHaveBeenCalled();
@@ -412,6 +419,37 @@ describe('the watcher', () => {
     expect(watcher.mock.calls).toEqual([['new'], ['released']]);
   });
 
+  it('hears `connected` once when the connected handler starts watching', async () => {
+    const pc = await openCall();
+    const watcher = jest.fn();
+    connected.mockImplementationOnce(() => callEngine.whatsapp.watchConnection(watcher));
+    pc.change('connected');
+    expect(watcher.mock.calls).toEqual([['connected']]);
+    pc.change('disconnected');
+    expect(watcher.mock.calls).toEqual([['connected'], ['disconnected']]);
+  });
+
+  it('hears `connected` once when the connected handler replaces the watcher', async () => {
+    const pc = await openCall();
+    const first = jest.fn();
+    const second = jest.fn();
+    callEngine.whatsapp.watchConnection(first);
+    connected.mockImplementationOnce(() => callEngine.whatsapp.watchConnection(second));
+    pc.change('connected');
+    expect(first.mock.calls).toEqual([['new']]);
+    expect(second.mock.calls).toEqual([['connected']]);
+  });
+
+  it('cannot stop the next call from opening when it throws on the release', async () => {
+    await openCall();
+    callEngine.whatsapp.watchConnection(state => {
+      if (state === 'released') throw new Error('watcher');
+    });
+    const next = await openCall();
+    expect(next.index).toBe(2);
+    expect(next.close).not.toHaveBeenCalled();
+  });
+
   it('is released at once without a session', () => {
     const watcher = jest.fn();
     callEngine.whatsapp.watchConnection(watcher);
@@ -449,6 +487,9 @@ describe('a replacement that is overtaken while it gathers', () => {
     await openCall();
     const { settled, pc } = await replace();
     await callEngine.whatsapp.hangup();
+    await advance(0);
+    // At once, not when the gathering ends.
+    expect(settled.mock.calls).toEqual([[SUPERSEDED]]);
     expect(track.stop).toHaveBeenCalledTimes(1);
     pc.complete(RELAY);
     await advance(6_000);
@@ -461,6 +502,7 @@ describe('a replacement that is overtaken while it gathers', () => {
     await openCall();
     const first = await replace();
     const second = await replace();
+    expect(first.settled.mock.calls).toEqual([[SUPERSEDED]]);
     expect(log).toEqual(['open 1', 'close 1', 'open 2', 'close 2', 'open 3']);
     await advance(1_000);
     second.pc.complete(RELAY);
