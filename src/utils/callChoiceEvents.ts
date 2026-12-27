@@ -13,7 +13,11 @@ export type CallChoiceBox =
   | { kind: 'meta_alternate' }
   | {
       kind: 'line_failed';
-      reason: 'line_disconnected' | 'line_token_invalid' | 'provider_unreachable';
+      reason:
+        | 'line_disconnected'
+        | 'line_token_invalid'
+        | 'provider_unreachable'
+        | 'provider_error';
     };
 
 /** What to do for a choice while the box still shows its progress. May be called twice. */

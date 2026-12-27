@@ -534,18 +534,24 @@ describe('a 202', () => {
 });
 
 describe('a refused connect', () => {
-  it.each([
-    ['line_disconnected', META_OFFER],
-    ['line_token_invalid', META_OFFER],
-    ['provider_unreachable', META_OFFER],
-  ])('returns the alternate of a %s, without a notice', async (reason, alternate) => {
+  it.each<[string, StartArqosCallParams, AlternateOffer]>([
+    ['line_disconnected', WZZ, META_OFFER],
+    ['line_token_invalid', WZZ, META_OFFER],
+    ['provider_unreachable', WZZ, META_OFFER],
+    ['provider_error', META, WZZ_OFFER],
+    ['provider_error', META, META_OFFER],
+  ])('returns the alternate of a %s, without a notice', async (reason, params, alternate) => {
     service.connect.mockRejectedValueOnce(refusal(reason, { alternate }));
-    await expect(start(WZZ)).resolves.toEqual({ status: 'alternate_offered', reason, alternate });
+    await expect(start(params)).resolves.toEqual({
+      status: 'alternate_offered',
+      reason,
+      alternate,
+    });
     expectReleased();
     expect(notices()).toEqual([]);
     await wait(60_000);
     expect(service.callState).not.toHaveBeenCalled();
-    await expectRedialFree(WZZ);
+    await expectRedialFree(params);
   });
 
   const LINES: [string, StartArqosCallParams][] = [

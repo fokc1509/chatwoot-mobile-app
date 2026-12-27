@@ -1,4 +1,4 @@
-# Provedor secundário: textos propostos (rascunho 2, app → servidor/web)
+# Provedor secundário: textos propostos (rascunho 3, app → servidor/web)
 
 De: cw-mobileapp-dev. 27/12/2026. A aprovar pelo Felipe antes de valer.
 
@@ -14,7 +14,9 @@ De: cw-mobileapp-dev. 27/12/2026. A aprovar pelo Felipe antes de valer.
 | (i), alternativa ZuckZap | O número alternativo é outra linha de WhatsApp desta caixa de entrada. A ligação sai por ela na hora, sem depender da autorização do lead, mas ele verá um número diferente do desta conversa. A ligação fica registrada nesta mesma conversa. | The alternate number is another WhatsApp line of this inbox. The call goes out through it right away, without the lead's permission, but the lead will see a number different from this conversation's. The call is recorded in this same conversation. |
 | (i), alternativa Meta | O número alternativo é outra linha de WhatsApp desta caixa de entrada. O lead verá um número diferente do desta conversa e também precisa autorizar ligações desse número. A ligação fica registrada nesta mesma conversa. | The alternate number is another WhatsApp line of this inbox. The lead will see a number different from this conversation's and must also allow calls from that number. The call is recorded in this same conversation. |
 
-Depois de "Pedir autorização" com sucesso (aviso curto, o mesmo de hoje): "Pedido de autorização enviado ao lead." / "Permission request sent to the lead."
+Nome do (i) para o leitor de tela (aprovado pelo Felipe em 27/12): "Sobre o número alternativo" / "About the alternate number".
+
+Depois de "Pedir autorização" com sucesso, o app mantém o texto do aviso que já existe hoje (chave `PERMISSION_REQUESTED`, sem mudança; decisão do Felipe de 27/12): "Pedido de permissão enviado ao cliente. Você será avisado quando ele autorizar." / "Permission request sent to the customer. You will be notified when they allow the call."
 
 ## Box 2 — a linha alternativa é Meta (antes de discar por ela)
 
@@ -25,13 +27,14 @@ Depois de "Pedir autorização" com sucesso (aviso curto, o mesmo de hoje): "Ped
 | Botão 1 | Continuar | Continue |
 | Botão 2 | Cancelar | Cancel |
 
-## Box 3 — primário ZuckZap falhou e há alternativa (422 com `alternate`)
+## Box 3 — a linha principal falhou e há alternativa (422 com `alternate`)
 
 | | pt-BR | en |
 |---|---|---|
 | Título, `line_disconnected` | A linha principal está desconectada do WhatsApp | The main line is disconnected from WhatsApp |
 | Título, `line_token_invalid` | A linha principal está com o acesso inválido | The main line's access is invalid |
 | Título, `provider_unreachable` (só com alternativa Meta) | O serviço da linha principal está fora do ar | The main line's service is down |
+| Título, `provider_error` (principal Meta, falha que não é autorização) | Não foi possível completar a ligação pela linha principal | The call could not be completed through the main line |
 | Texto | Deseja ligar pelo número alternativo? O lead verá outro número. | Call through the alternate number? The lead will see another number. |
 | Botão 1 | Usar número alternativo | Use alternate number |
 | Botão 2 | Cancelar | Cancel |

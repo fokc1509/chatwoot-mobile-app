@@ -448,6 +448,7 @@
         "ALTERNATE_LINE_DISCONNECTED_TITLE": "The main line is disconnected from WhatsApp",
         "ALTERNATE_LINE_TOKEN_INVALID_TITLE": "The main line's access is invalid",
         "ALTERNATE_PROVIDER_UNREACHABLE_TITLE": "The main line's service is down",
+        "ALTERNATE_PROVIDER_ERROR_TITLE": "The call could not be completed through the main line",
         "ALTERNATE_LINE_FAILED_TEXT": "Call through the alternate number? The lead will see another number."
       }
     },

@@ -58,8 +58,9 @@ O contrato em vigor é a seção 4 do desenho do servidor,
   202 com `alternate: null`: o pedido já foi enviado, como hoje.
 - `POST conversations/:id/whatsapp_calls/request_permission { line }` → `permission_status`
   `requested` (caso normal) ou `approved` (o app disca em seguida).
-- 422 com `code`, `dialed` e `alternate` na falha da ZuckZap; `alternate` preenchido só em
-  `line_token_invalid`, `line_disconnected` e, com secundária Meta, `provider_unreachable`.
+- 422 com `code`, `dialed` e `alternate` na falha da linha; `alternate` preenchido só em
+  `line_token_invalid`, `line_disconnected`, com secundária Meta em `provider_unreachable` e, quando o
+  servidor decide, em `provider_error` (falha da Meta que não é autorização; decisão de 27/12).
 - `incoming`, `pending` e `permission_update` ganham `line`; ausente vale `primary`.
 - `rtc_config?line=`; os demais pedidos de uma ligação seguem com `inbox_id` + `call_id`.
 
@@ -86,7 +87,7 @@ Atualização de 27/12 13:09 (sessão do servidor):
   explicativo, com a variante conforme o tipo da alternativa.
 - **Box 2 (alternativa pela Meta).** "Continuar" disca pela secundária com SDP; se o lead não
   autorizou nesse número, o servidor já envia o pedido e o app mostra o aviso de hoje.
-- **Box 3 (linha principal da ZuckZap falhou).** Aparece no 422 com `alternate`. Título conforme o
+- **Box 3 (linha principal falhou, ZuckZap ou Meta).** Aparece no 422 com `alternate`. Título conforme o
   `code`. "Usar número alternativo" disca pela secundária (pelo box 2, se for Meta).
 - **Avisos.** `code` conhecido usa o texto do app; desconhecido usa o `error` do servidor; sem os
   dois, o aviso genérico de hoje. `line_changed` avisa e recarrega a inbox.
@@ -102,12 +103,19 @@ Atualização de 27/12 13:09 (sessão do servidor):
 
 ## Decisões minhas (o Felipe pode mudar)
 
-- Falha da Meta por outro motivo que não autorização: só avisa, sem oferecer alternativa.
 - Fechar um box sem escolher não envia nada e não disca.
 - A reconexão na troca de rede vale para a ligação pela secundária do mesmo jeito.
 
+## Decisões do Felipe em 27/12
+
+- Falha da Meta por outro motivo que não autorização: oferece a alternativa no box 3, com título
+  próprio, quando o servidor manda a oferta; sem ela, só avisa. O app não deduz a oferta.
+- Aviso depois de pedir autorização: fica o texto de hoje (`PERMISSION_REQUESTED`).
+- Nome do (i) para o leitor de tela: "Sobre o número alternativo", aprovado.
+
 ## Em aberto
 
+- Aprovação explícita do Felipe para o conjunto dos textos dos boxes.
 - Respondido pelo Felipe em 27/12 (via sessão do servidor): com o servidor da ZuckZap fora do ar (`provider_unreachable`) a alternativa só é oferecida
   quando é Meta, com título próprio no box 3; secundária Meta aprovada como no contrato.
 - Mensagem de texto pelo número alternativo: fase 2.

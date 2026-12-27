@@ -93,6 +93,7 @@ const ALTERNATE_REASONS = [
   'line_token_invalid',
   'line_disconnected',
   'provider_unreachable',
+  'provider_error',
 ] as const;
 
 type UsableOffer = AlternateOffer & { line: 'secondary' };

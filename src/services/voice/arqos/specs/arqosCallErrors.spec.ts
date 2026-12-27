@@ -128,6 +128,7 @@ describe('connectFailure', () => {
     ['calls_disabled', 422, false, null],
     ['line_changed', 422, false, null],
     ['provider_error', 422, false, null],
+    ['provider_error', 422, false, WZZ],
     ['lines_busy', 503, false, WZZ],
   ])('reads %s', (code, status, dialed, alternate) => {
     const body = { error: ' Sem linha ', code, dialed, line: 'primary', alternate };

@@ -218,7 +218,12 @@ describe('the contact did not allow calls', () => {
 });
 
 describe('the main line failed', () => {
-  const REASONS = ['line_disconnected', 'line_token_invalid', 'provider_unreachable'] as const;
+  const REASONS = [
+    'line_disconnected',
+    'line_token_invalid',
+    'provider_unreachable',
+    'provider_error',
+  ] as const;
 
   it.each(REASONS)('sends nothing on cancel (%s)', async reason => {
     startAnswers(offered(reason, 'meta'));

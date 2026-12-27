@@ -1269,7 +1269,7 @@ Não envie o endereço do laboratório, a senha nem números de telefone.
 
 A inbox pode ter um **número alternativo** só para ligações, pela ZuckZap ou pela Meta. Quando o principal não consegue
 ligar, o app mostra uma caixa e pergunta o que fazer. O que esta etapa faz, o contrato com o servidor e as decisões
-pendentes estão em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md#etapa-5-ligar-pelo-número-alternativo).
+do Felipe, com a que falta, estão em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md#etapa-5-ligar-pelo-número-alternativo).
 
 **Situação em 27/12/2026:** pronto no app, no ramo `feat/arqos-provedor-secundario`, só com testes automáticos. Nada foi
 testado em aparelho nem contra o servidor de verdade. O número alternativo vale **só para ligações**: a parte das mensagens
@@ -1330,9 +1330,9 @@ para o fim.
 6. Autorize no segundo celular e ligue de novo.
    **O que deve acontecer:** a ligação sai pela Meta, sem caixa.
 
-**Teste 5.2 — Principal da ZuckZap com falha (caixa 3)**
+**Teste 5.2 — Principal com falha (caixa 3)**
 
-Peça a quem cuida do servidor para desconectar a linha principal **de teste**; depois, em outra rodada, para deixar o acesso
+Primeiro, com o principal da ZuckZap. Peça a quem cuida do servidor para desconectar a linha principal **de teste**; depois, em outra rodada, para deixar o acesso
 dela inválido.
 
 1. Toque em ligar.
@@ -1342,6 +1342,17 @@ dela inválido.
    **O que deve acontecer:** nada foi enviado.
 3. Ligue de novo e toque em **Usar número alternativo**.
    **O que deve acontecer:** a ligação sai pelo outro número, com som nos dois sentidos.
+
+Depois, com o principal da **Meta**, o alternativo da ZuckZap e um lead que já autorizou. Peça a quem cuida do servidor para
+fazer a ligação pela Meta falhar por outro motivo que não a autorização (`provider_error`), na inbox **de teste**:
+
+4. Toque em ligar.
+   **O que deve acontecer:** aparece "Não foi possível completar a ligação pela linha principal", e o segundo celular não
+   toca. Se aparecer só o aviso "Não foi possível completar a ligação.", o servidor não mandou a oferta: anote e avise.
+5. Toque em **Cancelar**.
+   **O que deve acontecer:** nada foi enviado.
+6. Ligue de novo e toque em **Usar número alternativo**.
+   **O que deve acontecer:** o segundo celular toca uma vez só, pelo outro número, com som nos dois sentidos.
 
 **Teste 5.3 — Número alternativo da Meta (caixa 2): só testes automáticos**
 
@@ -1411,6 +1422,7 @@ Não há um segundo número da Meta para testar. Se um dia houver, confira:
 | 5.1   | Já autorizado: liga sem caixa                             |         |      |                |
 | 5.2   | Linha principal desconectada                              |         |      |                |
 | 5.2   | Linha principal com acesso inválido                       |         |      |                |
+| 5.2   | Principal da Meta com falha que não é autorização         |         |      |                |
 | 5.3   | Alternativo da Meta: só testes automáticos                | —       | —    | —              |
 | 5.4   | Recebida pelo alternativo, app aberto                     |         |      |                |
 | 5.4   | Recebida pelo alternativo, celular bloqueado              |         |      |                |

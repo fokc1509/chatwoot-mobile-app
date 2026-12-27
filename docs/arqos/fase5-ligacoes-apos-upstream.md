@@ -246,8 +246,9 @@ no painel web. O que a etapa 5 faz no app:
   cancelar. O (i) explica o que é o número alternativo. Se o lead já tinha autorizado, "Pedir autorização" liga na hora;
 - **caixa 2, o número alternativo é da Meta:** avisa que a ligação sai pela Meta e precisa da autorização do lead, e
   pergunta se continua;
-- **caixa 3, a linha principal da ZuckZap falhou** (desconectada, com o acesso inválido ou, se o alternativo for da Meta,
-  com o serviço fora do ar): oferece o número alternativo;
+- **caixa 3, a linha principal falhou:** oferece o número alternativo. Na ZuckZap, por estar desconectada, com o acesso
+  inválido ou, se o alternativo for da Meta, com o serviço fora do ar. Na Meta, por outro motivo que não a autorização
+  (`provider_error`), quando o servidor manda a oferta;
 - fechar uma caixa não manda nada ao lead e não liga. A caixa também fecha, sem ligar, se chegar uma ligação, se o app sair
   da frente ou se o corretor sair da conta. Se ele já tinha tocado em "Pedir autorização", o pedido enviado segue valendo;
 - se a caixa não puder aparecer, o app mostra o aviso genérico de que não foi possível ligar;
@@ -304,12 +305,18 @@ ligação que chega por ele. Publicar o servidor, gerar o build e ativar o núme
 - **"Pedir autorização" interrompido, com o lead já autorizado:** se a caixa fechar antes de o servidor responder que o lead
   já tinha autorizado, o app não avisa nem liga. O corretor toca em ligar de novo.
 
-#### Decisões pendentes do Felipe
+#### Decisões do Felipe em 27/12/2026
 
-- **Aviso depois de pedir autorização.** Hoje o app diz "Pedido de permissão enviado ao cliente. Você será avisado quando
-  ele autorizar."; o arquivo de textos diz "Pedido de autorização enviado ao lead.". Qual fica?
-- **Nome do (i) para o leitor de tela:** está "Sobre o número alternativo", que não veio do arquivo de textos.
-- **Falha da Meta por outro motivo que não a autorização:** hoje o app só avisa. Deve oferecer o número alternativo?
+- **Aviso depois de pedir autorização:** fica o de hoje, "Pedido de permissão enviado ao cliente. Você será avisado quando
+  ele autorizar.";
+- **Nome do (i) para o leitor de tela:** aprovado, "Sobre o número alternativo";
+- **Falha da Meta por outro motivo que não a autorização:** o app oferece o número alternativo, na caixa 3, quando o
+  servidor manda a oferta. Sem a oferta, só avisa, como antes.
+
+#### Decisão pendente do Felipe
+
+- **Textos das caixas:** falta a aprovação explícita do conjunto, em
+  [provedor-secundario-textos.md](contratos/provedor-secundario-textos.md).
 
 ### A resolver antes de liberar aos corretores
 

@@ -127,8 +127,8 @@ const EN = {
   infoMeta:
     "The alternate number is another WhatsApp line of this inbox. The lead will see a number different from this conversation's and must also allow calls from that number. The call is recorded in this same conversation.",
 };
-const failed = (reason: 'line_disconnected' | 'line_token_invalid' | 'provider_unreachable') =>
-  ({ kind: 'line_failed', reason }) as const;
+type LineFailedReason = Extract<CallChoiceBox, { kind: 'line_failed' }>['reason'];
+const failed = (reason: LineFailedReason) => ({ kind: 'line_failed', reason }) as const;
 const PT_LINE = 'Deseja ligar pelo número alternativo? O lead verá outro número.';
 const EN_LINE = 'Call through the alternate number? The lead will see another number.';
 const BOXES: [string, CallChoiceBox, string[], string[]][] = [
@@ -183,6 +183,12 @@ const BOXES: [string, CallChoiceBox, string[], string[]][] = [
     failed('provider_unreachable'),
     ['O serviço da linha principal está fora do ar', PT_LINE, PT.use, PT.cancel],
     ["The main line's service is down", EN_LINE, EN.use, EN.cancel],
+  ],
+  [
+    'failure of the provider',
+    failed('provider_error'),
+    ['Não foi possível completar a ligação pela linha principal', PT_LINE, PT.use, PT.cancel],
+    ['The call could not be completed through the main line', EN_LINE, EN.use, EN.cancel],
   ],
 ];
 

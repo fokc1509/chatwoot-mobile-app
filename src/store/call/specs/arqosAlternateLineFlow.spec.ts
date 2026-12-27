@@ -505,6 +505,48 @@ describe('Meta with a ZuckZap alternate', () => {
   });
 });
 
+describe('Meta that fails for a reason other than the permission', () => {
+  const FAILED_BOX = { kind: 'line_failed', reason: 'provider_error' };
+
+  it('calls once by a ZuckZap alternate', async () => {
+    await loadInbox('meta', 'wzz');
+    replies = [refused('provider_error', 'wzz'), placed('secondary', 'wzz')];
+    choices = ['alternate'];
+    await tap();
+    expect(boxes).toEqual([FAILED_BOX]);
+    await pickUp('wzz');
+    await expectActive('secondary', 'wzz', [
+      connectMeta('primary', 1),
+      rtcConfig('secondary'),
+      connectWzz('secondary'),
+      rtcOffer(2),
+      status(),
+    ]);
+  });
+
+  it('calls by a Meta alternate only after the notice about Meta', async () => {
+    await loadInbox('meta', 'meta');
+    replies = [refused('provider_error', 'meta'), placed('secondary', 'meta')];
+    choices = ['alternate', 'continue'];
+    await tap();
+    expect(boxes).toEqual([FAILED_BOX, META_BOX]);
+    await pickUp('meta');
+    await expectActive('secondary', 'meta', [
+      connectMeta('primary', 1),
+      connectMeta('secondary', 2),
+      readConversation,
+    ]);
+  });
+
+  it('only tells the failure when the server offers nothing', async () => {
+    await loadInbox('meta', 'wzz');
+    replies = [refused('provider_error', null)];
+    await tap();
+    expect(boxes).toEqual([]);
+    await expectNoCall([connectMeta('primary', 1)], text('PROVIDER_ERROR'));
+  });
+});
+
 describe('ZuckZap with a ZuckZap alternate', () => {
   beforeEach(() => loadInbox('wzz', 'wzz'));
 
