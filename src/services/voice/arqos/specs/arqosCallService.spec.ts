@@ -274,15 +274,22 @@ describe('ArqosCallService', () => {
     it.each([
       [{ permission_requested: true, permission_status: 'approved' }, 'approved'],
       [{ permission_requested: true }, 'requested'],
+      [{ permission_requested: true, permission_status: 'other' }, 'requested'],
+      [{ permission_status: 'requested' }, 'requested'],
+      [{ permission_status: 'approved' }, 'approved'],
+      [{ permission_requested: false, permission_status: 'approved' }, 'approved'],
     ])('reads %j as %s', async (data, expected) => {
       post.mockResolvedValueOnce({ data });
       await expect(ArqosCallService.requestPermission(42, 'primary', 5)).resolves.toBe(expected);
     });
 
-    it.each([[{}], [''], [{ permission_requested: false }]])('rejects the body %j', async data => {
-      post.mockResolvedValueOnce({ data });
-      await expect(ArqosCallService.requestPermission(42, 'primary', 5)).rejects.toThrow();
-    });
+    it.each([[{}], [''], [{ permission_requested: false }], [{ permission_status: 'other' }]])(
+      'rejects the body %j',
+      async data => {
+        post.mockResolvedValueOnce({ data });
+        await expect(ArqosCallService.requestPermission(42, 'primary', 5)).rejects.toThrow();
+      },
+    );
 
     it('sends the request only once, and lets the caller handle a failure', async () => {
       const error = { response: { status: 422 } };

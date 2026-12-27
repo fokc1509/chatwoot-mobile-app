@@ -95,11 +95,19 @@ const ALTERNATE_REASONS = [
   'provider_unreachable',
 ] as const;
 
+type UsableOffer = AlternateOffer & { line: 'secondary' };
+
+/** The only offer there may be: of the secondary, for a call by the primary. */
+const usableOffer = (asked: CallLine, offer: AlternateOffer | null): UsableOffer | null =>
+  asked === 'primary' && offer?.line === 'secondary'
+    ? { line: offer.line, provider: offer.provider }
+    : null;
+
 /** The line cannot call and the server offers another. Nothing was shown or sent to the contact. */
 export type ArqosAlternateOffered = {
   status: 'alternate_offered';
   reason: 'permission_required' | (typeof ALTERNATE_REASONS)[number];
-  alternate: AlternateOffer;
+  alternate: UsableOffer;
 };
 
 export type StartArqosCallResult =
@@ -519,19 +527,24 @@ const place = async (
       const kind = isWzz() ? classifyArqosRtcError(error) : classifyArqosConnectError(error);
       log(`refused: ${kind} (${getHttpStatus(error)})`);
       const failure = connectFailure(error);
-      const { code, alternate } = failure;
+      const { code } = failure;
+      const alternate = usableOffer(line, failure.alternate);
       // How an older server, which sends neither `code` nor `dialed`, tells that it did not dial.
       const notDialed = isWzz() && !code ? notDialedText(error) : undefined;
       const isRefused = failure.dialed === false || code === 'lines_busy' || !!notDialed;
       // Also for what `classifyArqosRtcError` does not count, such as a canceled request: the
       // contact's phone may ring all the same.
-      const mayRing = code === 'dial_unconfirmed' || (!isRefused && isUnsettledRequest(error));
+      const mayRing =
+        failure.dialed === true ||
+        code === 'dial_unconfirmed' ||
+        (!isRefused && isUnsettledRequest(error));
       if (mayRing && isSameUser()) {
         outboundEnd.lookUp({ ...target, inboxId: wzzInboxId ?? inboxId }, getState);
       }
       await releaseMedia();
-      // The next call has to know the new lines.
-      if (code === 'line_changed' && isSameUser()) await reloadInboxes(dispatch);
+      // For the next call to know the new lines. Not awaited: one placed before that is only refused
+      // again. A logout waits for it.
+      if (code === 'line_changed' && isSameUser()) trackActionDrain(reloadInboxes(dispatch));
       if (isCancelled()) return 'cancelled';
       if (kind === 'forbidden') {
         notify('ERRORS.NOT_ALLOWED');
@@ -579,7 +592,8 @@ const place = async (
       notify(`${TEXTS}.OUTBOUND_FAILED`);
       return 'failed';
     }
-    const { requested, alternate, line: requestedLine } = result;
+    const { requested, line: requestedLine } = result;
+    const alternate = usableOffer(line, result.alternate);
     // The contact got the request even if the user gave up.
     if (requested && !alternate && isSameUser()) {
       dispatch(permissionRequested({ ...target, line: requestedLine }));
@@ -587,7 +601,8 @@ const place = async (
     if (isCancelled()) return 'cancelled';
     if (alternate) return { status: 'alternate_offered', reason: 'permission_required', alternate };
     if (!requested) {
-      notify(`${TEXTS}.PERMISSION_REQUEST_FAILED`);
+      // With an offer, even one that is of no use, the server did not try to send the request.
+      notify(`${TEXTS}.${result.alternate ? 'OUTBOUND_FAILED' : 'PERMISSION_REQUEST_FAILED'}`);
       return 'failed';
     }
     notify(`${TEXTS}.PERMISSION_REQUESTED`);

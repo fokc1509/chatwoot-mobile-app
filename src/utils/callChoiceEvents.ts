@@ -2,8 +2,11 @@ import type { LineProvider } from '@/services/voice/arqos/arqosCallTypes';
 
 // Kept UI-free for store code, as toastEvents.
 
-/** `ask` for the contact's permission, use the `alternate` line, or `continue` with a Meta one. */
-export type CallChoice = 'ask' | 'alternate' | 'continue' | 'cancel';
+/**
+ * `ask` for the contact's permission, use the `alternate` line, or `continue` with a Meta one.
+ * `unavailable`: the user was never asked, because the box could not be shown.
+ */
+export type CallChoice = 'ask' | 'alternate' | 'continue' | 'cancel' | 'unavailable';
 
 export type CallChoiceBox =
   | { kind: 'permission'; alternateProvider: LineProvider }
@@ -32,12 +35,13 @@ let nextId = 1;
 
 /**
  * Asks the user how to go on with a call. Resolves when the box is gone, so that another may open or
- * a call may start. One at a time: while one is open, and where none can be shown, it is `cancel`; so
- * is one interrupted by a call, a logout or the app leaving the front, even after the user chose.
+ * a call may start. One at a time: while one is open, and where none can be shown, it is
+ * `unavailable`. One interrupted by a call, a logout or the app leaving the front is `cancel`, even
+ * after the user chose.
  */
 export const askCallChoice = (box: CallChoiceBox, work?: CallChoiceWork): Promise<CallChoice> => {
   const show = host;
-  if (!show || pending) return Promise.resolve('cancel');
+  if (!show || pending) return Promise.resolve('unavailable');
   return new Promise(resolve => {
     const request: CallChoiceRequest = {
       id: nextId++,

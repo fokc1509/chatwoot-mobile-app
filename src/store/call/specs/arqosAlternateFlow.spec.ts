@@ -1,5 +1,6 @@
 import { AppState } from 'react-native';
 
+import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
 import {
   subscribeToCallChoices,
@@ -7,6 +8,7 @@ import {
   type CallChoiceBox,
   type CallChoiceRequest,
 } from '@/utils/callChoiceEvents';
+import { showToast } from '@/utils/toastUtils';
 
 import { arqosAlternateFlow } from '../arqosAlternateFlow';
 import {
@@ -18,6 +20,8 @@ import {
 import type { RequestArqosPermissionResult } from '../arqosPermissionRequest';
 
 jest.mock('@/services/voice/callLogger', () => ({ callLogger: { debug: jest.fn() } }));
+jest.mock('@/i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
+jest.mock('@/utils/toastUtils', () => ({ showToast: jest.fn() }));
 jest.mock('../arqosOutboundActions', () => ({
   arqosOutboundActions: { start: jest.fn(), requestPermission: jest.fn() },
 }));
@@ -85,6 +89,9 @@ const deferred = <T>() => {
   });
   return { promise, resolve };
 };
+const GENERIC = { message: 'CONVERSATION.CALLS.ARQOS.OUTBOUND_FAILED' };
+const notices = () => (showToast as jest.Mock).mock.calls.map(([notice]) => notice);
+const steps = () => (callLogger.debug as jest.Mock).mock.calls;
 const run = (params = PARAMS) => arqosAlternateFlow.run(dispatch, getState, params);
 
 beforeEach(() => {
@@ -136,6 +143,7 @@ describe('without an offer', () => {
     startMock.mockImplementation(() => () => ({ unwrap: () => Promise.reject(new Error('bug')) }));
     await expect(run()).resolves.toBeUndefined();
     expect(boxes).toEqual([]);
+    expect(notices()).toEqual([GENERIC]);
   });
 });
 
@@ -146,6 +154,7 @@ describe('the contact did not allow calls', () => {
     await run();
     expect(boxes).toEqual([{ kind: 'permission', alternateProvider: provider }]);
     expect(sent).toEqual([['start', PARAMS]]);
+    expect(notices()).toEqual([]);
   });
 
   it.each(['requested', 'failed', 'forbidden', 'busy', 'cancelled'] as const)(
@@ -327,11 +336,54 @@ describe('taps and sessions', () => {
     expect(sent).toEqual([['start', PARAMS]]);
   });
 
-  it('sends nothing when no host can show the box', async () => {
+  it('only tells that the call failed when no host can show the box', async () => {
     unsubscribe();
     startAnswers(offered());
     await run();
     expect(sent).toEqual([['start', PARAMS]]);
+    expect(notices()).toEqual([GENERIC]);
+  });
+
+  it('does the same when the box does not appear, be it the first or the second', async () => {
+    startAnswers(offered('permission_required', 'meta'), offered('permission_required', 'meta'));
+    choices = ['unavailable'];
+    await run();
+    expect(notices()).toEqual([GENERIC]);
+    choices = ['alternate', 'unavailable'];
+    await run();
+    expect(notices()).toEqual([GENERIC, GENERIC]);
+    expect(sent).toEqual([
+      ['start', PARAMS],
+      ['start', PARAMS],
+    ]);
+  });
+
+  it('tells that the call failed when the permission request breaks', async () => {
+    startAnswers(offered());
+    permissionMock.mockImplementation(() => () => ({
+      unwrap: () => Promise.reject(new Error('secret')),
+    }));
+    choices = ['ask'];
+    await run();
+    expect(notices()).toEqual([GENERIC]);
+    expect(JSON.stringify(steps())).not.toContain('secret');
+  });
+
+  it('logs each step with the conversation alone', async () => {
+    startAnswers(offered());
+    permissionAnswers('requested');
+    choices = ['ask'];
+    await run();
+    startAnswers(offered('line_disconnected'));
+    choices = ['unavailable'];
+    await run();
+    expect(steps()).toEqual([
+      ['arqos alternate: offered (permission_required, secondary)', 'conversation 42'],
+      ['arqos alternate: permission box: ask', 'conversation 42'],
+      ['arqos alternate: permission requested', 'conversation 42'],
+      ['arqos alternate: offered (line_disconnected, secondary)', 'conversation 42'],
+      ['arqos alternate: line_failed box: unavailable', 'conversation 42'],
+    ]);
   });
 
   it('asks for the permission while the box is still open, and only once', async () => {
@@ -384,6 +436,29 @@ describe('taps and sessions', () => {
     ['a call is being placed', () => (state = stateWith(user, { ...FREE, placingCall: {} }))],
     ['the app is in the background', () => (AppState.currentState = 'background')],
   ];
+
+  const GONE: [string, () => void][] = [
+    ...BUSY,
+    ['the user logged out', () => (state = stateWith(null))],
+    ['the account changed', () => (state = stateWith({ id: 1, account_id: 2 }))],
+  ];
+  it.each(GONE)('fails in silence when %s', async (_, interrupt) => {
+    startAnswers(offered());
+    const running = run();
+    await flush();
+    interrupt();
+    open?.settle('unavailable');
+    await running;
+
+    state = stateWith();
+    AppState.currentState = 'active';
+    startMock.mockImplementation(() => () => {
+      interrupt();
+      return { unwrap: () => Promise.reject(new Error('bug')) };
+    });
+    await run();
+    expect(notices()).toEqual([]);
+  });
 
   it.each(BUSY)('does not dial after the permission request when %s', async (_, interrupt) => {
     startAnswers(offered());

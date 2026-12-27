@@ -246,10 +246,10 @@ it('answers with the button tapped, once', async () => {
 it('refuses a box while another is open', async () => {
   await ask(ALTERNATE_WZZ);
   await ask({ kind: 'meta_alternate' });
-  expect(chosen).toEqual(['cancel']);
+  expect(chosen).toEqual(['unavailable']);
   expect(texts()).toContain('The lead has not allowed calls yet');
   await pressText(EN.use);
-  expect(chosen).toEqual(['cancel', 'alternate']);
+  expect(chosen).toEqual(['unavailable', 'alternate']);
 });
 
 const inbound = { callSid: 'in', callDirection: 'inbound', isActive: false };
@@ -285,16 +285,16 @@ it('does not open during a call or in the background', async () => {
   await ask(ALTERNATE_WZZ);
   await act(async () => appStateChanged('active'));
   expect(isOpen()).toBe(false);
-  expect(chosen).toEqual(['cancel', 'cancel']);
+  expect(chosen).toEqual(['unavailable', 'unavailable']);
 });
 
-it('answers cancel when it goes away with the logged-in screens, and without a host', async () => {
+it('answers cancel when it goes away with the logged-in screens, unavailable without a host', async () => {
   await ask(ALTERNATE_WZZ);
   await act(async () => tree.unmount());
   await flush();
   expect(chosen).toEqual(['cancel']);
   await request(ALTERNATE_WZZ);
-  expect(chosen).toEqual(['cancel', 'cancel']);
+  expect(chosen).toEqual(['cancel', 'unavailable']);
 });
 
 describe('on iOS, which drops a modal presented while another closes', () => {
@@ -307,11 +307,11 @@ describe('on iOS, which drops a modal presented while another closes', () => {
     expect(chosen).toEqual([]);
     // Still closing: counts as open.
     await ask({ kind: 'meta_alternate' });
-    expect(chosen).toEqual(['cancel']);
+    expect(chosen).toEqual(['unavailable']);
     expect(isOpen()).toBe(false);
 
     await act(async () => modal().props.onDismiss());
-    expect(chosen).toEqual(['cancel', 'alternate']);
+    expect(chosen).toEqual(['unavailable', 'alternate']);
     await ask({ kind: 'meta_alternate' });
     expect(isOpen()).toBe(true);
     expect(texts()).toContain('Call through Meta');
@@ -367,19 +367,26 @@ describe('a box that may not appear', () => {
   it.each([
     ['iOS refuses it', () => mockDismissSheets.mockResolvedValue(undefined)],
     ['the sheets never close', () => mockDismissSheets.mockReturnValue(new Promise(() => {}))],
-  ])('is cancelled when %s, and the next one opens', async (_, arrange) => {
+  ])('is unavailable when %s, and the next one opens', async (_, arrange) => {
     arrange();
     await request(ALTERNATE_WZZ);
     await act(async () => void jest.advanceTimersByTime(1_900));
     expect(chosen).toEqual([]);
     await act(async () => void jest.advanceTimersByTime(200));
-    expect(chosen).toEqual(['cancel']);
+    expect(chosen).toEqual(['unavailable']);
     expect(tree.root.findAllByType(Modal)).toEqual([]);
     mockDismissSheets.mockResolvedValue(undefined);
     await ask(ALTERNATE_WZZ);
     await act(async () => void jest.advanceTimersByTime(5_000));
     expect(isOpen()).toBe(true);
   });
+});
+
+it.each(INTERRUPTIONS)('is cancelled when %s before it appears', async (_, interrupt) => {
+  await request(ALTERNATE_WZZ);
+  await interrupt();
+  await act(async () => void jest.advanceTimersByTime(5_000));
+  expect(chosen).toEqual(['cancel']);
 });
 
 describe('a choice with work to do', () => {

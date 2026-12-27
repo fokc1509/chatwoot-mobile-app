@@ -1057,6 +1057,26 @@ describe('the end of an answered call that the app lost', () => {
     });
   });
 
+  // Its offer tells that it is Meta's, so the device of an earlier ZuckZap call says nothing.
+  it.each([null, 'app:other'])(
+    'ends a Meta call still in the store, its inbox unknown, whatever the device says: %s',
+    async device => {
+      store.dispatch({ type: 'test/inboxes', state: { ids: [], entities: {} } });
+      store.dispatch(
+        addCall({
+          callSid: SID,
+          backend: 'arqos',
+          callDirection: 'inbound',
+          sdpOffer: 'v=0 offer',
+        }),
+      );
+      service.callState.mockResolvedValue(state({ call_device_id: device }));
+      await close();
+      expect(service.terminate.mock.calls).toEqual([[7, SID, 1]]);
+      expect(service.pass).not.toHaveBeenCalled();
+    },
+  );
+
   it('declines a ringing wzz call with a pass', async () => {
     loadInbox('wzz');
     await close({ answered: false });

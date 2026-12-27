@@ -3,7 +3,8 @@ import type { AppDispatch, RootState } from '@/store';
 import { selectUserId } from '@/store/auth/authSelectors';
 import { askCallChoice } from '@/utils/callChoiceEvents';
 
-import { canChoose } from './arqosChoiceGuard';
+import { toastArqosFailure } from './arqosCallNotices';
+import { canChoose, type ChoiceSession } from './arqosChoiceGuard';
 import {
   arqosOutboundActions,
   type ArqosAlternateOffered,
@@ -13,6 +14,14 @@ import type { RequestArqosPermissionResult } from './arqosPermissionRequest';
 
 // From an offer until the user's choice is carried out; taps meanwhile are ignored.
 let isChoosing = false;
+
+const log = (step: string, { conversationDisplayId }: StartArqosCallParams) =>
+  callLogger.debug(`arqos alternate: ${step}`, `conversation ${conversationDisplayId}`);
+
+/** The general notice, unless the user left meanwhile or has another call. */
+const tellFailure = (state: RootState, session: ChoiceSession) => {
+  if (canChoose(state, session)) toastArqosFailure({});
+};
 
 /** Asks the user what to do with an offer. Returns the call to place next, if any. */
 const choose = async (
@@ -27,6 +36,13 @@ const choose = async (
   // Checked after each wait. What came and went while a box was open is known to its host, which
   // then answers `cancel`.
   const isFree = () => canChoose(getState(), session);
+  const ask = async (...[box, work]: Parameters<typeof askCallChoice>) => {
+    const answer = await askCallChoice(box, work);
+    log(`${box.kind} box: ${answer}`, params);
+    if (answer === 'unavailable') tellFailure(getState(), session);
+    return answer;
+  };
+  log(`offered (${reason}, ${alternate.line})`, params);
   // The user may have changed the account while the call was placed.
   if (!isFree()) return null;
 
@@ -39,19 +55,20 @@ const choose = async (
   // The box shows the progress of the request, which is over when it answers `ask`.
   const choice =
     reason === 'permission_required'
-      ? await askCallChoice(
+      ? await ask(
           { kind: 'permission', alternateProvider: alternate.provider },
           { ask: askPermission },
         )
-      : await askCallChoice({ kind: 'line_failed', reason });
-  if (choice === 'cancel' || !isFree()) return null;
+      : await ask({ kind: 'line_failed', reason });
+  if (choice === 'cancel' || choice === 'unavailable' || !isFree()) return null;
   if (choice === 'ask') {
     const status = await askPermission();
+    log(`permission ${status}`, params);
     // The contact had allowed it already, and the user wanted to call.
     return status === 'approved' && isFree() ? params : null;
   }
   if (alternate.provider === 'meta') {
-    const confirmation = await askCallChoice({ kind: 'meta_alternate' });
+    const confirmation = await ask({ kind: 'meta_alternate' });
     if (confirmation !== 'continue' || !isFree()) return null;
   }
   // The placement checks that the inbox has this line, and loads the inboxes if needed.
@@ -62,13 +79,15 @@ export const arqosAlternateFlow = {
   /**
    * Calls the contact of a conversation and, when the server offers the inbox's alternate line, asks
    * the user what to do. Every further placement or request comes from a choice of theirs. Never
-   * rejects; the notices are those of the actions.
+   * rejects. The notices are those of the actions, and the general one when the user could not be
+   * asked. An interrupted choice ends in silence.
    */
   run: async (
     dispatch: AppDispatch,
     getState: () => RootState,
     params: StartArqosCallParams,
   ): Promise<void> => {
+    const session = { userId: selectUserId(getState()), accountId: params.accountId };
     let next: StartArqosCallParams | null = params;
     try {
       while (next && !isChoosing) {
@@ -85,7 +104,8 @@ export const arqosAlternateFlow = {
         }
       }
     } catch (error) {
-      callLogger.debug(`arqos alternate flow: failed (${(error as Error)?.name})`, '-');
+      log(`failed (${(error as Error)?.name})`, params);
+      tellFailure(getState(), session);
     }
   },
 };

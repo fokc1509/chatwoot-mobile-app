@@ -223,4 +223,10 @@ describe('the lines of an inbox', () => {
     expect(arqosIncomingToCall({ ...incoming, line: 'secondary' }, NOW)?.line).toBe('secondary');
     expect(arqosIncomingToCall(event, NOW)?.line).toBeUndefined();
   });
+
+  it.each(['primary', 'tertiary', '', null])('gives none for the line %p', line => {
+    const call = arqosIncomingToCall({ ...incoming, line: line as CallLine }, NOW);
+    expect(call).not.toBeNull();
+    expect(call).not.toHaveProperty('line');
+  });
 });

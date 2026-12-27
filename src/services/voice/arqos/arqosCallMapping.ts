@@ -80,7 +80,7 @@ export const arqosIncomingToCall = (
     inboxId: event.inbox_id,
     accountId: event.account_id,
     conversationDisplayId: event.conversation_id,
-    ...(event.line ? { line: event.line } : {}),
+    ...(event.line === 'secondary' ? { line: event.line } : {}),
     ...(isWzz ? { media: 'wzz' as const } : { sdpOffer: sdp ?? undefined }),
     caller: { name: event.contact_name, phone: event.from },
     ringExpiresAt: now + ringSeconds * 1000,

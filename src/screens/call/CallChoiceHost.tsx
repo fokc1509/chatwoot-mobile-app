@@ -46,7 +46,7 @@ export const CallChoiceHost = () => {
           accountId: selectCurrentUserAccountId(state),
         };
         if (canChoose(state, session)) setShown({ request: next, session });
-        else next.settle('cancel');
+        else next.settle('unavailable');
       }),
     [store],
   );
@@ -69,7 +69,7 @@ export const CallChoiceHost = () => {
   // It may be refused all the same, and then nothing would ever answer.
   useEffect(() => {
     if (!request || hasAppeared || busyChoice || choice) return undefined;
-    const timer = setTimeout(() => update({ choice: 'cancel' }), APPEAR_TIMEOUT_MS);
+    const timer = setTimeout(() => update({ choice: 'unavailable' }), APPEAR_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [busyChoice, choice, hasAppeared, request, update]);
 
@@ -124,7 +124,8 @@ export const CallChoiceHost = () => {
   // onDismiss (an event Android does not have, nor need), but not forever.
   useEffect(() => {
     if (!choice) return undefined;
-    if (Platform.OS !== 'ios' || (choice === 'cancel' && !hasAppeared)) {
+    const isUnseen = (choice === 'cancel' || choice === 'unavailable') && !hasAppeared;
+    if (Platform.OS !== 'ios' || isUnseen) {
       settle();
       return undefined;
     }

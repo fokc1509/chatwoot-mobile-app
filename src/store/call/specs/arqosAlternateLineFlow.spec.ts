@@ -467,6 +467,20 @@ describe('Meta with a ZuckZap alternate', () => {
     await expectNoCall([connectMeta('primary', 1)]);
   });
 
+  it.each([
+    ['a provider', { line: 'secondary', provider: 'other' }],
+    ['a line', { line: 'tertiary', provider: 'wzz' }],
+  ])('neither asks nor waits when the offer has %s it does not know', async (_, alternate) => {
+    const { status: code, data } = permissionRequired('wzz');
+    // Even from a server that leaves out whether the request was sent.
+    const { permission_requested: _sent, ...rest } = data as Record<string, unknown>;
+    replies = [{ status: code, data: { ...rest, alternate } }];
+    await tap();
+    expect(boxes).toEqual([]);
+    expect(permission()).toBeUndefined();
+    await expectNoCall([connectMeta('primary', 1)], text('PERMISSION_REQUEST_FAILED'));
+  });
+
   it('calls by the primary, without a box, a contact who allowed it', async () => {
     replies = [placed('primary', 'meta')];
     await tap();

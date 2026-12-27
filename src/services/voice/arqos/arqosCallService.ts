@@ -200,7 +200,8 @@ export class ArqosCallService {
       accountId,
     } as AccountScopedRequestConfig);
     if (data?.permission_status === 'approved') return 'approved';
-    if (!data?.permission_requested) throw new Error('The server did not request the permission');
+    const isRequested = data?.permission_requested || data?.permission_status === 'requested';
+    if (!isRequested) throw new Error('The server did not request the permission');
     return 'requested';
   }
 

@@ -13,6 +13,7 @@ import type {
 } from '@/services/voice/arqos/arqosCallTypes';
 import { callLogger } from '@/services/voice/callLogger';
 import { attachCallSessionCore } from '@/services/voice/callSessionCore';
+import { actionDrainsSettled } from '@/services/voice/pendingJoins';
 import { webrtcEngine } from '@/services/voice/webrtcEngine';
 import { InboxService } from '@/store/inbox/inboxService';
 import { startLeadCall } from '@/utils/leadCall';
@@ -511,6 +512,19 @@ describe('a 202', () => {
     await expectRedialFree(META);
   });
 
+  it.each<[string, StartArqosCallParams, AlternateOffer]>([
+    ['names the primary', META, { line: 'primary', provider: 'wzz' }],
+    ['comes on a call by the secondary', { ...WZZ, line: 'secondary' }, WZZ_OFFER],
+  ])('fails without an offer or a wait when the alternate %s', async (_, params, alternate) => {
+    service.connect.mockResolvedValueOnce(
+      permissionRequired({ line: params.line ?? 'primary', requested: false, alternate }),
+    );
+    await expect(start(params)).resolves.toBe('failed');
+    expectReleased();
+    expect(permissions()).toEqual({});
+    expect(notices()).toEqual([GENERIC]);
+  });
+
   it('is a plain failure on a ZuckZap line', async () => {
     service.connect.mockResolvedValueOnce(permissionRequired({ alternate: META_OFFER }));
     await expect(start(WZZ)).resolves.toBe('failed');
@@ -588,6 +602,30 @@ describe('a refused connect', () => {
       await expectRedialFree(params);
     });
 
+    it.each(['provider_error', 'line_disconnected'])(
+      'looks for the call of a %s that the server did dial, and holds the redial meanwhile',
+      async code => {
+        const { inboxId } = params;
+        // Whatever comes with it, another line must not ring the contact as well.
+        service.connect.mockRejectedValueOnce(
+          refusal(code, { dialed: true, alternate: META_OFFER }),
+        );
+        service.callState.mockResolvedValueOnce({}).mockResolvedValueOnce({
+          call_sid: SID,
+          call_direction: 'outbound',
+          call_status: 'ringing',
+          call_agent_id: 1,
+        });
+        await expect(start(params)).resolves.toBe('failed');
+        expect(notices()).toEqual([text(code.toUpperCase())]);
+        await expect(start(params)).resolves.toBe('busy');
+        expect(service.connect).toHaveBeenCalledTimes(1);
+        await wait(5_000);
+        expect(service.terminate.mock.calls).toEqual([[inboxId, SID, 1]]);
+        await expectRedialFree(params);
+      },
+    );
+
     it('looks for the call of a dial_unconfirmed even after the user gave up', async () => {
       const response = deferred<ArqosConnectResult>();
       service.connect.mockReturnValueOnce(response.promise);
@@ -600,18 +638,22 @@ describe('a refused connect', () => {
       expect(notices()).toEqual([]);
     });
 
-    it('loads the inboxes after a line_changed, and only then tells it', async () => {
+    it('tells a line_changed at once, while the inboxes load', async () => {
       const loading = deferred<{ payload: [] }>();
       loadInboxes.mockReturnValueOnce(loading.promise);
       service.connect.mockRejectedValueOnce(refusal('line_changed'));
-      const starting = start(params);
-      await flush();
+      await expect(start(params)).resolves.toBe('failed');
       expect(loadInboxes.mock.calls).toEqual([[RELOAD]]);
-      expect(notices()).toEqual([]);
-      loading.resolve({ payload: [] });
-      await expect(starting).resolves.toBe('failed');
       expect(notices()).toEqual([text('LINE_CHANGED')]);
+      expectReleased();
       expect(service.connect).toHaveBeenCalledTimes(1);
+      // Otherwise the inboxes of this user could arrive after a logout.
+      let isDrained = false;
+      const draining = actionDrainsSettled().then(() => (isDrained = true));
+      await flush();
+      expect(isDrained).toBe(false);
+      loading.resolve({ payload: [] });
+      await draining;
       await expectRedialFree(params);
     });
 
@@ -671,6 +713,16 @@ describe('a refused connect', () => {
     );
     await expect(start(WZZ)).resolves.toBe('failed');
     expect(service.callState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, StartArqosCallParams, AlternateOffer]>([
+    ['names the primary', WZZ, { line: 'primary', provider: 'meta' }],
+    ['comes on a call by the secondary', { ...META, line: 'secondary' }, META_OFFER],
+  ])('gives the plain notice when the alternate %s', async (_, params, alternate) => {
+    service.connect.mockRejectedValueOnce(refusal('line_disconnected', { alternate }));
+    await expect(start(params)).resolves.toBe('failed');
+    expect(notices()).toEqual([text('LINE_DISCONNECTED')]);
+    expect(service.callState).not.toHaveBeenCalled();
   });
 
   it('offers nothing for a reason it cannot name', async () => {
