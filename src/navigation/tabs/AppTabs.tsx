@@ -24,7 +24,7 @@ import type { ResolveAttributesParams } from '@/screens/resolve-attributes/useRe
 import { SideColumnDivider } from './SideColumnDivider';
 import { LayoutChangeCover } from './LayoutChangeCover';
 import { GlassToastHost } from '@/components-next/toast';
-import { InAppCallScreen } from '@/screens/call';
+import { CallChoiceHost, InAppCallScreen } from '@/screens/call';
 import { Tabs } from './Tabs';
 
 export type TabParamList = {
@@ -141,6 +141,7 @@ export const AppTabs = () => {
         <SideColumnDivider />
         <LayoutChangeCover />
         <InAppCallScreen />
+        <CallChoiceHost />
         <GlassToastHost />
       </View>
     );

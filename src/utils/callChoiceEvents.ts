@@ -1,0 +1,56 @@
+import type { LineProvider } from '@/services/voice/arqos/arqosCallTypes';
+
+// Kept UI-free for store code, as toastEvents.
+
+/** `ask` for the contact's permission, use the `alternate` line, or `continue` with a Meta one. */
+export type CallChoice = 'ask' | 'alternate' | 'continue' | 'cancel';
+
+export type CallChoiceBox =
+  | { kind: 'permission'; alternateProvider: LineProvider }
+  | { kind: 'meta_alternate' }
+  | {
+      kind: 'line_failed';
+      reason: 'line_disconnected' | 'line_token_invalid' | 'provider_unreachable';
+    };
+
+export type CallChoiceRequest = {
+  box: CallChoiceBox;
+  /** To be called once the box is gone from the screen; only the first call counts. */
+  settle: (choice: CallChoice) => void;
+};
+
+type Listener = (request: CallChoiceRequest) => void;
+
+let host: Listener | null = null;
+let pending: CallChoiceRequest | null = null;
+
+/**
+ * Asks the user how to go on with a call. Resolves when the box is gone, so that another may open or
+ * a call may start. One at a time: while one is open, and where none can be shown, it is `cancel`.
+ */
+export const askCallChoice = (box: CallChoiceBox): Promise<CallChoice> => {
+  const show = host;
+  if (!show || pending) return Promise.resolve('cancel');
+  return new Promise(resolve => {
+    const request: CallChoiceRequest = {
+      box,
+      settle: choice => {
+        if (pending !== request) return;
+        pending = null;
+        resolve(choice);
+      },
+    };
+    pending = request;
+    show(request);
+  });
+};
+
+/** For the host of the boxes, of which there is one. An open box is cancelled when it leaves. */
+export const subscribeToCallChoices = (listener: Listener) => {
+  host = listener;
+  return () => {
+    if (host !== listener) return;
+    host = null;
+    pending?.settle('cancel');
+  };
+};

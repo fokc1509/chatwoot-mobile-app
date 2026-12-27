@@ -433,7 +433,22 @@
         "LINES_BUSY": "All lines are busy. Try again shortly.",
         "PROVIDER_ERROR": "The call could not be completed.",
         "PERMISSION_RATE_LIMITED": "A permission request was sent recently. Wait for the lead's answer.",
-        "PERMISSION_REQUEST_FAILED": "The permission request could not be sent. Try again."
+        "PERMISSION_REQUEST_FAILED": "The permission request could not be sent. Try again.",
+        "ALTERNATE_INFO_LABEL": "About the alternate number",
+        "ALTERNATE_PERMISSION_TITLE": "The lead has not allowed calls yet",
+        "ALTERNATE_PERMISSION_TEXT": "Ask for permission or use the alternate number?",
+        "ALTERNATE_ASK_PERMISSION": "Ask for permission",
+        "ALTERNATE_USE": "Use alternate number",
+        "ALTERNATE_CANCEL": "Cancel",
+        "ALTERNATE_INFO_WZZ": "The alternate number is another WhatsApp line of this inbox. The call goes out through it right away, without the lead's permission, but the lead will see a number different from this conversation's. The call is recorded in this same conversation.",
+        "ALTERNATE_INFO_META": "The alternate number is another WhatsApp line of this inbox. The lead will see a number different from this conversation's and must also allow calls from that number. The call is recorded in this same conversation.",
+        "ALTERNATE_META_TITLE": "Call through Meta",
+        "ALTERNATE_META_TEXT": "This call will be completed through Meta. The lead must be asked for permission to be called. Continue?",
+        "ALTERNATE_CONTINUE": "Continue",
+        "ALTERNATE_LINE_DISCONNECTED_TITLE": "The main line is disconnected from WhatsApp",
+        "ALTERNATE_LINE_TOKEN_INVALID_TITLE": "The main line's access is invalid",
+        "ALTERNATE_PROVIDER_UNREACHABLE_TITLE": "The main line's service is down",
+        "ALTERNATE_LINE_FAILED_TEXT": "Call through the alternate number? The lead will see another number."
       }
     },
     "VOICE_WIDGET": {

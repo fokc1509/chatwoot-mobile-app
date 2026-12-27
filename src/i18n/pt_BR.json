@@ -433,7 +433,22 @@
         "LINES_BUSY": "Todas as linhas estão ocupadas. Tente de novo em instantes.",
         "PROVIDER_ERROR": "Não foi possível completar a ligação.",
         "PERMISSION_RATE_LIMITED": "O pedido de autorização já foi enviado há pouco. Aguarde a resposta do lead.",
-        "PERMISSION_REQUEST_FAILED": "Não foi possível enviar o pedido de autorização. Tente de novo."
+        "PERMISSION_REQUEST_FAILED": "Não foi possível enviar o pedido de autorização. Tente de novo.",
+        "ALTERNATE_INFO_LABEL": "Sobre o número alternativo",
+        "ALTERNATE_PERMISSION_TITLE": "O lead ainda não autorizou ligações",
+        "ALTERNATE_PERMISSION_TEXT": "Deseja pedir autorização ou usar o número alternativo?",
+        "ALTERNATE_ASK_PERMISSION": "Pedir autorização",
+        "ALTERNATE_USE": "Usar número alternativo",
+        "ALTERNATE_CANCEL": "Cancelar",
+        "ALTERNATE_INFO_WZZ": "O número alternativo é outra linha de WhatsApp desta caixa de entrada. A ligação sai por ela na hora, sem depender da autorização do lead, mas ele verá um número diferente do desta conversa. A ligação fica registrada nesta mesma conversa.",
+        "ALTERNATE_INFO_META": "O número alternativo é outra linha de WhatsApp desta caixa de entrada. O lead verá um número diferente do desta conversa e também precisa autorizar ligações desse número. A ligação fica registrada nesta mesma conversa.",
+        "ALTERNATE_META_TITLE": "Ligação pela Meta",
+        "ALTERNATE_META_TEXT": "Esta ligação será completada pela Meta. É necessário pedir autorização ao lead para a ligação. Continuar?",
+        "ALTERNATE_CONTINUE": "Continuar",
+        "ALTERNATE_LINE_DISCONNECTED_TITLE": "A linha principal está desconectada do WhatsApp",
+        "ALTERNATE_LINE_TOKEN_INVALID_TITLE": "A linha principal está com o acesso inválido",
+        "ALTERNATE_PROVIDER_UNREACHABLE_TITLE": "O serviço da linha principal está fora do ar",
+        "ALTERNATE_LINE_FAILED_TEXT": "Deseja ligar pelo número alternativo? O lead verá outro número."
       }
     },
     "VOICE_WIDGET": {
