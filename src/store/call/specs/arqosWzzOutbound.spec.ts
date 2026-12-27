@@ -114,6 +114,8 @@ jest.mock('@/services/voice/webrtcEngine', () => ({
   setMicrophoneGrantedHandler: jest.fn(),
   webrtcEngine: {
     createOffer: jest.fn(),
+    replaceConnection: jest.fn(),
+    watchConnection: jest.fn(),
     applyAnswer: jest.fn(),
     hangup: jest.fn(),
     setMuted: jest.fn(async () => {}),
@@ -366,6 +368,31 @@ describe('placing a call through ZuckZap', () => {
     expect(engine.applyAnswer).toHaveBeenCalledTimes(1);
     connectAudio();
     expect(isActive()).toBe(true);
+  });
+
+  it('watches the connection of the call once the contact rings', async () => {
+    const response = deferred<ArqosConnectResult>();
+    service.connectRtc.mockReturnValueOnce(response.promise);
+    const starting = start();
+    await flush();
+    expect(engine.watchConnection).not.toHaveBeenCalled();
+    response.resolve(RINGING);
+    await starting;
+    expect(engine.watchConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['cancelled', () => run(callActions.cancelPlacingCall())],
+    ['already over', () => terminated()],
+  ])('does not watch the connection of a call that is %s', async (_, finish) => {
+    const response = deferred<ArqosConnectResult>();
+    service.connectRtc.mockReturnValueOnce(response.promise);
+    const starting = start();
+    await flush();
+    finish();
+    response.resolve(RINGING);
+    await expect(starting).resolves.toBe('cancelled');
+    expect(engine.watchConnection).not.toHaveBeenCalled();
   });
 
   it('keeps the mute that the user chose while it rang', async () => {
@@ -1020,6 +1047,11 @@ describe('outboundMedia', () => {
     expect(service.connect.mock.calls).toEqual([[44, 'v=0 offer', 1]]);
     expect(service.connectRtc).not.toHaveBeenCalled();
     expect(calls().calls[0]).not.toHaveProperty('media');
+    connectAudio();
+    accepted();
+    await flush();
+    expect(engine.watchConnection).not.toHaveBeenCalled();
+    expect(engine.replaceConnection).not.toHaveBeenCalled();
   });
 });
 

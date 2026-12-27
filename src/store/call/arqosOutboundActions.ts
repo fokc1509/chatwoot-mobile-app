@@ -41,7 +41,9 @@ import {
   permissionUpdated,
   selectArqosCallPermission,
 } from './arqosPermissionSlice';
+import { selectIsReconnecting } from './arqosReconnectSlice';
 import { createWzzOffer, outboundMedia } from './arqosWzzOutbound';
+import { watchWzzCall } from './arqosWzzReconnect';
 import { keepAudioChoices } from './callActions';
 import {
   selectDismissedCallSids,
@@ -100,6 +102,8 @@ let placed: {
   isPickedUp: boolean;
   // Otherwise the server never tells, and the connected audio counts as the pickup.
   hasPickupEvent: boolean;
+  // From the start of a reconnect, the first offer and its outcome no longer count.
+  isTakenOver: boolean;
   // The open request that asks the server for the pickup.
   checking?: Promise<void>;
 } | null = null;
@@ -133,6 +137,8 @@ const activateWhenReady = ({ dispatch, getState }: Store, callSid: string) => {
   if (!placed?.isAudioConnected || (placed.hasPickupEvent && !placed.isPickedUp)) return;
   stopConnecting(callSid);
   dispatch(setCallActive(callSid));
+  // A reconnect restores them at its end, and would take the speaker for a new choice of the user.
+  if (placed.isTakenOver && selectIsReconnecting(getState(), callSid)) return;
   keepAudioChoices(getState);
 };
 
@@ -244,10 +250,13 @@ export const applyOutboundAnswer = (
     if (isPlacing) holdEarlyAnswer(callSid, sdp);
     return;
   }
-  if (placed.isAnswered) return;
+  if (placed.isAnswered || placed.isTakenOver) return;
   placed.isAnswered = true;
   callLogger.debug('arqos answer: applied', callSid);
-  const fail = () => failToConnect(store, callSid);
+  const current = placed;
+  const fail = () => {
+    if (!current.isTakenOver) failToConnect(store, callSid);
+  };
   if (!isConnecting(callSid, 'audio')) startConnecting(callSid, fail);
   // Without the pickup event, the limit on the audio replaces the one on the ringing.
   if (!placed.hasPickupEvent) stopConnecting(callSid, 'ring');
@@ -263,7 +272,12 @@ const sendWzzOffer = async (
   { callSid, inboxId, accountId }: { callSid: string; inboxId: number; accountId: number },
   sdpOffer: string,
 ) => {
-  const isWanted = () => isStillPlaced(store.getState(), callSid);
+  const connection = callEngine.connection();
+  const isWanted = () =>
+    isStillPlaced(store.getState(), callSid) &&
+    !placed?.isTakenOver &&
+    callEngine.connection() === connection;
+  // The watch may have found the connection lost.
   if (!isWanted()) return;
   const deadline = Date.now() + WZZ_AUDIO_LIMIT_MS;
   startConnecting(callSid, () => failToConnect(store, callSid), WZZ_AUDIO_LIMIT_MS);
@@ -281,10 +295,39 @@ const sendWzzOffer = async (
     const status = getHttpStatus(error);
     // Never the error itself, which carries the SDP.
     callLogger.debug(`arqos rtc_offer: failed (${status})`, callSid);
+    if (!isWanted()) return;
     // Over, or answered elsewhere: a `terminate` could end someone else's call.
-    if (status === 409 && isWanted()) closeEnded(store, callSid);
+    if (status === 409) closeEnded(store, callSid);
     else failToConnect(store, callSid);
   }
+};
+
+/** Keeps the connection of the call that rings here, from now to its end. */
+const watchPlaced = (
+  store: Store,
+  call: { callSid: string; inboxId: number; accountId: number },
+) => {
+  const { callSid } = call;
+  const current = placed;
+  if (!current) return;
+  watchWzzCall({
+    ...store,
+    call,
+    stopAudioLimit: () => {
+      current.isTakenOver = true;
+      // The limit on the ringing and the questions about the pickup go on.
+      stopConnecting(callSid, 'audio');
+    },
+    onAnswered: () => {
+      current.isAnswered = true;
+    },
+    closeEnded: () => closeEnded(store, callSid),
+    endCall: () => {
+      // Otherwise the end could give a notice of its own.
+      stopConnecting(callSid);
+      store.dispatch(arqosCallActions.end(callSid));
+    },
+  });
 };
 
 /** The contact allowed or refused to be called. The user calls again on their own. */
@@ -378,7 +421,9 @@ const place = async (
       isAudioConnected: false,
       isPickedUp: false,
       hasPickupEvent,
+      isTakenOver: false,
     };
+    // Runs again for each connection that a reconnect makes.
     setWebrtcConnectedHandler(() => {
       // The handler outlives this call; a newer session is not its audio.
       if (callEngine.session() !== media || !placed || !isStillPlaced(getState(), callSid)) return;
@@ -402,6 +447,9 @@ const place = async (
     if (sdpAnswer)
       applyOutboundAnswer({ dispatch, getState }, { call_id: callSid, sdp: sdpAnswer });
     if (accepted) applyOutboundPickup({ dispatch, getState }, { call_id: callSid });
+    if (isWzz()) {
+      watchPlaced({ dispatch, getState }, { callSid, inboxId: callInboxId, accountId });
+    }
     return 'ringing';
   };
 

@@ -7,13 +7,22 @@ import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
 import { attachCallSessionCore } from '@/services/voice/callSessionCore';
 import { callEngine } from '@/services/voice/callEngine';
 import { trackJoin } from '@/services/voice/pendingJoins';
+import { systemCall } from '@/services/voice/systemCall';
 import { showToast as toast } from '@/utils/toastUtils';
 
 import nativeModule from '../../../../modules/chatwoot-calls/src/ChatwootCallsModule';
 import { arqosCallHandlers } from '../arqosCallHandlers';
+import { arqosOutboundActions, checkOutboundPickup } from '../arqosOutboundActions';
 import { selectIsReconnecting } from '../arqosReconnectSlice';
 import { callActions } from '../callActions';
-import { addCall, clearActiveCall, clearLocalCall, setMuted, setSystemUuid } from '../callSlice';
+import {
+  addCall,
+  clearActiveCall,
+  clearLocalCall,
+  setMuted,
+  setSpeakerOn,
+  setSystemUuid,
+} from '../callSlice';
 
 // The real engine, session core and store: what one call does from the answer to its end.
 jest.mock('@/store', () => {
@@ -21,11 +30,21 @@ jest.mock('@/store', () => {
   const { configureStore, combineReducers } = require('@reduxjs/toolkit');
   const calls = require('@/store/call/callSlice').default;
   const arqosReconnect = require('@/store/call/arqosReconnectSlice').default;
+  const arqosPermissions = require('@/store/call/arqosPermissionSlice').default;
+  const arqosConverters = require('@/store/call/arqosConverterSlice').default;
   /* eslint-enable @typescript-eslint/no-require-imports */
+  const inboxes = {
+    ids: [7],
+    entities: { 7: { id: 7, callingEnabled: true, whatsappCallingConfig: { provider: 'wzz' } } },
+  };
   const signedIn = { user: { id: 1, account_id: 3, accounts: [] } };
   const appReducer = combineReducers({
     calls,
     arqosReconnect,
+    arqosPermissions,
+    arqosConverters,
+    inboxes: (state: object = inboxes) => state,
+    conversations: (state: object = { ids: [], entities: {} }) => state,
     auth: (state: object = signedIn, action: { type: string }) =>
       action.type === 'auth/logout' ? { user: null } : state,
   });
@@ -58,6 +77,8 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
   ArqosCallService: {
     rtcConfig: jest.fn(),
     rtcOffer: jest.fn(),
+    rtcStatus: jest.fn(),
+    connectRtc: jest.fn(),
     acceptRtc: jest.fn(),
     preAccept: jest.fn(),
     accept: jest.fn(),
@@ -80,6 +101,8 @@ jest.mock('../../../../modules/chatwoot-calls/src/ChatwootCallsModule', () => ({
 }));
 
 const CONNECTION_LOST = 'CONVERSATION.CALLS.ARQOS.CONNECTION_LOST';
+const ENDED = 'CONVERSATION.CALLS.ARQOS.ENDED';
+const NO_ANSWER = 'CONVERSATION.CALLS.ARQOS.NO_ANSWER';
 const SERVERS = [{ urls: 'turn:turn.test', username: 'u', credential: 'c' }];
 const WIFI = { type: 'wifi', isConnected: true };
 const CELLULAR = { type: 'cellular', isConnected: true };
@@ -179,6 +202,43 @@ const answer = async (media?: 'wzz') => {
   expect(state().calls[0].isActive).toBe(true);
 };
 
+/** Calls the contact, whose phone then rings. */
+const place = async ({ hasAudio = true } = {}) => {
+  calls += 1;
+  sid = `call.${calls}`;
+  service.connectRtc.mockResolvedValueOnce({
+    kind: 'ringing',
+    callId: sid,
+    inboxId: 7,
+    hasPickupEvent: true,
+  });
+  const target = { accountId: 3, conversationDisplayId: 42, inboxId: 7 };
+  const starting = run(arqosOutboundActions.start(target)).unwrap();
+  await advance(0);
+  await expect(starting).resolves.toBe('ringing');
+  if (hasAudio) last().change('connected');
+  await advance(0);
+  expect(state().calls).toEqual([expect.objectContaining({ callSid: sid, isActive: false })]);
+};
+
+const accepted = () =>
+  arqosCallHandlers.accepted(store, { call_id: sid, account_id: 3, conversation_id: 42 });
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+};
+const holdOffer = () => {
+  const held = deferred<string>();
+  service.rtcOffer.mockReturnValueOnce(held.promise);
+  return held;
+};
+
 const expectReleased = () => {
   expect(state().calls).toEqual([]);
   expect(open()).toBe(0);
@@ -216,6 +276,8 @@ beforeEach(() => {
   service.rtcConfig.mockReset().mockResolvedValue({ enabled: true, iceServers: SERVERS });
   service.rtcOffer.mockReset().mockResolvedValue('v=0 answer');
   service.acceptRtc.mockReset().mockResolvedValue('active');
+  service.rtcStatus.mockReset().mockResolvedValue('ringing');
+  service.connectRtc.mockReset();
   service.terminate.mockReset().mockResolvedValue(undefined);
   run({ type: 'test/reset' });
   detach = attachCallSessionCore();
@@ -359,6 +421,31 @@ describe('in the middle of a reconnect', () => {
     expect(terminates()).toBe(sent);
     expect(notices()).toEqual([]);
   });
+
+  it.each(table)(
+    '%s while the contact rings, waiting for %s',
+    async (end, _m, sent, finish, hold) => {
+      await place();
+      const goOn = hold();
+      await advance(100);
+      expect(isReconnecting()).toBe(true);
+      const requests = () => [offers(), connections.length, service.rtcStatus.mock.calls.length];
+      const before = requests();
+      // What the red button does while it rings.
+      if (end === 'End') systemCall.end(store, state().calls[0]);
+      else finish();
+      await advance(0);
+      expectReleased();
+      goOn();
+      accepted();
+      await advance(60_000);
+      expectReleased();
+      expect(requests()).toEqual(before);
+      expect(mostOpen).toBe(1);
+      expect(terminates()).toBe(sent);
+      expect(notices()).toEqual(end === '`terminated`' ? [ENDED] : []);
+    },
+  );
 });
 
 it('releases the microphone at once when End gets no response', async () => {
@@ -382,4 +469,374 @@ it('ends a Meta call 4 seconds after the loss, without following the network', a
   expect(terminates()).toBe(1);
   expect(service.rtcOffer).not.toHaveBeenCalled();
   expect(addNetworkListener).not.toHaveBeenCalled();
+});
+
+describe('a call that the user placed', () => {
+  const since = () => state().calls[0]?.activeSince;
+  const polls = () => service.rtcStatus.mock.calls.length;
+  const activations = () =>
+    native.reportCallState.mock.calls.filter(([name]) => name === 'connected').length;
+
+  it('goes on ringing after a reconnect, still for 60 seconds in all', async () => {
+    await place();
+    await advance(30_000);
+    last().change('failed');
+    expect(isReconnecting()).toBe(true);
+    await advance(100);
+    last().change('connected');
+    await advance(0);
+    expect(isReconnecting()).toBe(false);
+    expect(connections).toHaveLength(2);
+    const before = polls();
+    await advance(20_000);
+    expect(polls() - before).toBe(5);
+    await advance(9_899);
+    expect(state().calls[0]).toMatchObject({ callSid: sid, isActive: false });
+    expect(terminates()).toBe(0);
+    await advance(1);
+    expectReleased();
+    expect(terminates()).toBe(1);
+    expect(notices()).toEqual([NO_ANSWER]);
+  });
+
+  it('is over 60 seconds after its start in the middle of a reconnect too', async () => {
+    await place();
+    await advance(50_000);
+    network(OFFLINE);
+    await advance(9_999);
+    expect(isReconnecting()).toBe(true);
+    await advance(1);
+    expectReleased();
+    await advance(60_000);
+    expect(terminates()).toBe(1);
+    expect(offers()).toBe(1);
+    expect(notices()).toEqual([NO_ANSWER]);
+  });
+
+  it('asks for the pickup one request at a time across a reconnect', async () => {
+    const slow = deferred<'ringing'>();
+    service.rtcStatus.mockReturnValueOnce(slow.promise);
+    await place();
+    network(CELLULAR);
+    await advance(100);
+    last().change('connected');
+    await advance(8_000);
+    expect(polls()).toBe(1);
+    slow.resolve('ringing');
+    await advance(4_000);
+    expect(polls()).toBe(2);
+  });
+
+  describe('picked up during a reconnect', () => {
+    const pickups: [string, () => unknown][] = [
+      ['the event', accepted],
+      [
+        'the state asked for',
+        () => {
+          service.rtcStatus.mockResolvedValue('active');
+          return advance(1_900);
+        },
+      ],
+      [
+        'the return of the socket',
+        () => {
+          service.rtcStatus.mockResolvedValue('active');
+          return checkOutboundPickup(store);
+        },
+      ],
+    ];
+
+    it.each(pickups)('is active from then on: told by %s', async (_, pickUp) => {
+      await place();
+      await advance(10_000);
+      // 1.9 s before the state is asked for again.
+      const offer = holdOffer();
+      network(CELLULAR);
+      await advance(100);
+      await pickUp();
+      const pickedUpAt = Date.now();
+      expect(isReconnecting()).toBe(true);
+      expect(state().calls[0]).toMatchObject({ isActive: true, activeSince: pickedUpAt });
+      await advance(2_000);
+      offer.resolve('v=0 answer');
+      await advance(0);
+      last().change('connected');
+      await advance(120_000);
+      expect(state().calls[0]).toMatchObject({ isActive: true, activeSince: pickedUpAt });
+      expect(activations()).toBe(1);
+      expect(terminates()).toBe(0);
+      expect(notices()).toEqual([]);
+    });
+
+    it.each(pickups)('is active once it first has audio: told by %s', async (_, pickUp) => {
+      holdOffer();
+      await place({ hasAudio: false });
+      await advance(5_000);
+      const offer = holdOffer();
+      network(CELLULAR);
+      await advance(100);
+      await pickUp();
+      await advance(2_000);
+      expect(state().calls[0].isActive).toBe(false);
+      offer.resolve('v=0 answer');
+      await advance(1_000);
+      last().change('connected');
+      const connectedAt = Date.now();
+      await advance(0);
+      expect(state().calls[0]).toMatchObject({ isActive: true, activeSince: connectedAt });
+      await advance(120_000);
+      expect(state().calls[0]).toMatchObject({ isActive: true, activeSince: connectedAt });
+      expect(activations()).toBe(1);
+      expect(terminates()).toBe(0);
+      expect(notices()).toEqual([]);
+    });
+
+    it('stays muted, and asks for no route before the audio is back', async () => {
+      await place();
+      run(setMuted(true));
+      await callEngine.setMuted(true);
+      run(setSpeakerOn(true));
+      await advance(0);
+      const offer = holdOffer();
+      network(CELLULAR);
+      // The phone leaves the speaker, which reaches the store after the pickup.
+      const routes = callEngine.routeRequests();
+      accepted();
+      await advance(100);
+      expect(callEngine.routeRequests()).toBe(routes);
+      run(setSpeakerOn(false));
+      await advance(200);
+      expect(track.enabled).toBe(false);
+      offer.resolve('v=0 answer');
+      await advance(0);
+      last().change('connected');
+      await advance(0);
+      expect(track.enabled).toBe(false);
+      expect(callEngine.routeRequests()).toBe(routes + 1);
+      expect(callEngine.requestedRoute()?.route).toBe('speaker');
+    });
+
+    it('still ends 20 seconds after the loss, and not later', async () => {
+      holdOffer();
+      await place({ hasAudio: false });
+      network(OFFLINE);
+      await advance(10_000);
+      accepted();
+      await advance(9_999);
+      expect(terminates()).toBe(0);
+      await advance(1);
+      expectReleased();
+      await advance(60_000);
+      expect(terminates()).toBe(1);
+      expect(notices()).toEqual([CONNECTION_LOST]);
+    });
+  });
+
+  describe('whose network changes with the first offer open', () => {
+    const httpError = (status: number) => ({ response: { status } });
+
+    it('sends another offer, and ignores the first answer', async () => {
+      const first = holdOffer();
+      await place({ hasAudio: false });
+      const second = holdOffer();
+      network(CELLULAR);
+      await advance(100);
+      expect(offers()).toBe(2);
+      const [before, after] = service.rtcOffer.mock.calls;
+      expect(after[2]).not.toBe(before[2]);
+      expect(after[6]).toEqual(expect.any(String));
+      expect(after[6]).not.toBe(before[6]);
+      // The first one is not repeated either.
+      expect(before[5]!()).toBe(false);
+      expect(after[5]!()).toBe(true);
+
+      first.resolve('v=0 late answer');
+      await advance(0);
+      expect(connections[1].setRemoteDescription).not.toHaveBeenCalled();
+      await checkOutboundPickup(store);
+      expect(polls()).toBe(0);
+
+      second.resolve('v=0 answer');
+      await advance(0);
+      expect(connections[1].setRemoteDescription).toHaveBeenCalledTimes(1);
+      last().change('connected');
+      await advance(0);
+      expect(polls()).toBe(1);
+      // Beyond the limit that the first offer had.
+      await advance(30_000);
+      expect(state().calls).toHaveLength(1);
+      expect(offers()).toBe(2);
+      expect(terminates()).toBe(0);
+    });
+
+    it.each([
+      ['409', httpError(409)],
+      ['500', httpError(500)],
+      ['no response', new Error('timeout')],
+    ])('ignores its late failure: %s', async (_, error) => {
+      const first = holdOffer();
+      await place({ hasAudio: false });
+      network(CELLULAR);
+      await advance(100);
+      first.reject(error);
+      await advance(0);
+      last().change('connected');
+      await advance(30_000);
+      expect(state().calls).toHaveLength(1);
+      expect(terminates()).toBe(0);
+      expect(notices()).toEqual([]);
+    });
+
+    it.each([
+      ['an answer', ({ resolve }: ReturnType<typeof holdOffer>) => resolve('v=0 late answer')],
+      ['a 409', ({ reject }: ReturnType<typeof holdOffer>) => reject(httpError(409))],
+      ['a 500', ({ reject }: ReturnType<typeof holdOffer>) => reject(httpError(500))],
+    ])('ignores %s that comes before the connection is replaced', async (_, settle) => {
+      const first = holdOffer();
+      await place({ hasAudio: false });
+      network(OFFLINE);
+      settle(first);
+      await advance(5_000);
+      expect(connections[0].setRemoteDescription).not.toHaveBeenCalled();
+      network(CELLULAR);
+      await advance(100);
+      last().change('connected');
+      await advance(30_000);
+      expect(state().calls).toHaveLength(1);
+      expect(offers()).toBe(2);
+      expect(terminates()).toBe(0);
+      expect(notices()).toEqual([]);
+    });
+
+    it('does not apply an answer from the socket to the new connection', async () => {
+      holdOffer();
+      await place({ hasAudio: false });
+      holdOffer();
+      network(CELLULAR);
+      await advance(100);
+      const event = { call_id: sid, account_id: 3, conversation_id: 42, sdp: 'v=0 old answer' };
+      arqosCallHandlers.answer(store, event);
+      expect(connections[1].setRemoteDescription).not.toHaveBeenCalled();
+    });
+
+    it('ignores that its answer could not be applied', async () => {
+      const first = holdOffer();
+      await place({ hasAudio: false });
+      const applying = deferred<void>();
+      last().setRemoteDescription.mockReturnValueOnce(applying.promise);
+      first.resolve('v=0 answer');
+      await advance(0);
+      expect(connections[0].setRemoteDescription).toHaveBeenCalledTimes(1);
+      network(CELLULAR);
+      applying.reject(new Error('closed'));
+      await advance(100);
+      last().change('connected');
+      await advance(30_000);
+      expect(state().calls).toHaveLength(1);
+      expect(terminates()).toBe(0);
+      expect(notices()).toEqual([]);
+    });
+
+    it('sends no offer before the network returns when it was already gone', async () => {
+      addNetworkListener.mockImplementationOnce(listener => {
+        network = listener;
+        listener(OFFLINE);
+        return () => {};
+      });
+      await place({ hasAudio: false });
+      await advance(5_000);
+      expect(isReconnecting()).toBe(true);
+      expect(offers()).toBe(0);
+      network(CELLULAR);
+      await advance(100);
+      expect(offers()).toBe(1);
+      last().change('connected');
+      accepted();
+      await advance(30_000);
+      expect(state().calls[0].isActive).toBe(true);
+      expect(terminates()).toBe(0);
+    });
+  });
+
+  it('is closed, and ended once, when its state says during a reconnect that it is over', async () => {
+    await place();
+    holdOffer();
+    network(CELLULAR);
+    await advance(100);
+    service.rtcStatus.mockResolvedValue('ended');
+    await advance(4_000);
+    expectReleased();
+    await advance(60_000);
+    expect(terminates()).toBe(1);
+    expect(offers()).toBe(2);
+    expect(notices()).toEqual([ENDED]);
+  });
+
+  it('is only closed here when the new offer gets a 409', async () => {
+    await place();
+    service.rtcOffer.mockRejectedValueOnce({ response: { status: 409 } });
+    network(CELLULAR);
+    await advance(100);
+    expectReleased();
+    await advance(60_000);
+    expect(terminates()).toBe(0);
+    expect(notices()).toEqual([ENDED]);
+  });
+
+  it('ends once, 20 seconds after the loss, while the contact still rings', async () => {
+    await place();
+    network(OFFLINE);
+    last().change('failed');
+    await advance(19_999);
+    expect(state().calls).toHaveLength(1);
+    await advance(1);
+    expectReleased();
+    await advance(60_000);
+    expect(terminates()).toBe(1);
+    expect(notices()).toEqual([CONNECTION_LOST]);
+  });
+
+  it('ends without a notice when the user ends it with the connection failed', async () => {
+    await place();
+    network(OFFLINE);
+    last().change('failed');
+    const request = deferred<void>();
+    service.terminate.mockReturnValueOnce(request.promise);
+    systemCall.end(store, state().calls[0]);
+    await advance(0);
+    // Without waiting for the request.
+    expectReleased();
+    request.resolve();
+    await advance(60_000);
+    expect(terminates()).toBe(1);
+    expect(notices()).toEqual([]);
+  });
+
+  it('reconnects after the pickup with the same time and no new question', async () => {
+    await place();
+    await advance(5_000);
+    accepted();
+    const before = state().calls;
+    const answeredAt = since();
+    const asked = polls();
+    expect(answeredAt).toBe(Date.now());
+    for (const next of [CELLULAR, WIFI]) {
+      /* eslint-disable no-await-in-loop */
+      await advance(30_000);
+      network(next);
+      await advance(100);
+      last().change('connected');
+      await advance(0);
+      /* eslint-enable no-await-in-loop */
+    }
+    await advance(60_000);
+    expect(connections).toHaveLength(3);
+    expect(offers()).toBe(3);
+    expect(state().calls).toBe(before);
+    expect(since()).toBe(answeredAt);
+    expect(polls()).toBe(asked);
+    expect(service.connectRtc).toHaveBeenCalledTimes(1);
+    expect(terminates()).toBe(0);
+    expect(notices()).toEqual([]);
+  });
 });

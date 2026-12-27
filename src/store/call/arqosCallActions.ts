@@ -419,8 +419,15 @@ export const arqosCallActions = {
         callSid && active?.callSid !== callSid ? findOutboundCall(getState(), callSid) : active;
       if (call?.backend !== 'arqos') return;
       const ownsMedia = call.isActive || selectLocalCallSid(getState()) === call.callSid;
-      // Upstream ends a lost connection through here, without a notice.
-      if (isConnecting(call.callSid) && webrtcEngine.hasConnectionFailed()) notify(CONNECT_FAILED);
+      // Upstream ends a lost connection through here, without a notice. ZuckZap's reconnects give
+      // their own, and the user may end the call during one.
+      if (
+        call.media !== 'wzz' &&
+        isConnecting(call.callSid) &&
+        webrtcEngine.hasConnectionFailed()
+      ) {
+        notify(CONNECT_FAILED);
+      }
       stopConnecting(call.callSid);
       const ending =
         call.callDirection === 'outbound'
