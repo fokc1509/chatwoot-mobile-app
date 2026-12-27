@@ -75,6 +75,7 @@ const offered = (
 
 // Stands for the host: answers each box from the list; without one, the box stays open.
 let boxes: CallChoiceBox[];
+let leads: (string | undefined)[];
 let open: CallChoiceRequest | undefined;
 let choices: CallChoice[];
 let unsubscribe: () => void;
@@ -100,12 +101,14 @@ beforeEach(() => {
   AppState.currentState = 'active';
   sent = [];
   boxes = [];
+  leads = [];
   choices = [];
   open = undefined;
   startAnswers('ringing');
   permissionAnswers('requested');
   unsubscribe = subscribeToCallChoices(request => {
     boxes.push(request.box);
+    leads.push(request.lead);
     open = request;
     const choice = choices.shift();
     if (choice) request.settle(choice);
@@ -256,6 +259,29 @@ describe('the main line failed', () => {
   });
 });
 
+describe('who the box is about', () => {
+  it.each<[string, StartArqosCallParams['caller'], string | undefined]>([
+    ['the name', { name: ' Ana ', phone: '+5511999990000' }, 'Ana'],
+    ['the phone without a name', { name: null, phone: '+5511999990000' }, '+5511999990000'],
+    ['the phone with a blank name', { name: ' ', phone: '+5511999990000' }, '+5511999990000'],
+    ['nothing when neither is known', {}, undefined],
+    ['nothing without a caller', null, undefined],
+  ])('is %s, in both boxes', async (_, caller, lead) => {
+    startAnswers(offered('permission_required', 'meta'));
+    choices = ['alternate', 'cancel'];
+    await run({ ...PARAMS, caller });
+    expect(boxes).toHaveLength(2);
+    expect(leads).toEqual([lead, lead]);
+  });
+
+  it('is told also when the main line failed', async () => {
+    startAnswers(offered('line_disconnected'));
+    choices = ['cancel'];
+    await run();
+    expect(leads).toEqual(['Ana']);
+  });
+});
+
 describe('taps and sessions', () => {
   it('ignores a tap while a box is open, then takes the next one', async () => {
     startAnswers(offered(), 'ringing');
@@ -338,6 +364,18 @@ describe('taps and sessions', () => {
     placing.resolve(offered());
     await running;
     expect(boxes).toEqual([]);
+    expect(sent).toEqual([['start', PARAMS]]);
+  });
+
+  it('asks and tells nothing when a call rings before the offer', async () => {
+    const placing = deferred<StartArqosCallResult>();
+    startAnswers(placing.promise);
+    const running = run();
+    state = stateWith({ id: 1, account_id: 1 }, { ...FREE, calls: [{ callSid: 'in' }] });
+    placing.resolve(offered());
+    await running;
+    expect(boxes).toEqual([]);
+    expect(notices()).toEqual([]);
     expect(sent).toEqual([['start', PARAMS]]);
   });
 

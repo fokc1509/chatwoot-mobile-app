@@ -249,6 +249,8 @@ no painel web. O que a etapa 5 faz no app:
 - **caixa 3, a linha principal falhou:** oferece o número alternativo. Na ZuckZap, por estar desconectada, com o acesso
   inválido ou, se o alternativo for da Meta, com o serviço fora do ar. Na Meta, por outro motivo que não a autorização
   (`provider_error`), quando o servidor manda a oferta;
+- as três caixas mostram, acima do título, o nome do lead da ligação ou, sem nome, o telefone: o corretor pode já estar em
+  outra conversa quando a caixa abre;
 - fechar uma caixa não manda nada ao lead e não liga. A caixa também fecha, sem ligar, se chegar uma ligação, se o app sair
   da frente ou se o corretor sair da conta. Se ele já tinha tocado em "Pedir autorização", o pedido enviado segue valendo;
 - se a caixa não puder aparecer, o app mostra o aviso genérico de que não foi possível ligar;
@@ -265,20 +267,24 @@ O contrato em vigor é a seção 4 do desenho do servidor, no repositório `cw-a
 `docs/superpowers/specs/2026-12-27-provedor-secundario-design.md`. Os textos combinados e o rascunho anterior estão em
 [contratos/](contratos/). `line` é `primary` (o número principal) ou `secondary` (o alternativo); ausente, vale `primary`.
 
-| Onde                                                       | Campos que o app usa                                                                                                                                |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inbox, em `whatsapp_calling_config`                        | `secondary: { provider, enabled }`. O app não lê `offer_alternate`: com a opção desligada, o servidor não manda `alternate`                         |
-| `GET inboxes/:id/whatsapp_calls/rtc_config`                | Manda `line=secondary` para o conversor do número alternativo; sem `line`, é o do principal                                                         |
-| `POST conversations/:id/whatsapp_calls/connect`            | Manda `line`, `supports_alternate: true`, `device_id` e, só na Meta, `sdp`                                                                          |
-| Resposta 200 do `connect`                                  | `call_id`, `inbox_id`, `line`, `provider` e `pickup_event`. Se `line` ou `provider` não forem os pedidos, o app encerra a ligação e avisa           |
-| Resposta 202 do `connect`                                  | `permission_requested`, `line` e `alternate: { line, provider }`. Com `alternate`, nada foi mandado ao lead; sem ele, o servidor já tentou o pedido |
-| Recusa do `connect`                                        | `code`, `dialed`, `alternate` e `error`. Um `code` conhecido usa o texto do app; um desconhecido, o de `error`; sem os dois, o aviso genérico       |
-| `POST conversations/:id/whatsapp_calls/request_permission` | Manda `line`; lê `permission_requested` e `permission_status` (`requested` ou `approved`) e, na recusa, `code` e `error`                            |
-| `whatsapp_call.incoming` e `whatsapp_calls/pending`        | `line` e `provider`, que é o da linha da ligação                                                                                                    |
-| `whatsapp_call.permission_update`                          | `line`                                                                                                                                              |
+| Onde                                                       | Campos que o app usa                                                                                                                                                    |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbox, em `whatsapp_calling_config`                        | `secondary: { provider, enabled }`. O app não lê `offer_alternate`: com a opção desligada, o servidor não manda `alternate`                                             |
+| `GET inboxes/:id/whatsapp_calls/rtc_config`                | Manda `line=secondary` para o conversor do número alternativo; sem `line`, é o do principal                                                                             |
+| `POST conversations/:id/whatsapp_calls/connect`            | Manda `line`, `supports_alternate: true`, `device_id` e, só na Meta, `sdp`                                                                                              |
+| Resposta 200 do `connect`                                  | `call_id`, `inbox_id`, `line`, `provider` e `pickup_event`. Se `line` ou `provider` não forem os pedidos, o app encerra a ligação e avisa                               |
+| Resposta 202 do `connect`                                  | `permission_requested`, `permission_error`, `line` e `alternate: { line, provider }`. Com `alternate`, nada foi mandado ao lead; sem ele, o servidor já tentou o pedido |
+| Recusa do `connect`                                        | `code`, `dialed`, `alternate` e `error`. Um `code` conhecido usa o texto do app; um desconhecido, o de `error`; sem os dois, o aviso genérico                           |
+| `POST conversations/:id/whatsapp_calls/request_permission` | Manda `line`; lê `permission_requested` e `permission_status` (`requested` ou `approved`) e, na recusa, `code` e `error`                                                |
+| `whatsapp_call.incoming` e `whatsapp_calls/pending`        | `line` e `provider`, que é o da linha da ligação                                                                                                                        |
+| `whatsapp_call.permission_update`                          | `line`                                                                                                                                                                  |
 
 `rtc_offer`, `accept`, `pre_accept`, `pass`, `terminate` e `status` não mudaram. O app nunca repete o `connect` nem o pedido
 de autorização por conta própria.
+
+`permission_error`, na resposta 202, é opcional e só vale com `permission_requested: false` e sem `alternate`. Com
+`permission_rate_limited`, o app avisa que o pedido já foi enviado há pouco e passa a esperar a resposta do lead naquela
+linha. Com `permission_request_failed`, nulo, ausente ou desconhecido, avisa que não foi possível pedir e não espera nada.
 
 #### Ordem para liberar
 

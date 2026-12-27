@@ -503,14 +503,46 @@ describe('a 202', () => {
     expect(notices()).toEqual([text('PERMISSION_REQUESTED')]);
   });
 
-  it('tells that the request could not be sent, and does not wait', async () => {
-    service.connect.mockResolvedValueOnce(permissionRequired({ requested: false }));
-    await expect(start(META)).resolves.toBe('failed');
+  it.each<[CallLine, StartArqosCallParams, object]>([
+    ['primary', META, { '1:42': 'waiting' }],
+    ['secondary', WZZ, { '1:43:secondary': 'waiting' }],
+  ])('waits by the %s when a request was already sent recently', async (line, params, expected) => {
+    service.connect.mockResolvedValueOnce(
+      permissionRequired({ line, requested: false, permissionError: 'permission_rate_limited' }),
+    );
+    await expect(start({ ...params, line })).resolves.toBe('failed');
     expectReleased();
-    expect(permissions()).toEqual({});
-    expect(notices()).toEqual([text('PERMISSION_REQUEST_FAILED')]);
-    await expectRedialFree(META);
+    expect(permissions()).toEqual(expected);
+    expect(notices()).toEqual([text('PERMISSION_RATE_LIMITED')]);
   });
+
+  it('waits for that earlier request in silence when the user gave up', async () => {
+    const response = deferred<ArqosConnectResult>();
+    service.connect.mockReturnValueOnce(response.promise);
+    const starting = start(META);
+    await flush();
+    await run(callActions.cancelPlacingCall());
+    response.resolve(
+      permissionRequired({ requested: false, permissionError: 'permission_rate_limited' }),
+    );
+    await expect(starting).resolves.toBe('cancelled');
+    expect(permissions()).toEqual({ '1:42': 'waiting' });
+    expect(notices()).toEqual([]);
+  });
+
+  it.each([[undefined], ['permission_request_failed']])(
+    'tells that the request could not be sent, and does not wait (%s)',
+    async permissionError => {
+      service.connect.mockResolvedValueOnce(
+        permissionRequired({ requested: false, ...(permissionError ? { permissionError } : {}) }),
+      );
+      await expect(start(META)).resolves.toBe('failed');
+      expectReleased();
+      expect(permissions()).toEqual({});
+      expect(notices()).toEqual([text('PERMISSION_REQUEST_FAILED')]);
+      await expectRedialFree(META);
+    },
+  );
 
   it.each<[string, StartArqosCallParams, AlternateOffer]>([
     ['names the primary', META, { line: 'primary', provider: 'wzz' }],

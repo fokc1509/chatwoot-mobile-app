@@ -1,7 +1,7 @@
 import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
 import { selectUserId } from '@/store/auth/authSelectors';
-import { askCallChoice } from '@/utils/callChoiceEvents';
+import { askCallChoice, type CallChoiceBox, type CallChoiceWork } from '@/utils/callChoiceEvents';
 
 import { toastArqosFailure } from './arqosCallNotices';
 import { canChoose, type ChoiceSession } from './arqosChoiceGuard';
@@ -31,13 +31,14 @@ const choose = async (
   offer: ArqosAlternateOffered,
 ): Promise<StartArqosCallParams | null> => {
   const { reason, alternate } = offer;
-  const { accountId, conversationDisplayId, line = 'primary' } = params;
+  const { accountId, conversationDisplayId, line = 'primary', caller } = params;
+  const lead = caller?.name?.trim() || caller?.phone?.trim() || undefined;
   const session = { userId: selectUserId(getState()), accountId };
   // Checked after each wait. What came and went while a box was open is known to its host, which
   // then answers `cancel`.
   const isFree = () => canChoose(getState(), session);
-  const ask = async (...[box, work]: Parameters<typeof askCallChoice>) => {
-    const answer = await askCallChoice(box, work);
+  const ask = async (box: CallChoiceBox, work?: CallChoiceWork) => {
+    const answer = await askCallChoice(box, work, lead);
     log(`${box.kind} box: ${answer}`, params);
     if (answer === 'unavailable') tellFailure(getState(), session);
     return answer;

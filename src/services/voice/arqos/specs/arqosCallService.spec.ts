@@ -238,6 +238,25 @@ describe('ArqosCallService', () => {
       });
     });
 
+    it.each([
+      ['permission_rate_limited', { permissionError: 'permission_rate_limited' }],
+      ['permission_request_failed', { permissionError: 'permission_request_failed' }],
+      ['something_new', {}],
+      [42, {}],
+      [null, {}],
+      [undefined, {}],
+    ])('reads the permission error %j of a 202', async (permission_error, expected) => {
+      answer({ permission_requested: false, alternate: null, permission_error }, 202);
+      await expect(byMeta('primary')).resolves.toStrictEqual({
+        kind: 'permission_required',
+        inboxId: 7,
+        line: 'primary',
+        requested: false,
+        alternate: null,
+        ...expected,
+      });
+    });
+
     it('reads a 202 of the secondary', async () => {
       answer({ line: 'secondary', permission_requested: true, alternate: null }, 202);
       await expect(byMeta('secondary')).resolves.toMatchObject({ line: 'secondary' });

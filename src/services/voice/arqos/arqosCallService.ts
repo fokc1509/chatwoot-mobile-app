@@ -5,7 +5,7 @@ import { getHttpStatus } from '@/utils/httpUtils';
 import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 
 import { alternateOf, isUnsettledRtcRequest } from './arqosCallErrors';
-import { ARQOS_RTC_CALL_STATES } from './arqosCallTypes';
+import { ARQOS_PERMISSION_ERRORS, ARQOS_RTC_CALL_STATES } from './arqosCallTypes';
 import type {
   ArqosCallState,
   ArqosConnectResponse,
@@ -159,6 +159,9 @@ export class ArqosCallService {
       { ...OPT_OUT, timeout: CONNECT_TIMEOUT_MS, accountId } as AccountScopedRequestConfig,
     );
     if (status === 202 || data.permission_required) {
+      const permissionError = ARQOS_PERMISSION_ERRORS.find(
+        known => known === data.permission_error,
+      );
       return {
         kind: 'permission_required',
         inboxId: data.inbox_id,
@@ -167,6 +170,7 @@ export class ArqosCallService {
         // this app does not know, nothing was sent.
         requested: data.permission_requested ?? !data.alternate,
         alternate: alternateOf(data.alternate),
+        ...(permissionError ? { permissionError } : {}),
       };
     }
     if (!data.call_id) throw new Error('The server returned no call id');

@@ -27,6 +27,8 @@ export type CallChoiceRequest = {
   id: number;
   box: CallChoiceBox;
   work?: CallChoiceWork;
+  /** Whom the call is to: their name or phone. Another conversation may be on the screen. */
+  lead?: string;
   /** To be called once the box is gone from the screen; only the first call counts. */
   settle: (choice: CallChoice) => void;
 };
@@ -43,7 +45,11 @@ let nextId = 1;
  * `unavailable`. One interrupted by a call, a logout or the app leaving the front is `cancel`, even
  * after the user chose.
  */
-export const askCallChoice = (box: CallChoiceBox, work?: CallChoiceWork): Promise<CallChoice> => {
+export const askCallChoice = (
+  box: CallChoiceBox,
+  work?: CallChoiceWork,
+  lead?: string,
+): Promise<CallChoice> => {
   const show = host;
   if (!show || pending) return Promise.resolve('unavailable');
   return new Promise(resolve => {
@@ -51,6 +57,7 @@ export const askCallChoice = (box: CallChoiceBox, work?: CallChoiceWork): Promis
       id: nextId++,
       box,
       work,
+      lead,
       settle: choice => {
         if (pending !== request) return;
         pending = null;

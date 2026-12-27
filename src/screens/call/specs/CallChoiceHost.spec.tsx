@@ -55,12 +55,12 @@ let chosen: CallChoice[];
 const flush = () => act(async () => {});
 const set = (state: object) => act(async () => void mockStore.dispatch({ type: 'set', state }));
 // Without its onShow, as when iOS refuses the modal.
-const request = (box: CallChoiceBox, work?: CallChoiceWork) =>
+const request = (box: CallChoiceBox, work?: CallChoiceWork, lead?: string) =>
   act(async () => {
-    askCallChoice(box, work).then(choice => chosen.push(choice));
+    askCallChoice(box, work, lead).then(choice => chosen.push(choice));
   });
-const ask = async (box: CallChoiceBox, work?: CallChoiceWork) => {
-  await request(box, work);
+const ask = async (box: CallChoiceBox, work?: CallChoiceWork, lead?: string) => {
+  await request(box, work, lead);
   await act(async () => tree.root.findAllByType(Modal)[0]?.props.onShow());
 };
 const modal = () => tree.root.findByType(Modal);
@@ -204,6 +204,20 @@ describe.each(['light', 'dark'] as const)('in the %s theme', theme => {
     mockTexts = en;
     await ask(box);
     expect(texts()).toEqual(english);
+  });
+
+  it.each(['Ana', '+5511999990000'])('names the lead %s above the title', async lead => {
+    mockTheme = theme;
+    for (const [, box, , english] of BOXES) {
+      await ask(box, undefined, lead);
+      expect(texts()).toEqual([lead, ...english]);
+      const label = tree.root.findAllByType(Text)[0];
+      expect(label.props.numberOfLines).toBe(1);
+      const title = tree.root.findAllByType(Text)[1];
+      expect(label.props.style.color).toBeTruthy();
+      expect(label.props.style.color).not.toBe(title.props.style.color);
+      await pressText(EN.cancel);
+    }
   });
 
   it('paints the sheet and its title for the theme', async () => {

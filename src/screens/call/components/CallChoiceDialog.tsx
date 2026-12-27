@@ -54,12 +54,14 @@ const contentOf = (box: CallChoiceBox): Content => {
 
 type SheetProps = {
   box: CallChoiceBox;
+  /** Whom the call is to, above the title. */
+  lead?: string;
   /** The choice whose work is running: its button shows the progress, and none can be tapped. */
   busyChoice?: CallChoice;
   onChoose: (choice: CallChoice) => void;
 };
 
-const Sheet = ({ box, busyChoice, onChoose }: SheetProps) => {
+const Sheet = ({ box, lead, busyChoice, onChoose }: SheetProps) => {
   const tailwind = useTailwind();
   const [isInfoOpen, setInfoOpen] = useState(false);
   const { title, text, info, buttons } = contentOf(box);
@@ -69,6 +71,13 @@ const Sheet = ({ box, busyChoice, onChoose }: SheetProps) => {
       edges={['bottom']}
       style={tailwind.style('bg-white rounded-t-2xl px-4 pt-4 max-h-[90%]')}>
       <ScrollView style={tailwind.style('grow-0 shrink')} bounces={false}>
+        {lead ? (
+          <Text
+            numberOfLines={1}
+            style={tailwind.style('mb-1 text-sm font-inter-medium-24 text-gray-700')}>
+            {lead}
+          </Text>
+        ) : null}
         <View style={tailwind.style('flex-row items-start gap-2')}>
           <Text
             accessibilityRole="header"
@@ -123,6 +132,7 @@ type CallChoiceDialogProps = SheetProps & {
 export const CallChoiceDialog = ({
   visible,
   box,
+  lead,
   busyChoice,
   onChoose,
   onShow,
@@ -142,7 +152,7 @@ export const CallChoiceDialog = ({
       onDismiss={onDismiss}>
       <View style={tailwind.style('flex-1 bg-blackA-A9 justify-end')}>
         <Pressable style={tailwind.style('flex-1')} onPress={cancel} accessibilityRole="none" />
-        <Sheet box={box} busyChoice={busyChoice} onChoose={onChoose} />
+        <Sheet box={box} lead={lead} busyChoice={busyChoice} onChoose={onChoose} />
       </View>
     </Modal>
   );

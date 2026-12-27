@@ -139,6 +139,7 @@ export const CallChoiceHost = () => {
       key={request.id}
       visible={!choice}
       box={request.box}
+      lead={request.lead}
       busyChoice={busyChoice}
       onChoose={choose}
       onShow={() => update({ hasAppeared: true })}

@@ -69,11 +69,20 @@ export type ArqosPermissionUpdateEvent = {
   provider?: string;
 };
 
+/** Why the request for the contact's permission was not sent. */
+export const ARQOS_PERMISSION_ERRORS = [
+  'permission_rate_limited',
+  'permission_request_failed',
+] as const;
+export type ArqosPermissionError = (typeof ARQOS_PERMISSION_ERRORS)[number];
+
 /** Response of `whatsapp_calls/connect`; with 202 the contact has to allow the call first. */
 export type ArqosConnectResponse = {
   call_id?: string;
   permission_required?: boolean;
   permission_requested?: boolean;
+  // May be one this app does not know.
+  permission_error?: unknown;
   conversation_id: number;
   inbox_id: number;
   line?: string;
@@ -104,6 +113,7 @@ export type ArqosConnectResult =
       // sending it failed.
       requested: boolean;
       alternate: AlternateOffer | null;
+      permissionError?: ArqosPermissionError;
     };
 
 /** Answer to a request to call the contact; `approved`: they had already allowed it. */

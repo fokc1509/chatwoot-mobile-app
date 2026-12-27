@@ -595,12 +595,19 @@ const place = async (
     }
     const { requested, line: requestedLine } = result;
     const alternate = usableOffer(line, result.alternate);
+    // An earlier request still waits for its answer.
+    const isRateLimited =
+      !requested && !result.alternate && result.permissionError === 'permission_rate_limited';
     // The contact got the request even if the user gave up.
-    if (requested && !alternate && isSameUser()) {
+    if (((requested && !alternate) || isRateLimited) && isSameUser()) {
       dispatch(permissionRequested({ ...target, line: requestedLine }));
     }
     if (isCancelled()) return 'cancelled';
     if (alternate) return { status: 'alternate_offered', reason: 'permission_required', alternate };
+    if (isRateLimited) {
+      toastArqosFailure({ code: result.permissionError });
+      return 'failed';
+    }
     if (!requested) {
       // With an offer, even one that is of no use, the server did not try to send the request.
       notify(`${TEXTS}.${result.alternate ? 'OUTBOUND_FAILED' : 'PERMISSION_REQUEST_FAILED'}`);
