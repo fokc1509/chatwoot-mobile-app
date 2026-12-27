@@ -1,13 +1,15 @@
 import { callLogger } from '@/services/voice/callLogger';
 import type { AppDispatch, RootState } from '@/store';
-import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
+import { selectUserId } from '@/store/auth/authSelectors';
 import { askCallChoice } from '@/utils/callChoiceEvents';
 
+import { canChoose } from './arqosChoiceGuard';
 import {
   arqosOutboundActions,
   type ArqosAlternateOffered,
   type StartArqosCallParams,
 } from './arqosOutboundActions';
+import type { RequestArqosPermissionResult } from './arqosPermissionRequest';
 
 // From an offer until the user's choice is carried out; taps meanwhile are ignored.
 let isChoosing = false;
@@ -20,30 +22,37 @@ const choose = async (
   offer: ArqosAlternateOffered,
 ): Promise<StartArqosCallParams | null> => {
   const { reason, alternate } = offer;
-  const userId = selectUserId(getState());
-  const isSameSession = () =>
-    selectUserId(getState()) === userId &&
-    Number(selectCurrentUserAccountId(getState())) === Number(params.accountId);
+  const { accountId, conversationDisplayId, line = 'primary' } = params;
+  const session = { userId: selectUserId(getState()), accountId };
+  // Checked after each wait. What came and went while a box was open is known to its host, which
+  // then answers `cancel`.
+  const isFree = () => canChoose(getState(), session);
   // The user may have changed the account while the call was placed.
-  if (!isSameSession()) return null;
+  if (!isFree()) return null;
 
-  const choice = await askCallChoice(
-    reason === 'permission_required'
-      ? { kind: 'permission', alternateProvider: alternate.provider }
-      : { kind: 'line_failed', reason },
-  );
-  if (choice === 'cancel' || !isSameSession()) return null;
-  if (choice === 'ask') {
-    const { accountId, conversationDisplayId, line = 'primary' } = params;
-    const status = await dispatch(
+  let asking: Promise<RequestArqosPermissionResult> | undefined;
+  const askPermission = () =>
+    (asking ??= dispatch(
       arqosOutboundActions.requestPermission({ accountId, conversationDisplayId, line }),
-    ).unwrap();
+    ).unwrap());
+
+  // The box shows the progress of the request, which is over when it answers `ask`.
+  const choice =
+    reason === 'permission_required'
+      ? await askCallChoice(
+          { kind: 'permission', alternateProvider: alternate.provider },
+          { ask: askPermission },
+        )
+      : await askCallChoice({ kind: 'line_failed', reason });
+  if (choice === 'cancel' || !isFree()) return null;
+  if (choice === 'ask') {
+    const status = await askPermission();
     // The contact had allowed it already, and the user wanted to call.
-    return status === 'approved' && isSameSession() ? params : null;
+    return status === 'approved' && isFree() ? params : null;
   }
   if (alternate.provider === 'meta') {
     const confirmation = await askCallChoice({ kind: 'meta_alternate' });
-    if (confirmation !== 'continue' || !isSameSession()) return null;
+    if (confirmation !== 'continue' || !isFree()) return null;
   }
   // The placement checks that the inbox has this line, and loads the inboxes if needed.
   return { ...params, line: alternate.line, expectedProvider: alternate.provider };

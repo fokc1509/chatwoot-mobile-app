@@ -52,9 +52,14 @@ const contentOf = (box: CallChoiceBox): Content => {
   }
 };
 
-type SheetProps = { box: CallChoiceBox; onChoose: (choice: CallChoice) => void };
+type SheetProps = {
+  box: CallChoiceBox;
+  /** The choice whose work is running: its button shows the progress, and none can be tapped. */
+  busyChoice?: CallChoice;
+  onChoose: (choice: CallChoice) => void;
+};
 
-const Sheet = ({ box, onChoose }: SheetProps) => {
+const Sheet = ({ box, busyChoice, onChoose }: SheetProps) => {
   const tailwind = useTailwind();
   const [isInfoOpen, setInfoOpen] = useState(false);
   const { title, text, info, buttons } = contentOf(box);
@@ -90,41 +95,54 @@ const Sheet = ({ box, onChoose }: SheetProps) => {
             {t(info)}
           </Text>
         ) : null}
+        <View style={tailwind.style('mt-4 mb-4 gap-2')}>
+          {buttons.map(([choice, label], index) => (
+            <Button
+              key={choice}
+              text={t(label)}
+              variant={index === 0 ? 'primary' : 'secondary'}
+              disabled={!!busyChoice}
+              isLoading={choice === busyChoice}
+              handlePress={() => onChoose(choice)}
+            />
+          ))}
+        </View>
       </ScrollView>
-      <View style={tailwind.style('mt-4 mb-4 gap-2')}>
-        {buttons.map(([choice, label], index) => (
-          <Button
-            key={choice}
-            text={t(label)}
-            variant={index === 0 ? 'primary' : 'secondary'}
-            handlePress={() => onChoose(choice)}
-          />
-        ))}
-      </View>
     </SafeAreaView>
   );
 };
 
 type CallChoiceDialogProps = SheetProps & {
   visible: boolean;
+  onShow: () => void;
   /** iOS only: the sheet has finished closing. */
   onDismiss: () => void;
 };
 
 /** Bottom sheet in the look of `AttendanceModalShell`, with its buttons stacked. */
-export const CallChoiceDialog = ({ visible, box, onChoose, onDismiss }: CallChoiceDialogProps) => {
+export const CallChoiceDialog = ({
+  visible,
+  box,
+  busyChoice,
+  onChoose,
+  onShow,
+  onDismiss,
+}: CallChoiceDialogProps) => {
   const tailwind = useTailwind();
-  const cancel = () => onChoose('cancel');
+  const cancel = () => {
+    if (!busyChoice) onChoose('cancel');
+  };
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
+      onShow={onShow}
       onRequestClose={cancel}
       onDismiss={onDismiss}>
       <View style={tailwind.style('flex-1 bg-blackA-A9 justify-end')}>
         <Pressable style={tailwind.style('flex-1')} onPress={cancel} accessibilityRole="none" />
-        <Sheet box={box} onChoose={onChoose} />
+        <Sheet box={box} busyChoice={busyChoice} onChoose={onChoose} />
       </View>
     </Modal>
   );

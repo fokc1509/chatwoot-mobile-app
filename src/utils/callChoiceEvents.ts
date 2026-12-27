@@ -13,8 +13,13 @@ export type CallChoiceBox =
       reason: 'line_disconnected' | 'line_token_invalid' | 'provider_unreachable';
     };
 
+/** What to do for a choice while the box still shows its progress. May be called twice. */
+export type CallChoiceWork = Partial<Record<CallChoice, () => Promise<unknown>>>;
+
 export type CallChoiceRequest = {
+  id: number;
   box: CallChoiceBox;
+  work?: CallChoiceWork;
   /** To be called once the box is gone from the screen; only the first call counts. */
   settle: (choice: CallChoice) => void;
 };
@@ -23,17 +28,21 @@ type Listener = (request: CallChoiceRequest) => void;
 
 let host: Listener | null = null;
 let pending: CallChoiceRequest | null = null;
+let nextId = 1;
 
 /**
  * Asks the user how to go on with a call. Resolves when the box is gone, so that another may open or
- * a call may start. One at a time: while one is open, and where none can be shown, it is `cancel`.
+ * a call may start. One at a time: while one is open, and where none can be shown, it is `cancel`; so
+ * is one interrupted by a call, a logout or the app leaving the front, even after the user chose.
  */
-export const askCallChoice = (box: CallChoiceBox): Promise<CallChoice> => {
+export const askCallChoice = (box: CallChoiceBox, work?: CallChoiceWork): Promise<CallChoice> => {
   const show = host;
   if (!show || pending) return Promise.resolve('cancel');
   return new Promise(resolve => {
     const request: CallChoiceRequest = {
+      id: nextId++,
       box,
+      work,
       settle: choice => {
         if (pending !== request) return;
         pending = null;

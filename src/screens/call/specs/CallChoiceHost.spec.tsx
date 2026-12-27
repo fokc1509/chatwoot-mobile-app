@@ -1,11 +1,16 @@
 import React from 'react';
-import { AppState, Modal, Platform, Text } from 'react-native';
+import { AppState, Modal, Platform, ScrollView, Text } from 'react-native';
 import { configureStore } from '@reduxjs/toolkit';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import en from '@/i18n/en.json';
 import ptBR from '@/i18n/pt_BR.json';
-import { askCallChoice, type CallChoice, type CallChoiceBox } from '@/utils/callChoiceEvents';
+import {
+  askCallChoice,
+  type CallChoice,
+  type CallChoiceBox,
+  type CallChoiceWork,
+} from '@/utils/callChoiceEvents';
 
 import { CallChoiceHost } from '../CallChoiceHost';
 
@@ -22,6 +27,10 @@ jest.mock('react-native-reanimated', () => {
   const { Text, View } = jest.requireActual('react-native');
   return { __esModule: true, default: { Text, View } };
 });
+const mockDismissSheets = jest.fn();
+jest.mock('@lodev09/react-native-true-sheet', () => ({
+  TrueSheet: { dismissAll: () => mockDismissSheets() },
+}));
 jest.mock('react-redux', () => ({ useStore: () => mockStore }));
 jest.mock('@/theme/appearance', () => ({ useAppAppearance: () => mockTheme }));
 jest.mock('@/utils', () => ({
@@ -45,10 +54,15 @@ let chosen: CallChoice[];
 
 const flush = () => act(async () => {});
 const set = (state: object) => act(async () => void mockStore.dispatch({ type: 'set', state }));
-const ask = (box: CallChoiceBox) =>
+// Without its onShow, as when iOS refuses the modal.
+const request = (box: CallChoiceBox, work?: CallChoiceWork) =>
   act(async () => {
-    askCallChoice(box).then(choice => chosen.push(choice));
+    askCallChoice(box, work).then(choice => chosen.push(choice));
   });
+const ask = async (box: CallChoiceBox, work?: CallChoiceWork) => {
+  await request(box, work);
+  await act(async () => tree.root.findAllByType(Modal)[0]?.props.onShow());
+};
 const modal = () => tree.root.findByType(Modal);
 const isOpen = () => tree.root.findAllByType(Modal).some(({ props }) => props.visible);
 const texts = () =>
@@ -74,6 +88,7 @@ beforeEach(async () => {
   mockTexts = en;
   mockTheme = 'light';
   chosen = [];
+  mockDismissSheets.mockReset().mockResolvedValue(undefined);
   mockStore = makeStore();
   jest.replaceProperty(Platform, 'OS', 'android');
   AppState.currentState = 'active';
@@ -278,7 +293,7 @@ it('answers cancel when it goes away with the logged-in screens, and without a h
   await act(async () => tree.unmount());
   await flush();
   expect(chosen).toEqual(['cancel']);
-  await ask(ALTERNATE_WZZ);
+  await request(ALTERNATE_WZZ);
   expect(chosen).toEqual(['cancel', 'cancel']);
 });
 
@@ -305,12 +320,21 @@ describe('on iOS, which drops a modal presented while another closes', () => {
     expect(isOpen()).toBe(true);
   });
 
-  it('keeps the first answer when a call arrives while it closes', async () => {
+  it.each(INTERRUPTIONS)('takes the answer back when %s while it closes', async (_, interrupt) => {
     await ask(ALTERNATE_WZZ);
-    await pressText(EN.ask);
-    await set({ calls: { ...FREE, calls: [inbound] } });
+    await pressText(EN.use);
+    await interrupt();
     await act(async () => modal().props.onDismiss());
-    expect(chosen).toEqual(['ask']);
+    expect(chosen).toEqual(['cancel']);
+  });
+
+  it('takes it back also when the interruption is over before the box is gone', async () => {
+    await ask(ALTERNATE_WZZ);
+    await pressText(EN.use);
+    await act(async () => appStateChanged('background'));
+    await act(async () => appStateChanged('active'));
+    await act(async () => modal().props.onDismiss());
+    expect(chosen).toEqual(['cancel']);
   });
 
   it('does not wait forever for the end of the closing', async () => {
@@ -319,4 +343,110 @@ describe('on iOS, which drops a modal presented while another closes', () => {
     await act(async () => void jest.advanceTimersByTime(1_000));
     expect(chosen).toEqual(['alternate']);
   });
+});
+
+describe('a box that may not appear', () => {
+  beforeEach(() => void jest.replaceProperty(Platform, 'OS', 'ios'));
+
+  it('closes the sheets first, and opens once they are gone', async () => {
+    let gone!: () => void;
+    mockDismissSheets.mockReturnValue(new Promise<void>(resolve => (gone = resolve)));
+    await request(ALTERNATE_WZZ);
+    expect(mockDismissSheets).toHaveBeenCalledTimes(1);
+    expect(isOpen()).toBe(false);
+    await act(async () => gone());
+    expect(isOpen()).toBe(true);
+  });
+
+  it('opens when the sheets could not be closed', async () => {
+    mockDismissSheets.mockRejectedValue(new Error('no sheet'));
+    await request(ALTERNATE_WZZ);
+    expect(isOpen()).toBe(true);
+  });
+
+  it.each([
+    ['iOS refuses it', () => mockDismissSheets.mockResolvedValue(undefined)],
+    ['the sheets never close', () => mockDismissSheets.mockReturnValue(new Promise(() => {}))],
+  ])('is cancelled when %s, and the next one opens', async (_, arrange) => {
+    arrange();
+    await request(ALTERNATE_WZZ);
+    await act(async () => void jest.advanceTimersByTime(1_900));
+    expect(chosen).toEqual([]);
+    await act(async () => void jest.advanceTimersByTime(200));
+    expect(chosen).toEqual(['cancel']);
+    expect(tree.root.findAllByType(Modal)).toEqual([]);
+    mockDismissSheets.mockResolvedValue(undefined);
+    await ask(ALTERNATE_WZZ);
+    await act(async () => void jest.advanceTimersByTime(5_000));
+    expect(isOpen()).toBe(true);
+  });
+});
+
+describe('a choice with work to do', () => {
+  const slow = () => {
+    let finish!: () => void;
+    let fail!: (error: Error) => void;
+    const work = jest.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
+    return { work, finish: () => finish(), fail: () => fail(new Error('bug')) };
+  };
+  const states = () => buttons().map(({ props }) => props.accessibilityState);
+
+  it('shows the progress on its button, with the box open, until the work ends', async () => {
+    const { work, finish } = slow();
+    await ask(ALTERNATE_WZZ, { ask: work });
+    await pressText(EN.ask);
+    expect(isOpen()).toBe(true);
+    expect(states().slice(1)).toEqual([
+      { disabled: true, busy: true },
+      { disabled: true, busy: false },
+      { disabled: true, busy: false },
+    ]);
+    await pressText(EN.use);
+    await act(async () => modal().props.onRequestClose());
+    expect(chosen).toEqual([]);
+    await act(async () => finish());
+    expect(isOpen()).toBe(false);
+    expect(chosen).toEqual(['ask']);
+    expect(work).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes also when the work fails', async () => {
+    const { work, fail } = slow();
+    await ask(ALTERNATE_WZZ, { ask: work });
+    await pressText(EN.ask);
+    await act(async () => fail());
+    expect(chosen).toEqual(['ask']);
+  });
+
+  it('starts no work for another choice', async () => {
+    const { work } = slow();
+    await ask(ALTERNATE_WZZ, { ask: work });
+    await pressText(EN.use);
+    expect(chosen).toEqual(['alternate']);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it.each(INTERRUPTIONS)('is cancelled for good when %s meanwhile', async (_, interrupt) => {
+    const { work, finish } = slow();
+    await ask(ALTERNATE_WZZ, { ask: work });
+    await pressText(EN.ask);
+    await interrupt();
+    expect(chosen).toEqual(['cancel']);
+    await act(async () => finish());
+    expect(chosen).toEqual(['cancel']);
+    expect(isOpen()).toBe(false);
+  });
+});
+
+it('keeps the buttons in the scroll area, so that large texts do not squeeze each other', async () => {
+  await ask(ALTERNATE_WZZ);
+  const scroll = tree.root.findByType(ScrollView);
+  const inside = scroll.findAllByType(Text).map(({ props }) => props.children);
+  expect(inside).toEqual(expect.arrayContaining([EN.ask, EN.use, EN.cancel]));
 });

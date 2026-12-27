@@ -14,6 +14,7 @@ jest.mock('@/store/call/arqosOutboundActions', () => ({
 const start = arqosOutboundActions.start as unknown as jest.Mock;
 const state = {
   auth: { user: { id: 1, account_id: 1 } },
+  calls: { calls: [], placingCall: null, isJoining: false },
   inboxes: {
     ids: [7],
     entities: {

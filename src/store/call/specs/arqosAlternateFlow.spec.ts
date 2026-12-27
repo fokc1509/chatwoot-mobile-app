@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+
 import type { AppDispatch, RootState } from '@/store';
 import {
   subscribeToCallChoices,
@@ -32,8 +34,9 @@ const SECONDARY = { ...PARAMS, line: 'secondary', expectedProvider: 'wzz' };
 const META_SECONDARY = { ...SECONDARY, expectedProvider: 'meta' };
 const PERMISSION = { accountId: 1, conversationDisplayId: 42, line: 'primary' };
 
-const stateWith = (user: unknown = { id: 1, account_id: 1 }) =>
-  ({ auth: { user } }) as unknown as RootState;
+const FREE = { calls: [], placingCall: null, isJoining: false };
+const stateWith = (user: unknown = { id: 1, account_id: 1 }, calls: object = FREE) =>
+  ({ auth: { user }, calls }) as unknown as RootState;
 
 let state: RootState;
 const getState = () => state;
@@ -87,6 +90,7 @@ const run = (params = PARAMS) => arqosAlternateFlow.run(dispatch, getState, para
 beforeEach(() => {
   jest.clearAllMocks();
   state = stateWith();
+  AppState.currentState = 'active';
   sent = [];
   boxes = [];
   choices = [];
@@ -327,6 +331,95 @@ describe('taps and sessions', () => {
     unsubscribe();
     startAnswers(offered());
     await run();
+    expect(sent).toEqual([['start', PARAMS]]);
+  });
+
+  it('asks for the permission while the box is still open, and only once', async () => {
+    const asking = deferred<RequestArqosPermissionResult>();
+    startAnswers(offered(), 'ringing');
+    permissionAnswers(asking.promise);
+    const running = run();
+    await flush();
+    const working = open?.work?.ask?.();
+    expect(sent).toEqual([
+      ['start', PARAMS],
+      ['permission', PERMISSION],
+    ]);
+    asking.resolve('approved');
+    await working;
+    await flush();
+    // The box is still on the screen.
+    expect(sent).toHaveLength(2);
+    open?.settle('ask');
+    await running;
+    expect(sent).toEqual([
+      ['start', PARAMS],
+      ['permission', PERMISSION],
+      ['start', PARAMS],
+    ]);
+  });
+
+  it('never dials for a permission that comes after the box was interrupted', async () => {
+    const asking = deferred<RequestArqosPermissionResult>();
+    startAnswers(offered());
+    permissionAnswers(asking.promise);
+    const running = run();
+    await flush();
+    const working = open?.work?.ask?.();
+    open?.settle('cancel');
+    await running;
+    asking.resolve('approved');
+    await working;
+    await flush();
+    expect(sent).toHaveLength(2);
+  });
+
+  const user = { id: 1, account_id: 1 };
+  const BUSY: [string, () => void][] = [
+    ['a call rings', () => (state = stateWith(user, { ...FREE, calls: [{ callSid: 'in' }] }))],
+    [
+      'a call is active',
+      () => (state = stateWith(user, { ...FREE, calls: [{ callSid: 'in', isActive: true }] })),
+    ],
+    ['a call is being placed', () => (state = stateWith(user, { ...FREE, placingCall: {} }))],
+    ['the app is in the background', () => (AppState.currentState = 'background')],
+  ];
+
+  it.each(BUSY)('does not dial after the permission request when %s', async (_, interrupt) => {
+    startAnswers(offered());
+    permissionMock.mockImplementation(() => () => {
+      interrupt();
+      return { unwrap: async () => 'approved' };
+    });
+    choices = ['ask'];
+    await run();
+    expect(sent).toEqual([['start', PARAMS]]);
+  });
+
+  it.each(BUSY)('sends nothing for a choice that arrives when %s', async (_, interrupt) => {
+    for (const choice of ['ask', 'alternate'] as const) {
+      state = stateWith();
+      AppState.currentState = 'active';
+      sent = [];
+      startAnswers(offered());
+      const running = run();
+      await flush();
+      interrupt();
+      open?.settle(choice);
+      await running;
+      expect(sent).toEqual([['start', PARAMS]]);
+    }
+  });
+
+  it.each(BUSY)('does not dial a confirmed Meta alternate when %s', async (_, interrupt) => {
+    startAnswers(offered('permission_required', 'meta'));
+    choices = ['alternate'];
+    const running = run();
+    await flush();
+    interrupt();
+    open?.settle('continue');
+    await running;
+    expect(boxes).toHaveLength(2);
     expect(sent).toEqual([['start', PARAMS]]);
   });
 });
