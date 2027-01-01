@@ -91,7 +91,8 @@ export const isDiscardRequestMode = (flow: AttendanceFlow, canDirect: boolean): 
 
 // ---- Adiar ----
 
-export const adiarValid = (motivo: string): boolean => motivo.trim().length >= ADIAR_MOTIVO_MIN;
+export const adiarValid = (motivo: string, minimo = ADIAR_MOTIVO_MIN): boolean =>
+  motivo.trim().length >= minimo;
 
 // ---- Submit ----
 
@@ -105,13 +106,17 @@ export interface FlowInput {
 const isDiscardFlow = (flow: AttendanceFlow) =>
   flow === 'discard' || flow === 'discard_request_legacy';
 
-export const flowInputValid = (flow: AttendanceFlow, input: FlowInput): boolean => {
+export const flowInputValid = (
+  flow: AttendanceFlow,
+  input: FlowInput,
+  minimo = ADIAR_MOTIVO_MIN,
+): boolean => {
   if (isDiscardFlow(flow)) {
     return !!input.discard && input.discard.step === 2 && discardStepValid(2, input.discard);
   }
-  if (flow === 'adiar') return adiarValid(input.adiarMotivo ?? '');
+  if (flow === 'adiar') return adiarValid(input.adiarMotivo ?? '', minimo);
   // Same minimum as adiar (web: one motivo modal serves both).
-  if (flow === 'aguardar') return adiarValid(input.aguardarMotivo ?? '');
+  if (flow === 'aguardar') return adiarValid(input.aguardarMotivo ?? '', minimo);
   if (flow === 'agendar') return !!input.visita && visitaValid(input.visita);
   return true;
 };
@@ -173,7 +178,15 @@ export const successMessageKey = (
 // ---- Session (which flow is open, in-flight guard, inline error) ----
 
 export interface FlowSession {
-  active: { flow: AttendanceFlow; ctx: AttendanceFlowContext; requestMode: boolean } | null;
+  active: {
+    flow: AttendanceFlow;
+    ctx: AttendanceFlowContext;
+    requestMode: boolean;
+    /** Minimum length of the motivo: the usual one until the server refuses it with another. */
+    minimo: number;
+    /** The server wants the feedback of the visit as the motivo (learned with `minimo`). */
+    posVisita: boolean;
+  } | null;
   submitting: boolean;
   /** Inline error (adiar, aguardar and agendar modals); other flows report through a toast. */
   error: string | null;
@@ -185,6 +198,9 @@ export interface FlowOutcome {
   close: boolean;
   toast: string | null;
   inlineError: string | null;
+  /** Learned from a refused motivo; absent keeps what the session has. */
+  minimo?: number;
+  posVisita?: true;
 }
 
 export type FlowSessionAction =
@@ -196,6 +212,8 @@ export type FlowSessionAction =
   | { type: 'finish'; outcome: FlowOutcome }
   | { type: 'clearError' };
 
+const USUAL_MOTIVO = { minimo: ADIAR_MOTIVO_MIN, posVisita: false };
+
 export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction): FlowSession => {
   switch (action.type) {
     case 'open':
@@ -206,6 +224,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           flow: action.flow,
           ctx: action.ctx,
           requestMode: isDiscardRequestMode(action.flow, action.canDirect),
+          ...USUAL_MOTIVO,
         },
         submitting: false,
         error: null,
@@ -218,6 +237,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           ...state.active,
           flow: action.flow,
           ctx: { conversationId: state.active.ctx.conversationId },
+          ...USUAL_MOTIVO,
         },
         submitting: false,
         error: null,
@@ -229,7 +249,15 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
       return { ...state, submitting: true, error: null };
     case 'finish':
       if (action.outcome.close) return INITIAL_FLOW_SESSION;
-      return { ...state, submitting: false, error: action.outcome.inlineError };
+      return {
+        active: state.active && {
+          ...state.active,
+          minimo: action.outcome.minimo ?? state.active.minimo,
+          posVisita: action.outcome.posVisita ?? state.active.posVisita,
+        },
+        submitting: false,
+        error: action.outcome.inlineError,
+      };
     case 'clearError':
       return state.error ? { ...state, error: null } : state;
   }
@@ -274,8 +302,8 @@ export const submitFlow = async (
   input: FlowInput,
 ): Promise<FlowResult | null> => {
   if (!session.active || session.submitting) return null;
-  const { flow, ctx, requestMode } = session.active;
-  if (!flowInputValid(flow, input)) return { status: 'invalid' };
+  const { flow, ctx, requestMode, minimo } = session.active;
+  if (!flowInputValid(flow, input, minimo)) return { status: 'invalid' };
   // requestMode already folds in canDirect for discard (legacy is always suggest).
   const body = flowActionBody(flow, input, !requestMode);
   if (body && ctx.replayClick) body.in_reply_to = ctx.replayClick.messageId;
@@ -316,13 +344,20 @@ export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutco
   if (result.status === 'canceled') return { close: true, toast: null, inlineError: null };
   if (result.status === 'invalid') return { close: false, toast: null, inlineError: null };
   if (result.conflict) return { close: true, toast: result.message, inlineError: null };
-  if (flow === 'adiar') {
-    const inlineError =
-      result.code === 'MOTIVO_REQUIRED'
-        ? I18n.t('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED')
-        : result.message;
-    return { close: false, toast: null, inlineError };
+  if (result.code === 'MOTIVO_REQUIRED' && (flow === 'adiar' || flow === 'aguardar')) {
+    const scope = flow === 'adiar' ? 'ADIAR_MODAL' : 'AGUARDAR_MODAL';
+    const { minimo, posVisita } = result;
+    return {
+      close: false,
+      toast: null,
+      inlineError: I18n.t(`ATTENDANCE.${scope}.MOTIVO_REQUIRED`, {
+        minimo: minimo ?? ADIAR_MOTIVO_MIN,
+      }),
+      minimo,
+      posVisita,
+    };
   }
+  if (flow === 'adiar') return { close: false, toast: null, inlineError: result.message };
   if (flow === 'agendar') {
     const key = visitaErrorKey(result.reason);
     return {
@@ -332,11 +367,7 @@ export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutco
     };
   }
   if (flow === 'aguardar' && result.code !== 'PENDENTE_SUPERVISAO') {
-    const inlineError =
-      result.code === 'MOTIVO_REQUIRED'
-        ? I18n.t('ATTENDANCE.AGUARDAR_MODAL.MOTIVO_REQUIRED')
-        : userText(result.message);
-    return { close: false, toast: null, inlineError };
+    return { close: false, toast: null, inlineError: userText(result.message) };
   }
   const toast =
     flow === 'aguardar' || flow === 'retomar' ? userText(result.message) : result.message;

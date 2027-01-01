@@ -10,7 +10,7 @@ import { AttendanceService } from '../attendanceService';
 import type { AttendanceStatus } from '../attendanceTypes';
 
 jest.mock('@/i18n', () => ({
-  t: (key: string) => key,
+  t: (key: string, params?: { minimo: number }) => (params ? `${key} ${params.minimo}` : key),
 }));
 
 jest.mock('../attendanceService', () => {
@@ -204,9 +204,32 @@ describe('attendanceActions', () => {
       expect(result.type).toBe('attendance/runAttendanceAction/rejected');
       expect(result.payload).toEqual({
         code: 'MOTIVO_REQUIRED',
-        message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED',
+        message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 5',
       });
       expect(types(dispatched)).not.toContain(REFRESH);
+    });
+
+    it('carries the minimum and the visit mark of a refused motive', async () => {
+      const payload = async (data: object) => {
+        mockedService.action.mockRejectedValue(
+          httpError(422, { code: 'MOTIVO_REQUIRED', error: 'motivo obrigatório', ...data }),
+        );
+        const action = attendanceActions.runAttendanceAction({ conversationId: 42, body });
+        return (await setupStore().store.dispatch(action)).payload;
+      };
+
+      expect(await payload({ minimo: 20, pos_visita: true })).toStrictEqual({
+        code: 'MOTIVO_REQUIRED',
+        message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 20',
+        minimo: 20,
+        posVisita: true,
+      });
+      for (const data of [{}, { minimo: 0, pos_visita: false }, { minimo: '20' }]) {
+        expect(await payload(data)).toStrictEqual({
+          code: 'MOTIVO_REQUIRED',
+          message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 5',
+        });
+      }
     });
 
     it('carries the machine code of a 422 `error` as reason', async () => {
@@ -388,6 +411,16 @@ describe('narrowAttendanceError', () => {
     expect(narrowAttendanceError({ message: 'x', conflict: 'yes' })).toStrictEqual({
       message: 'x',
     });
+  });
+
+  it('keeps only a valid minimum and a true visit mark', () => {
+    const learned = { message: 'x', minimo: 20, posVisita: true };
+    expect(narrowAttendanceError(learned)).toStrictEqual(learned);
+    for (const minimo of [undefined, 0, -1, 2.5, '20']) {
+      expect(narrowAttendanceError({ message: 'x', minimo, posVisita: 1 })).toStrictEqual({
+        message: 'x',
+      });
+    }
   });
 
   it('falls back to the generic error for anything else', () => {

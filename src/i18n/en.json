@@ -984,9 +984,10 @@
     "ADIAR_MODAL": {
       "TITLE": "Postpone lead for 15 days",
       "LABEL": "Reason for postponing (required)",
+      "LABEL_FEEDBACK": "How was the visit, and why keep the lead?",
       "PLACEHOLDER": "E.g.: lead asked to resume contact after the 15th",
-      "COUNTER": "%{count} characters (minimum 5)",
-      "MOTIVO_REQUIRED": "Enter a reason with at least 5 characters.",
+      "COUNTER": "%{count} characters (minimum %{minimo})",
+      "MOTIVO_REQUIRED": "Enter a reason with at least %{minimo} characters.",
       "CONFIRM": "Confirm postponement",
       "CANCEL": "Cancel",
       "SUCCESS": "Contact postponed for 15 days",
@@ -1021,8 +1022,8 @@
       "HELP": "The lead leaves the reminders and receives project news every 30 days. You remain their broker.",
       "LABEL": "Reason (required)",
       "PLACEHOLDER": "E.g.: lead is waiting for the Alameda launch",
-      "COUNTER": "%{count} characters (minimum 5)",
-      "MOTIVO_REQUIRED": "Enter a reason with at least 5 characters.",
+      "COUNTER": "%{count} characters (minimum %{minimo})",
+      "MOTIVO_REQUIRED": "Enter a reason with at least %{minimo} characters.",
       "CONFIRM": "Confirm",
       "CANCEL": "Cancel",
       "SUCCESS": "Lead waiting for the launch."

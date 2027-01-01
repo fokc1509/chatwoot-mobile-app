@@ -123,4 +123,53 @@ describe('AttendanceFlowProvider', () => {
     expect(modal()).toBeUndefined();
     expect(showToast).toHaveBeenCalledWith({ message });
   });
+
+  it('after a visit, the adiar modal follows the minimum of the server until it closes', async () => {
+    const LABEL = 'Motivo do adiamento (obrigatório)';
+    const FEEDBACK = 'Como foi a visita e por que manter o lead?';
+    const REQUIRED = 'Informe um motivo com pelo menos 20 caracteres.';
+    post.mockRejectedValue(
+      refusal(422, { code: 'MOTIVO_REQUIRED', error: 'x', minimo: 20, pos_visita: true }),
+    );
+    await open('adiar');
+    await type('lead viajando');
+    expect(texts()).toEqual(expect.arrayContaining([LABEL, '13 caracteres (mínimo 5)']));
+    await press(ADIAR);
+
+    expect(modal()!.findByType(TextInput).props.value).toBe('lead viajando');
+    expect(texts()).toEqual(
+      expect.arrayContaining([FEEDBACK, REQUIRED, '13 caracteres (mínimo 20)']),
+    );
+    expect(texts()).not.toContain(LABEL);
+    expect(confirm(ADIAR).disabled).toBe(true);
+
+    await type('lead viajando ate dia 15');
+    expect(texts()).toContain('24 caracteres (mínimo 20)');
+    expect(texts()).not.toContain(REQUIRED);
+    expect(confirm(ADIAR).disabled).toBe(false);
+
+    await press('Cancelar');
+    expect(modal()).toBeUndefined();
+    await open('adiar');
+    await type('lead viajando');
+    expect(texts()).toEqual(expect.arrayContaining([LABEL, '13 caracteres (mínimo 5)']));
+    expect(confirm(ADIAR).disabled).toBe(false);
+  });
+
+  it('the aguardar modal uses the same minimum', async () => {
+    post.mockRejectedValue(refusal(422, { code: 'MOTIVO_REQUIRED', error: 'x', minimo: 12 }));
+    await open('aguardar', { conversationId: 7 });
+    await type('Alameda');
+    expect(texts()).toContain('7 caracteres (mínimo 5)');
+    await press('Confirmar');
+
+    expect(texts()).toEqual(
+      expect.arrayContaining([
+        'Motivo (obrigatório)',
+        'Informe um motivo com pelo menos 12 caracteres.',
+        '7 caracteres (mínimo 12)',
+      ]),
+    );
+    expect(confirm('Confirmar').disabled).toBe(true);
+  });
 });

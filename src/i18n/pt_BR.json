@@ -984,9 +984,10 @@
     "ADIAR_MODAL": {
       "TITLE": "Adiar lead por 15 dias",
       "LABEL": "Motivo do adiamento (obrigatório)",
+      "LABEL_FEEDBACK": "Como foi a visita e por que manter o lead?",
       "PLACEHOLDER": "Ex.: lead pediu para retomar contato depois do dia 15",
-      "COUNTER": "%{count} caracteres (mínimo 5)",
-      "MOTIVO_REQUIRED": "Informe um motivo com pelo menos 5 caracteres.",
+      "COUNTER": "%{count} caracteres (mínimo %{minimo})",
+      "MOTIVO_REQUIRED": "Informe um motivo com pelo menos %{minimo} caracteres.",
       "CONFIRM": "Confirmar adiamento",
       "CANCEL": "Cancelar",
       "SUCCESS": "Contato adiado por 15 dias",
@@ -1021,8 +1022,8 @@
       "HELP": "O lead sai da cobrança e recebe novidades do empreendimento a cada 30 dias. Você continua sendo o corretor dele.",
       "LABEL": "Motivo (obrigatório)",
       "PLACEHOLDER": "Ex.: lead aguarda o lançamento da Alameda",
-      "COUNTER": "%{count} caracteres (mínimo 5)",
-      "MOTIVO_REQUIRED": "Informe um motivo com pelo menos 5 caracteres.",
+      "COUNTER": "%{count} caracteres (mínimo %{minimo})",
+      "MOTIVO_REQUIRED": "Informe um motivo com pelo menos %{minimo} caracteres.",
       "CONFIRM": "Confirmar",
       "CANCEL": "Cancelar",
       "SUCCESS": "Lead em aguardando lançamento."

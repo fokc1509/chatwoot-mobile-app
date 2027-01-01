@@ -5,7 +5,7 @@ import I18n from '@/i18n';
 import { ConversationService } from '@/store/conversation/conversationService';
 import { updateConversation } from '@/store/conversation/conversationSlice';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
-import { buildClickBody, isMachineCode } from './attendanceRules';
+import { buildClickBody, isMachineCode, parseMotivoMin } from './attendanceRules';
 import { AttendanceService, getAttendanceErrorMessage } from './attendanceService';
 import type {
   AttendanceActionBody,
@@ -22,6 +22,10 @@ export interface AttendanceError {
   message: string;
   /** HTTP 409: what was tapped no longer applies, so there is nothing to fix or resend. */
   conflict?: true;
+  /** MOTIVO_REQUIRED: the minimum length the server asked for. */
+  minimo?: number;
+  /** MOTIVO_REQUIRED: the motive is also the feedback of a visit. */
+  posVisita?: true;
 }
 
 export interface ClickOptionPayload {
@@ -38,12 +42,20 @@ export interface RunAttendanceActionPayload {
 }
 
 const toAttendanceError = (error: unknown): AttendanceError => {
-  const data = (error as { response?: { data?: { code?: unknown; error?: unknown } } } | null)
-    ?.response?.data;
+  const data = (
+    error as {
+      response?: {
+        data?: { code?: unknown; error?: unknown; minimo?: unknown; pos_visita?: unknown };
+      };
+    } | null
+  )?.response?.data;
   const result: AttendanceError = { message: getAttendanceErrorMessage(error) };
   if (typeof data?.code === 'string' && data.code) result.code = data.code;
   if (getHttpStatus(error) === 422 && isMachineCode(data?.error)) result.reason = data.error;
   if (getHttpStatus(error) === 409) result.conflict = true;
+  const minimo = parseMotivoMin(data?.minimo);
+  if (minimo) result.minimo = minimo;
+  if (data?.pos_visita === true) result.posVisita = true;
   return result;
 };
 
@@ -59,6 +71,8 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
     message?: unknown;
     name?: unknown;
     conflict?: unknown;
+    minimo?: unknown;
+    posVisita?: unknown;
   } | null;
   const isAttendanceError =
     !!e &&
@@ -72,6 +86,9 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
   if (typeof e.code === 'string' && e.code) result.code = e.code;
   if (typeof e.reason === 'string' && e.reason) result.reason = e.reason;
   if (e.conflict === true) result.conflict = true;
+  const minimo = parseMotivoMin(e.minimo);
+  if (minimo) result.minimo = minimo;
+  if (e.posVisita === true) result.posVisita = true;
   return result;
 };
 

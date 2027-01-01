@@ -4,7 +4,7 @@ import { apiService } from '@/services/APIService';
 import I18n from '@/i18n';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { classifyUnauthorized } from '@/utils/unauthorized';
-import { isMachineCode } from './attendanceRules';
+import { ADIAR_MOTIVO_MIN, isMachineCode, parseMotivoMin } from './attendanceRules';
 import type {
   AttendanceActionBody,
   AttendanceActionResult,
@@ -45,7 +45,7 @@ export class AttendanceService {
   }
 }
 
-type ErrorData = { error?: unknown; message?: unknown; code?: unknown };
+type ErrorData = { error?: unknown; message?: unknown; code?: unknown; minimo?: unknown };
 
 const getErrorData = (error: unknown): ErrorData | undefined => {
   if (typeof error !== 'object' || error === null) return undefined;
@@ -61,7 +61,9 @@ export const getAttendanceErrorMessage = (error: unknown): string => {
   const status = getHttpStatus(error);
   const data = getErrorData(error);
   if (data?.code === 'MOTIVO_REQUIRED') {
-    return I18n.t('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED');
+    return I18n.t('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED', {
+      minimo: parseMotivoMin(data.minimo) ?? ADIAR_MOTIVO_MIN,
+    });
   }
   if (status === 401 && classifyUnauthorized(data) === 'forbidden') {
     return I18n.t('ERRORS.NOT_ALLOWED');

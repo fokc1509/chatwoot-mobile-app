@@ -2,7 +2,7 @@ import { apiService } from '@/services/APIService';
 import { AttendanceService, getAttendanceErrorMessage } from '../attendanceService';
 
 jest.mock('@/i18n', () => ({
-  t: (key: string) => key,
+  t: (key: string, params?: { minimo: number }) => (params ? `${key} ${params.minimo}` : key),
 }));
 
 jest.mock('@/services/APIService', () => ({
@@ -73,14 +73,18 @@ describe('AttendanceService', () => {
 });
 
 describe('getAttendanceErrorMessage', () => {
-  it('maps MOTIVO_REQUIRED to the adiar modal text', () => {
-    const error = {
-      response: {
-        status: 422,
-        data: { error: 'motivo obrigatorio (minimo 5 caracteres)', code: 'MOTIVO_REQUIRED' },
-      },
-    };
-    expect(getAttendanceErrorMessage(error)).toBe('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED');
+  it('maps MOTIVO_REQUIRED to the adiar modal text with the minimum of the server', () => {
+    const message = (minimo?: unknown) =>
+      getAttendanceErrorMessage({
+        response: {
+          status: 422,
+          data: { error: 'motivo obrigatorio', code: 'MOTIVO_REQUIRED', minimo },
+        },
+      });
+    expect(message(20)).toBe('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 20');
+    for (const invalid of [undefined, null, 0, -3, 7.5, '20']) {
+      expect(message(invalid)).toBe('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 5');
+    }
   });
 
   it('returns the server error for a 403', () => {
