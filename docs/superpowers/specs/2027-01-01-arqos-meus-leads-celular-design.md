@@ -108,7 +108,8 @@ Aguardar lançamento, Passar à IA, Descartar. Os modais atuais são reaproveita
 ### Recusas
 
 O texto é o do servidor quando vem uma frase. Quando vem só um código (`fora_da_grade`, `sem_visita_vencida`, `nao_aplicavel`,
-`MOTIVO_REQUIRED`), o app usa texto próprio, igual ao da web; código nunca aparece na tela. Manter lead não fecha nem perde o
+`MOTIVO_REQUIRED`), o app usa texto próprio, igual ao da web; código nunca aparece na tela. Código desconhecido com frase mostra a
+frase; sem frase, o erro genérico. Manter lead não fecha nem perde o
 motivo escrito.
 
 ### Correções que valem também na interface antiga (**a confirmar pelo Felipe**)
@@ -124,6 +125,15 @@ O servidor já aplica estas regras, e hoje o app age ou informa errado:
 
 Os demais acréscimos aos modais (empreendimento, aviso de confirmação não enviada, avisos ao abrir) são só da nova, também
 quando o modal abre por um botão dentro da conversa.
+
+## Mudanças previstas no servidor
+
+Avisadas pela sessão `cw-novaui` em 01/01/2027, ainda sem versão nem nomes finais. Conferir antes do plano da parte afetada:
+
+- Aguardar lançamento passa a durar até 60 dias: o lead traz a data de volta e a entrada pode ser recusada (`prazo_vencido`).
+  O cartão mostra a data quando ela vier e, sem ela, fica como hoje.
+- Pedido de devolução já negado duas vezes perde a opção de negar. Interessa à supervisão; a faixa de aprovação mostra só as opções
+  que o servidor mandar.
 
 ## Aparência e acessibilidade
 
