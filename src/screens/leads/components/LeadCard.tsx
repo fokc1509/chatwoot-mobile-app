@@ -103,7 +103,9 @@ export const LeadCard = ({ lead, agora, onAbrir, onLembrar }: LeadCardProps) => 
       {podeLembrar ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={i18n.t('ARQOS_LEADS.ACAO.LEMBRAR')}
+          accessibilityLabel={[i18n.t('ARQOS_LEADS.ACAO.LEMBRAR'), cartao.nome]
+            .filter(Boolean)
+            .join(', ')}
           onPress={() => onLembrar(lead.display_id)}
           style={({ pressed }) => [
             tailwind.style('absolute top-0 right-0 h-[44px] w-[44px] items-center justify-center'),

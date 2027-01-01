@@ -92,6 +92,14 @@ interface Pedido {
   paradosAberto: boolean;
 }
 
+const porColuna = (leads: Lead[]) => repartir(leads, COLUNAS, lead => lead.coluna);
+const temGrupo = (grupos: { id: string }[], filtro: string) =>
+  grupos.some(({ id }) => id === filtro);
+
+/** The chosen filter, or `TODOS` once its group has no lead left. */
+export const filtroDaCarteira = (leads: Lead[], filtro: string): string =>
+  temGrupo(porColuna(leads), filtro) ? filtro : TODOS;
+
 /** What the list shows. The group of each lead is the one the server sends. */
 export const buildLeadList = ({
   leads,
@@ -99,16 +107,15 @@ export const buildLeadList = ({
   busca,
   paradosAberto,
 }: Pedido): { filtros: Filtro[]; rows: Row[]; filtroAtivo: string } => {
-  const porColuna = (lista: Lead[]) => repartir(lista, COLUNAS, lead => lead.coluna);
-
-  // A group that emptied gives its filter up. One the search finds nothing in does not.
-  const filtroAtivo = porColuna(leads).some(({ id }) => id === filtro) ? filtro : TODOS;
-
   const termo = semAcento(busca.trim());
   const achados = leads.filter(lead =>
     [lead.nome ?? '', empreendimentoDe(lead)].some(campo => semAcento(campo).includes(termo)),
   );
   const grupos = porColuna(achados);
+
+  // What the search finds only in other groups would be hidden by the filter.
+  const soForaDoFiltro = achados.length > 0 && !temGrupo(grupos, filtro);
+  const filtroAtivo = soForaDoFiltro ? TODOS : filtroDaCarteira(leads, filtro);
 
   const filtroDe = (id: string): Filtro => ({
     id,

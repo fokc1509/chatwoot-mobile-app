@@ -10,6 +10,7 @@ import { ActivityIndicator, AppState, Keyboard, Text, TextInput, View } from 're
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { LeadsStack } from '@/navigation/stack/LeadsStack';
+import { authActions } from '@/store/auth/authActions';
 import { setAccount } from '@/store/auth/authSlice';
 import { fetchLeads } from '@/store/lead/leadActions';
 import { leadReload } from '@/store/lead/leadReload';
@@ -18,11 +19,18 @@ import type { Lead, Vendido } from '@/store/lead/leadTypes';
 
 import { cartaoDoLead } from '../viewModel/leadTexto';
 
-// Real store, navigation and texts; the reminder sheet and the reloads have their own specs. Jest
-// does not transform FlashList: React Native's list takes its place, drawing every row.
-jest.mock('@shopify/flash-list', () => {
-  const { FlatList } = jest.requireActual('react-native');
-  return { FlashList: (props: object) => <FlatList {...props} initialNumToRender={50} /> };
+// Real store, navigation, list and texts; the reminder sheet and the reloads have their own specs.
+// Nothing is laid out in Jest, so the measures are given: rows of 100 in a window of `mockJanela`.
+const JANELA = 4000;
+let mockJanela = JANELA;
+jest.mock('@shopify/flash-list/dist/recyclerview/utils/measureLayout', () => {
+  const janela = () => ({ x: 0, y: 0, width: 400, height: mockJanela });
+  return {
+    ...jest.requireActual('@shopify/flash-list/dist/recyclerview/utils/measureLayout'),
+    measureParentSize: janela,
+    measureFirstChildLayout: janela,
+    measureItemLayout: () => ({ x: 0, y: 0, width: 400, height: 100 }),
+  };
 });
 // Only for the icons that the barrel brings along.
 jest.mock('react-native-reanimated', () => ({
@@ -52,8 +60,9 @@ const criarStore = () =>
         if (setAccount.match(action) || action.type === 'test/conta') {
           return { user: { id: 7, account_id: action.payload } };
         }
-        return state;
+        return authActions.loginWithSso.fulfilled.match(action) ? action.payload : state;
       },
+      settings: (state = { installationUrl: 'https://atendimento.arqos.online/' }) => state,
       leads: leadReducer,
     },
   });
@@ -368,18 +377,25 @@ describe('cartão', () => {
   it('o despertador abre o lembrete, e não o lead, e não existe em Com a IA', async () => {
     const fecharTeclado = jest.spyOn(Keyboard, 'dismiss');
     await montarCom([RAFAEL, OTAVIO]);
-    const despertadores = tocaveis().filter(no => rotuloDe(no) === LEMBRAR);
+    const doRafael = `${LEMBRAR}, Rafael Nunes`;
+    const despertadores = () =>
+      tocaveis()
+        .map(rotuloDe)
+        .filter(r => r.startsWith(LEMBRAR));
 
-    expect(despertadores).toHaveLength(1);
+    expect(despertadores()).toEqual([doRafael]);
     // Inside the card, the screen reader would not reach it.
-    expect(tocavel(cartoes()[0]).findAll(no => no.props.accessibilityLabel === LEMBRAR)).toEqual(
+    expect(tocavel(cartoes()[0]).findAll(no => no.props.accessibilityLabel === doRafael)).toEqual(
       [],
     );
 
-    await tocar(LEMBRAR);
+    await tocar(doRafael);
     expect(mockAbrirLembrete.mock.calls).toEqual([[1]]);
     expect(fecharTeclado).toHaveBeenCalled();
     expect(navegacao.getRootState().routes).toHaveLength(1);
+
+    await act(async () => void chegar([{ ...RAFAEL, nome: null }]));
+    expect(despertadores()).toEqual([LEMBRAR]);
   });
 });
 
@@ -454,6 +470,110 @@ describe('grupos, filtros e busca', () => {
     expect(campo().value).toBe('');
     expect(filtros()[0]).toEqual(['Todos 4', true]);
   });
+
+  it('quem entra por SSO na mesma conta também não os herda', async () => {
+    await montarCom(CARTEIRA);
+    await tocar('Em atendimento 1');
+    await buscar('lucia');
+    await act(async () => {
+      mockStore.dispatch({
+        type: authActions.loginWithSso.fulfilled.type,
+        payload: { user: { id: 8, account_id: 1 }, headers: {} },
+        meta: {},
+      });
+      pedir();
+      chegar(CARTEIRA);
+    });
+
+    expect(campo().value).toBe('');
+    expect(filtros()[0]).toEqual(['Todos 4', true]);
+  });
+
+  it('o que só existe fora do filtro aparece em Todos, e o filtro volta sem a busca', async () => {
+    const escolhido = () => filtros().find(([, marcado]) => marcado)![0];
+    await montarCom(CARTEIRA);
+    await tocar('Precisam de você 1');
+    await buscar('tereza');
+    expect(escolhido()).toBe('Todos 1');
+    expect(cartoes()).toEqual(['Tereza Couto, Aguardando lançamento']);
+
+    await tocar('Limpar a busca');
+    expect(escolhido()).toBe('Precisam de você 1');
+
+    await buscar('xyz');
+    expect(escolhido()).toBe('Precisam de você 0');
+    expect(textos()).toContain('Nenhum lead encontrado para "xyz"');
+  });
+});
+
+describe('rolagem', () => {
+  const lista = () =>
+    tree.root.findAll(no => !!no.props.refreshControl && !!no.instance?.scrollTo)[0];
+  /** Where the broker scrolled to, plus what the list moved by itself to follow a row. */
+  let rolado = 0;
+  const posicao = () => {
+    const ancora = tree.root
+      .findAllByType(View)
+      .map(({ props }) => props.style)
+      .find(estilo => estilo?.position === 'absolute' && estilo.height === 0);
+    return rolado + (ancora ? ancora.top - 1_000_000 : 0);
+  };
+  const rolar = async (y: number) => {
+    rolado = y;
+    await act(async () =>
+      lista().props.onScroll({
+        nativeEvent: {
+          contentOffset: { x: 0, y },
+          contentSize: { width: 400, height: 3000 },
+          layoutMeasurement: { width: 400, height: 500 },
+        },
+      }),
+    );
+    await passar(200);
+  };
+  const precisam = (quantos: number) =>
+    Array.from({ length: quantos }, (_, i) =>
+      lead(i + 1, 'precisam', {
+        motivo: 'responder',
+        espera_resposta: true,
+        espera_desde: haMinutos(100 - i),
+      }),
+    );
+
+  beforeEach(() => {
+    mockJanela = 500;
+  });
+  afterEach(() => {
+    mockJanela = JANELA;
+  });
+
+  it.each([4, 9])(
+    'com %i à espera, o lead respondido muda de grupo sem levar a lista junto',
+    async quantos => {
+      const [primeiro, ...resto] = precisam(quantos);
+      const outros = [20, 21, 22].map(id => lead(id, 'atendimento'));
+      await montarCom([primeiro, ...resto, ...outros]);
+      await rolar(120);
+      expect(posicao()).toBe(120);
+
+      await act(
+        async () => void chegar([...resto, { ...primeiro, coluna: 'atendimento' }, ...outros]),
+      );
+      await passar(200);
+      expect(posicao()).toBe(120);
+      expect(textos()).toContain('Lead 3');
+    },
+  );
+
+  it('a busca nova mostra o começo da lista', async () => {
+    await montarCom(precisam(9));
+    await rolar(300);
+    const { scrollTo } = lista().instance;
+    scrollTo.mockClear();
+
+    await buscar('lead');
+    expect(scrollTo).toHaveBeenCalledWith({ x: 0, y: 0, animated: false });
+  });
 });
 
 describe('vendidos', () => {
@@ -475,6 +595,15 @@ describe('vendidos', () => {
   it('aparecem também sem nenhum lead', async () => {
     await montarCom([], [HELENA]);
 
+    expect(textos()).toEqual(expect.arrayContaining([VAZIO, 'Helena Brito']));
+  });
+
+  it('a busca não os esconde quando o último lead sai', async () => {
+    await montarCom(CARTEIRA, [HELENA]);
+    await buscar('lucia');
+    await act(async () => void chegar([], [HELENA]));
+
+    expect(campo()).toBeUndefined();
     expect(textos()).toEqual(expect.arrayContaining([VAZIO, 'Helena Brito']));
   });
 
@@ -537,7 +666,7 @@ it('os alvos de toque têm ao menos 44 de altura', async () => {
   await montarCom(CARTEIRA);
   await act(async () => void falhar());
   expect(tocaveis().map(rotuloDe)).toEqual(
-    expect.arrayContaining(['Tentar de novo', 'Todos 4', 'Parados 1', LEMBRAR]),
+    expect.arrayContaining(['Tentar de novo', 'Todos 4', 'Parados 1', `${LEMBRAR}, Rafael Nunes`]),
   );
   expect(baixos().map(rotuloDe)).toEqual([]);
 

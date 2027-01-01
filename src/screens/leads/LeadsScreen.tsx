@@ -1,6 +1,6 @@
 import { StackActions, useNavigation } from '@react-navigation/native';
-import { FlashList } from '@shopify/flash-list';
-import React, { useState } from 'react';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '@/components-next/common/icon';
 import { useAppSelector } from '@/hooks';
 import i18n from '@/i18n';
+import { interfaceKey } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { leadReload } from '@/store/lead/leadReload';
 import {
@@ -35,11 +36,8 @@ import { LeadGroupHeader, LeadSubgroupHeader } from './components/LeadGroupHeade
 import { useLembrete } from './components/LembreteHost';
 import { VendidosList } from './components/VendidosList';
 import { useRelogio } from './useRelogio';
-import { buildLeadList, TODOS, type Row } from './viewModel/leadListViewModel';
+import { buildLeadList, filtroDaCarteira, TODOS, type Row } from './viewModel/leadListViewModel';
 import { TONES } from './viewModel/leadTones';
-
-/** This close to the top, what appears above (a lead that needs the broker) must be seen. */
-const TOPO_PX = 60;
 
 const Busca = ({ busca, onBusca }: { busca: string; onBusca: (busca: string) => void }) => {
   const tailwind = useTailwind();
@@ -107,7 +105,7 @@ const Erro = ({ tentando, onTentar }: { tentando: boolean; onTentar: () => void 
   );
 };
 
-const ListaDeLeads = ({ accountId }: { accountId: number | undefined }) => {
+const ListaDeLeads = () => {
   const tailwind = useTailwind();
   const navigation = useNavigation();
   const lembrete = useLembrete();
@@ -117,7 +115,9 @@ const ListaDeLeads = ({ accountId }: { accountId: number | undefined }) => {
   const vendidos = useAppSelector(selectVendidos);
   const geradoEm = useAppSelector(selectLeadsGeradoEm);
   const status = useAppSelector(selectLeadsStatus);
+  const accountId = useAppSelector(selectCurrentUserAccountId);
   const contaDaLista = useAppSelector(selectLeadsAccountId);
+  const lista = useRef<FlashListRef<Row>>(null);
 
   const [filtro, setFiltro] = useState(TODOS);
   const [busca, setBusca] = useState('');
@@ -136,11 +136,18 @@ const ListaDeLeads = ({ accountId }: { accountId: number | undefined }) => {
     );
   }
 
-  const termo = busca.trim();
+  // With no lead there is no search field either.
+  const termo = leads.length ? busca.trim() : '';
   const { filtros, rows, filtroAtivo } = buildLeadList({ leads, filtro, busca, paradosAberto });
-  // The group emptied: if it fills again, the broker stays where they were taken.
-  if (filtroAtivo !== filtro) setFiltro(filtroAtivo);
+  // The group emptied: if it fills again, the broker stays where they were taken. A filter that only
+  // gave way to the search is kept, and returns without it.
+  const filtroValido = filtroDaCarteira(leads, filtro);
+  if (filtroValido !== filtro) setFiltro(filtroValido);
 
+  const buscar = (texto: string) => {
+    setBusca(texto);
+    lista.current?.scrollToOffset({ offset: 0, animated: false });
+  };
   const recarregar = async () => {
     setRecarregando(true);
     await leadReload.reloadNow();
@@ -176,13 +183,14 @@ const ListaDeLeads = ({ accountId }: { accountId: number | undefined }) => {
       {leads.length ? (
         <>
           <View style={tailwind.style('px-4 pb-2')}>
-            <Busca busca={busca} onBusca={setBusca} />
+            <Busca busca={busca} onBusca={buscar} />
           </View>
           <LeadFilters filtros={filtros} ativo={filtroAtivo} onEscolher={setFiltro} />
         </>
       ) : null}
       {status === 'erro' ? <Erro tentando={recarregando} onTentar={recarregar} /> : null}
       <FlashList
+        ref={lista}
         // Another filter is another list: it starts from the top.
         key={filtroAtivo}
         data={rows}
@@ -190,7 +198,9 @@ const ListaDeLeads = ({ accountId }: { accountId: number | undefined }) => {
         keyExtractor={row => row.key}
         getItemType={row => row.type}
         renderItem={renderItem}
-        maintainVisibleContentPosition={{ autoscrollToTopThreshold: TOPO_PX }}
+        // On by default, it would follow the first lead in sight when the broker's answer sends it to
+        // another group, leaving behind those that still wait.
+        maintainVisibleContentPosition={{ disabled: true }}
         refreshControl={<RefreshControl refreshing={recarregando} onRefresh={recarregar} />}
         ListEmptyComponent={
           aviso ? (
@@ -220,7 +230,7 @@ const ListaDeLeads = ({ accountId }: { accountId: number | undefined }) => {
 /** The broker's leads by situation. The tab of the new interface. */
 const LeadsScreen = () => {
   const tailwind = useTailwind();
-  const accountId = useAppSelector(selectCurrentUserAccountId);
+  const dono = useAppSelector(interfaceKey);
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={tailwind.style('flex-1 bg-white')}>
       <StatusBar
@@ -235,8 +245,8 @@ const LeadsScreen = () => {
         )}>
         {i18n.t('ARQOS_LEADS.TITULO')}
       </Text>
-      {/* The filter and the search belong to one account. */}
-      <ListaDeLeads key={accountId} accountId={accountId} />
+      {/* The filter and the search belong to one user, in one account. */}
+      <ListaDeLeads key={dono} />
     </SafeAreaView>
   );
 };

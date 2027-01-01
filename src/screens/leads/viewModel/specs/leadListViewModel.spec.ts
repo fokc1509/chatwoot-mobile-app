@@ -204,12 +204,22 @@ describe('busca', () => {
     ]);
   });
 
-  it('vale junto com o filtro, que continua à vista mesmo sem achar nada nele', () => {
+  it('vale junto com o filtro', () => {
     const juntos = { filtro: 'atendimento', busca: 'ana' };
+    expect(montar(LEADS, juntos).filtroAtivo).toBe('atendimento');
     expect(ids(LEADS, juntos)).toEqual([2]);
+  });
 
-    const semNada = { filtro: 'precisam', busca: 'ana' };
+  it('sem nada no grupo filtrado mas com achados fora dele, mostra Todos', () => {
+    const fora = { filtro: 'precisam', busca: 'ana' };
+    expect(montar(LEADS, fora).filtroAtivo).toBe('todos');
+    expect(ids(LEADS, fora)).toEqual([2]);
+    expect(filtros(LEADS, fora)).toEqual(['Todos 1', 'Em atendimento 1']);
+  });
+
+  it('sem nada em lugar nenhum, o filtro continua à vista', () => {
+    const semNada = { filtro: 'precisam', busca: 'zzz' };
     expect(montar(LEADS, semNada)).toMatchObject({ filtroAtivo: 'precisam', rows: [] });
-    expect(filtros(LEADS, semNada)).toEqual(['Todos 1', 'Precisam de você 0', 'Em atendimento 1']);
+    expect(filtros(LEADS, semNada)).toEqual(['Todos 0', 'Precisam de você 0']);
   });
 });
