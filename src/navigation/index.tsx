@@ -16,6 +16,7 @@ import { DefaultTheme, DarkTheme, NavigationContainer } from '@react-navigation/
 import { AppTabs } from './tabs/AppTabs';
 import { AttendanceFlowProvider } from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
 import { OngoingCallBar } from '@/screens/call';
+import { LembreteProvider } from '@/screens/leads/components/LembreteHost';
 import { isCallPush } from '@/utils/callNotifications';
 import i18n from 'i18n';
 import { navigationRef } from '@/utils/navigationUtils';
@@ -230,9 +231,12 @@ export const AppNavigationContainer = () => {
       fallback={<ActivityIndicator animating />}>
       {/* Outside AppTabs so every screen, and the sheets they open, can start an attendance flow. */}
       <AttendanceFlowProvider>
-        <View style={styles.navigationLayout} onLayout={onLayoutRootView}>
-          <AppTabs />
-        </View>
+        {/* Inside it: "Manter lead" in the reminder sheet opens an attendance flow. */}
+        <LembreteProvider>
+          <View style={styles.navigationLayout} onLayout={onLayoutRootView}>
+            <AppTabs />
+          </View>
+        </LembreteProvider>
       </AttendanceFlowProvider>
     </NavigationContainer>
   );

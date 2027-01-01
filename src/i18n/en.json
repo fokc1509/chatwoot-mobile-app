@@ -1206,12 +1206,39 @@
     "ACAO": {
       "AGENDAR_VISITA": "Schedule visit",
       "CONFIRMAR_VISITA": "Confirm visit",
-      "REMARCAR_VISITA": "Reschedule visit"
+      "REMARCAR_VISITA": "Reschedule visit",
+      "ADIAR": "Keep lead"
     },
     "LEMBRAR": {
+      "TITULO": "When should we remind you about this lead?",
       "QUADRO": {
+        "PRAZO": "You have until %{quando} to talk to this client.",
+        "PRAZO_DEPOIS": "After that, you will have to answer a mandatory check: talk to the client, keep the lead or release it. Without an answer, the lead may leave your portfolio.",
+        "VENCIDO": "The deadline to talk to the lead has passed.",
+        "VENCIDO_DEPOIS": "The mandatory check may open at any moment: talk to the client, keep the lead or release it. Without an answer, the lead may leave your portfolio.",
+        "COBRANCA": "This lead already has an open check. Answer by %{quando} so you do not lose it.",
+        "COBRANCA_VENCIDA": "The deadline to talk to the lead passed: %{quando}.",
+        "COBRANCA_VENCIDA_DEPOIS": "The lead may leave your portfolio at any moment: talk to the client, keep the lead or release it.",
+        "VISITA": "This lead has a visit scheduled for %{quando}. There will be no check before it, unless the client writes and gets no answer.",
         "MANTIDO": "This lead is with you, with no checks, until %{quando}, as long as the client does not write."
-      }
+      },
+      "OPCAO": {
+        "HOJE": "This afternoon",
+        "AMANHA": "Tomorrow at 9:00",
+        "TRES_DIAS": "In 3 days",
+        "ESCOLHER": "Pick a date"
+      },
+      "DEPOIS_DO_PRAZO": "after your deadline",
+      "NOTA": "Note (optional)",
+      "NAO_ADIA": "The reminder does not postpone the check. Need more time? Use",
+      "NAO_MUDA": "The reminder does not change that date. Need more time? Use",
+      "ATUAL": "Reminder set for %{quando}.",
+      "REMOVER": "Remove reminder",
+      "CONFIRMAR": "Remind me",
+      "CANCELAR": "Cancel",
+      "MARCADO": "Reminder set",
+      "REMOVIDO": "Reminder removed",
+      "ERRO": "We could not save the reminder. Try again."
     },
     "FICHA": {
       "PRAZO": {

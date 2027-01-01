@@ -1206,12 +1206,39 @@
     "ACAO": {
       "AGENDAR_VISITA": "Agendar visita",
       "CONFIRMAR_VISITA": "Confirmar visita",
-      "REMARCAR_VISITA": "Remarcar visita"
+      "REMARCAR_VISITA": "Remarcar visita",
+      "ADIAR": "Manter lead"
     },
     "LEMBRAR": {
+      "TITULO": "Quando devemos lembrar você deste lead?",
       "QUADRO": {
+        "PRAZO": "Você tem até %{quando} para falar com este cliente.",
+        "PRAZO_DEPOIS": "Depois disso, você terá que responder a uma cobrança obrigatória: falar com o cliente, manter o lead ou liberá-lo. Sem resposta, o lead pode sair da sua carteira.",
+        "VENCIDO": "O prazo para falar com o lead venceu.",
+        "VENCIDO_DEPOIS": "A cobrança obrigatória pode abrir a qualquer momento: fale com o cliente, mantenha o lead ou libere-o. Sem resposta, o lead pode sair da sua carteira.",
+        "COBRANCA": "Este lead já tem uma cobrança aberta. Responda até %{quando}, para não perdê-lo.",
+        "COBRANCA_VENCIDA": "O prazo para falar com o lead venceu %{quando}.",
+        "COBRANCA_VENCIDA_DEPOIS": "O lead pode sair da sua carteira a qualquer momento: fale com o cliente, mantenha o lead ou libere-o.",
+        "VISITA": "Este lead tem visita marcada para %{quando}. Não haverá cobrança antes dela, a menos que o cliente escreva e fique sem resposta.",
         "MANTIDO": "Este lead está com você, sem cobrança, até %{quando}, enquanto o cliente não escrever."
-      }
+      },
+      "OPCAO": {
+        "HOJE": "Hoje à tarde",
+        "AMANHA": "Amanhã às 9h",
+        "TRES_DIAS": "Em 3 dias",
+        "ESCOLHER": "Escolher data"
+      },
+      "DEPOIS_DO_PRAZO": "depois do seu prazo",
+      "NOTA": "Anotação (opcional)",
+      "NAO_ADIA": "O lembrete não adia a cobrança. Precisa de mais tempo? Use",
+      "NAO_MUDA": "O lembrete não muda essa data. Precisa de mais tempo? Use",
+      "ATUAL": "Lembrete marcado para %{quando}.",
+      "REMOVER": "Remover lembrete",
+      "CONFIRMAR": "Lembrar",
+      "CANCELAR": "Cancelar",
+      "MARCADO": "Lembrete marcado",
+      "REMOVIDO": "Lembrete removido",
+      "ERRO": "Não foi possível salvar o lembrete. Tente de novo."
     },
     "FICHA": {
       "PRAZO": {
