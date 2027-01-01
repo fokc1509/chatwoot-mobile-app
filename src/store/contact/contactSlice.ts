@@ -1,7 +1,7 @@
 // This slice is responsible for managing the contacts in the store. It is used to add, update, and remove contacts.
 // Whenever there is a new conversation/notification, the contacts are added to the store.
 // It also manages the availability status of the contacts
-import { createSlice, createEntityAdapter } from '@reduxjs/toolkit';
+import { createSlice, createEntityAdapter, type PayloadAction } from '@reduxjs/toolkit';
 import { Contact } from '@/types/Contact';
 
 export const contactAdapter = createEntityAdapter<Contact>();
@@ -13,6 +13,11 @@ const contactSlice = createSlice({
   initialState,
   reducers: {
     clearAllContacts: contactAdapter.removeAll,
+    /** Removes all the others. */
+    keepContacts: (state, action: PayloadAction<number[]>) => {
+      const others = state.ids.filter(id => !action.payload.includes(Number(id)));
+      contactAdapter.removeMany(state, others);
+    },
     addContacts: (state, action) => {
       const { contacts } = action.payload;
       contacts.map((contact: Contact) => {
@@ -45,7 +50,13 @@ const contactSlice = createSlice({
   },
 });
 
-export const { clearAllContacts, updateContact, addContacts, addContact, updateContactsPresence } =
-  contactSlice.actions;
+export const {
+  clearAllContacts,
+  keepContacts,
+  updateContact,
+  addContacts,
+  addContact,
+  updateContactsPresence,
+} = contactSlice.actions;
 
 export default contactSlice.reducer;

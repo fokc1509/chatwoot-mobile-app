@@ -1,4 +1,4 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { Agent } from '@/types';
 import { assignableAgentActions } from './assignableAgentActions';
 
@@ -25,6 +25,13 @@ const assignableAgentSlice = createSlice({
     clearAssignableAgents: state => {
       state.records = {};
     },
+    /** Keeps those fetched for one of these inboxes alone, as an open chat does. */
+    keepAssignableAgents: (state, action: PayloadAction<number[]>) => {
+      const kept = action.payload.map(String);
+      Object.keys(state.records)
+        .filter(key => !kept.includes(key))
+        .forEach(key => delete state.records[key]);
+    },
   },
   extraReducers: builder => {
     builder
@@ -45,6 +52,6 @@ const assignableAgentSlice = createSlice({
   },
 });
 
-export const { clearAssignableAgents } = assignableAgentSlice.actions;
+export const { clearAssignableAgents, keepAssignableAgents } = assignableAgentSlice.actions;
 
 export default assignableAgentSlice.reducer;

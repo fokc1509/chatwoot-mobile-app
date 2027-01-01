@@ -1,0 +1,281 @@
+import { combineReducers, configureStore } from '@reduxjs/toolkit';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import React from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { CACHE_LIMIT, useConversationInPane } from '@/hooks/useConversationCache';
+import { ArqosInterfaceHost } from '@/navigation/tabs/ArqosInterfaceHost';
+import { ArqosInterfaceService } from '@/store/arqos-interface/arqosInterfaceService';
+import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
+import { assignableAgentActions } from '@/store/assignable-agent/assignableAgentActions';
+import assignableAgentReducer from '@/store/assignable-agent/assignableAgentSlice';
+import callReducer, { addCall } from '@/store/call/callSlice';
+import contactReducer, { addContact } from '@/store/contact/contactSlice';
+import conversationReducer, { updateConversation } from '@/store/conversation/conversationSlice';
+import { LeadService } from '@/store/lead/leadService';
+import leadReducer from '@/store/lead/leadSlice';
+
+// Real store and navigation: what is checked is what stays in the store, which the phone saves.
+jest.mock('@/store/arqos-interface/arqosInterfaceService', () => ({
+  ArqosInterfaceService: { acesso: jest.fn() },
+}));
+jest.mock('@/store/lead/leadService', () => ({ LeadService: { list: jest.fn() } }));
+
+const SERVER = 'https://atendimento.arqos.online/';
+const KEY = `${SERVER}|7|1`;
+const reducer = combineReducers({
+  auth: (state = { user: { id: 7, account_id: 1 }, headers: {} }) => state,
+  settings: (state = { installationUrl: SERVER }) => state,
+  arqosInterface: arqosInterfaceReducer,
+  leads: leadReducer,
+  calls: callReducer,
+  conversations: conversationReducer,
+  contacts: contactReducer,
+  assignableAgents: assignableAgentReducer,
+});
+const createStore = (on: boolean) =>
+  configureStore({
+    reducer,
+    preloadedState: { arqosInterface: { access: { [KEY]: true }, preference: { [KEY]: on } } },
+  });
+let mockStore: ReturnType<typeof createStore>;
+jest.mock('@/hooks', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useSyncExternalStore } = require('react');
+  return {
+    useAppDispatch: () => mockStore.dispatch,
+    useAppSelector: (selector: (state: unknown) => unknown) =>
+      useSyncExternalStore(mockStore.subscribe, () => selector(mockStore.getState())),
+  };
+});
+
+const MINUTE = 60_000;
+/** Conversation 20 is of contact 1020, in inbox 5. As the socket brings it. */
+const arrive = (id: number, { inboxId = 5, messages = [] as object[] } = {}) => {
+  const sender = { id: 1000 + id, name: `Contact ${id}` };
+  mockStore.dispatch(updateConversation({ id, inboxId, messages, meta: { sender } }));
+  mockStore.dispatch(addContact(sender));
+};
+const agentsOf = (inboxId: number) =>
+  mockStore.dispatch(
+    assignableAgentActions.fetchAgents.fulfilled({ inboxIds: [inboxId], agents: [] }, '', {
+      inboxIds: [inboxId],
+    }),
+  );
+const held = () => {
+  const { conversations, contacts, assignableAgents } = mockStore.getState();
+  return {
+    conversations: conversations.ids,
+    contacts: contacts.ids,
+    agents: Object.keys(assignableAgents.records),
+  };
+};
+const EMPTY = { conversations: [], contacts: [], agents: [] };
+
+type Screens = {
+  Tab: { pane?: number } | undefined;
+  ChatScreen: { conversationId: number };
+  ContactDetails: { conversationId?: number; contactId?: number };
+};
+const Stack = createNativeStackNavigator<Screens>();
+const navigation = createNavigationContainerRef<Screens>();
+const Blank = () => null;
+const Tab = ({ route }: { route: { params?: { pane?: number } } }) => {
+  useConversationInPane(route.params?.pane ?? null);
+  return null;
+};
+
+let listeners: Set<(status: AppStateStatus) => void>;
+const goTo = (status: AppStateStatus) =>
+  act(async () => {
+    AppState.currentState = status;
+    [...listeners].forEach(listener => listener(status));
+  });
+const awayFor = async (ms: number) => {
+  await goTo('inactive');
+  await goTo('background');
+  jest.setSystemTime(Date.now() + ms);
+  await goTo('active');
+};
+
+let tree: ReactTestRenderer;
+type Route = { [Name in keyof Screens]: { name: Name; params?: Screens[Name] } }[keyof Screens];
+const launch = async ({
+  on = true,
+  routes = [{ name: 'Tab' }] as Route[],
+  before = () => {},
+} = {}) => {
+  mockStore = createStore(on);
+  before();
+  await act(async () => {
+    tree = create(
+      <NavigationContainer ref={navigation} initialState={{ routes }}>
+        <Stack.Navigator>
+          <Stack.Screen name="Tab" component={Tab} />
+          <Stack.Screen name="ChatScreen" component={Blank} />
+          <Stack.Screen name="ContactDetails" component={Blank} />
+        </Stack.Navigator>
+        <ArqosInterfaceHost />
+      </NavigationContainer>,
+    );
+  });
+};
+const teamInCache = () => {
+  arrive(20);
+  arrive(21, { inboxId: 6 });
+  arrive(22);
+  agentsOf(5);
+  agentsOf(6);
+};
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  AppState.currentState = 'active';
+  listeners = new Set();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+    listeners.add(listener as (status: AppStateStatus) => void);
+    return {
+      remove: () => void listeners.delete(listener as (status: AppStateStatus) => void),
+    } as ReturnType<typeof AppState.addEventListener>;
+  });
+  (ArqosInterfaceService.acesso as jest.Mock).mockResolvedValue({
+    pode_usar: true,
+    supervisao: false,
+  });
+  (LeadService.list as jest.Mock).mockResolvedValue({ leads: [], vendidos: [], meta: {} });
+});
+afterEach(() => {
+  act(() => tree.unmount());
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+it('with the new interface off, touches nothing', async () => {
+  await launch({ on: false, before: teamInCache });
+  const before = mockStore.getState();
+  await awayFor(10 * MINUTE);
+  for (let id = 100; id <= 100 + CACHE_LIMIT; id += 1) act(() => arrive(id));
+
+  expect(held().conversations).toHaveLength(3 + CACHE_LIMIT + 1);
+  expect(mockStore.getState().assignableAgents).toBe(before.assignableAgents);
+});
+
+it('empties on launch what the phone had saved', async () => {
+  await launch({ before: teamInCache });
+  expect(held()).toEqual(EMPTY);
+});
+
+it('launched by a push, keeps the conversation it opened as it was', async () => {
+  const messages = [{ id: 1 }, { id: 'uuid-1', status: 'progress' }, { id: 'uuid-2', status: 3 }];
+  await launch({
+    routes: [{ name: 'ChatScreen', params: { conversationId: 20 } }],
+    before: () => {
+      teamInCache();
+      arrive(30, { messages });
+    },
+  });
+  expect(held()).toEqual({ conversations: [20], contacts: [1020], agents: ['5'] });
+
+  act(() => tree.unmount());
+  let opened: unknown;
+  await launch({
+    routes: [{ name: 'ChatScreen', params: { conversationId: 30 } }],
+    before: () => {
+      teamInCache();
+      arrive(30, { messages });
+      opened = mockStore.getState().conversations.entities[30];
+    },
+  });
+  // The same object: the chat is not drawn again, and nothing it knows of its messages changes.
+  expect(mockStore.getState().conversations.entities[30]).toBe(opened);
+});
+
+it('on return after more than a minute, keeps only what open screens show', async () => {
+  await launch({
+    routes: [
+      { name: 'Tab' },
+      { name: 'ChatScreen', params: { conversationId: 20 } },
+      { name: 'ContactDetails', params: { contactId: 1022 } },
+      // A link gives the number as text.
+      { name: 'ChatScreen', params: { conversationId: '21' as unknown as number } },
+    ],
+  });
+  act(() => {
+    teamInCache();
+    arrive(23, { inboxId: 7 });
+    agentsOf(7);
+  });
+  await awayFor(MINUTE);
+  expect(held().conversations).toEqual([20, 21, 22, 23]);
+
+  await awayFor(MINUTE + 1);
+  expect(held()).toEqual({
+    conversations: [20, 21],
+    contacts: [1020, 1021, 1022],
+    agents: ['5', '6'],
+  });
+
+  await act(async () => navigation.reset({ routes: [{ name: 'Tab' }] }));
+  await awayFor(MINUTE + 1);
+  expect(held()).toEqual(EMPTY);
+});
+
+it('a clock set back while away counts as a long time', async () => {
+  await launch();
+  act(teamInCache);
+  await awayFor(-MINUTE);
+  expect(held()).toEqual(EMPTY);
+});
+
+it('keeps the conversation beside the list on a tablet', async () => {
+  await launch({ routes: [{ name: 'Tab', params: { pane: 20 } }], before: teamInCache });
+  expect(held().conversations).toEqual([20]);
+
+  await act(async () => navigation.setParams({ pane: 21 }));
+  act(teamInCache);
+  await awayFor(MINUTE + 1);
+  expect(held().conversations).toEqual([21]);
+});
+
+it('keeps the conversation of a call', async () => {
+  await launch({
+    before: () => {
+      teamInCache();
+      mockStore.dispatch(
+        addCall({
+          callSid: 'call',
+          callDirection: 'inbound',
+          backend: 'arqos',
+          conversationId: 99020,
+          conversationDisplayId: 20,
+        }),
+      );
+      mockStore.dispatch(addCall({ callSid: 'up', callDirection: 'inbound', conversationId: 22 }));
+    },
+  });
+  expect(held().conversations).toEqual([20, 22]);
+});
+
+it('empties when the interface is switched on with the app open', async () => {
+  await launch({
+    on: false,
+    routes: [{ name: 'Tab' }, { name: 'ChatScreen', params: { conversationId: 20 } }],
+    before: teamInCache,
+  });
+  expect(held().conversations).toEqual([20, 21, 22]);
+  await act(async () => void mockStore.dispatch(setPreference({ key: KEY, on: true })));
+  expect(held().conversations).toEqual([20]);
+});
+
+it('does not grow without end while the app stays in front', async () => {
+  await launch({
+    routes: [{ name: 'Tab' }, { name: 'ChatScreen', params: { conversationId: 20 } }],
+  });
+  act(() => arrive(20));
+  for (let id = 100; id < 99 + CACHE_LIMIT; id += 1) act(() => arrive(id));
+  expect(held().conversations).toHaveLength(CACHE_LIMIT);
+  act(() => arrive(900));
+  expect(held()).toEqual({ conversations: [20], contacts: [1020], agents: [] });
+});

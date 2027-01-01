@@ -6,8 +6,11 @@ import { configureStore } from '@reduxjs/toolkit';
 import { ArqosInterfaceHost } from '@/navigation/tabs/ArqosInterfaceHost';
 import { ArqosInterfaceService } from '@/store/arqos-interface/arqosInterfaceService';
 import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
+import callReducer from '@/store/call/callSlice';
 import { authActions } from '@/store/auth/authActions';
 import { setAccount } from '@/store/auth/authSlice';
+import contactReducer from '@/store/contact/contactSlice';
+import conversationReducer from '@/store/conversation/conversationSlice';
 import { INTERVAL_MS, leadReload } from '@/store/lead/leadReload';
 import { LeadService } from '@/store/lead/leadService';
 import leadReducer from '@/store/lead/leadSlice';
@@ -54,6 +57,9 @@ const setupStore = (preference: Record<string, boolean>) =>
       settings: (state: { installationUrl: string } = { installationUrl: SERVER }) => state,
       arqosInterface: arqosInterfaceReducer,
       leads: leadReducer,
+      calls: callReducer,
+      conversations: conversationReducer,
+      contacts: contactReducer,
     },
     preloadedState: { arqosInterface: { access: on, preference } },
   });

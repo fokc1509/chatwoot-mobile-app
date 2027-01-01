@@ -1,4 +1,4 @@
-import { createSlice, createEntityAdapter, original } from '@reduxjs/toolkit';
+import { createSlice, createEntityAdapter, original, type PayloadAction } from '@reduxjs/toolkit';
 import { Conversation } from '@/types/Conversation';
 import { conversationActions } from './conversationActions';
 import { findPendingMessageIndex } from '@/utils/conversationUtils';
@@ -120,6 +120,11 @@ const conversationSlice = createSlice({
   initialState,
   reducers: {
     clearAllConversations: conversationAdapter.removeAll,
+    /** Removes all the others. Those that stay are the same objects. */
+    keepConversations: (state, action: PayloadAction<number[]>) => {
+      const others = state.ids.filter(id => !action.payload.includes(Number(id)));
+      conversationAdapter.removeMany(state, others);
+    },
     addConversation: (state, action) => {
       const conversation = action.payload;
       conversationAdapter.addOne(state, conversation);
@@ -393,6 +398,7 @@ const conversationSlice = createSlice({
 
 export const {
   clearAllConversations,
+  keepConversations,
   updateConversation,
   updateConversationLastActivity,
   addOrUpdateMessage,
