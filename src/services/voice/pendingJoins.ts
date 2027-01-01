@@ -44,6 +44,12 @@ export const trackActionDrain = (run: Promise<unknown>) => {
   run.finally(() => actionDrains.delete(run)).catch(() => {});
 };
 
+/** Waits for what still runs, including what starts meanwhile. */
+export const actionDrainsSettled = async () => {
+  // eslint-disable-next-line no-await-in-loop
+  while (actionDrains.size) await Promise.allSettled([...actionDrains]);
+};
+
 let closing = 0;
 export const isSessionClosing = () => closing > 0;
 

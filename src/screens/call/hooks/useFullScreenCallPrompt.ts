@@ -6,7 +6,7 @@ import {
   canUseFullScreenIntent,
   openFullScreenIntentSettings,
 } from '@/services/voice/chatwootCalls';
-import { selectHasArqosMetaInbox } from '@/store/call/arqosCallSelectors';
+import { selectHasArqosCallingInbox } from '@/store/call/arqosCallSelectors';
 
 type FullScreenPromptState = {
   platform: string;
@@ -27,7 +27,7 @@ export const shouldShowFullScreenPrompt = ({
  * rings with the screen off. The dismissal is kept in memory only, so the next start asks again.
  */
 export const useFullScreenCallPrompt = () => {
-  const receivesCalls = useAppSelector(selectHasArqosMetaInbox);
+  const receivesCalls = useAppSelector(selectHasArqosCallingInbox);
   const [isAllowed, setIsAllowed] = useState(true);
   const [isDismissed, setIsDismissed] = useState(false);
 

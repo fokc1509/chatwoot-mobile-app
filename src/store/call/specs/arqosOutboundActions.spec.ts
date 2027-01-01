@@ -19,7 +19,7 @@ import { arqosCallActions } from '../arqosCallActions';
 import { arqosCallHandlers } from '../arqosCallHandlers';
 import { arqosCallSync } from '../arqosCallSync';
 import { arqosOutboundActions, checkOutboundPickup } from '../arqosOutboundActions';
-import { selectArqosCallPermission } from '../arqosPermissionSlice';
+import { permissionRequested, selectArqosCallPermission } from '../arqosPermissionSlice';
 import { callActions } from '../callActions';
 import { addCall, clearActiveCall, clearLocalCall, removeCall, setSystemUuid } from '../callSlice';
 import { CallService } from '../callService';
@@ -70,6 +70,7 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     pass: jest.fn(),
     terminate: jest.fn(),
     callState: jest.fn(),
+    resetRtcConfig: jest.fn(),
   },
 }));
 jest.mock('@/services/voice/webrtcEngine', () => ({
@@ -142,7 +143,20 @@ const deferred = <T = void>() => {
   return { promise, resolve, reject };
 };
 const httpError = (status: number, data?: unknown) => ({ response: { status, data } });
-const RINGING: ArqosConnectResult = { kind: 'ringing', callId: SID, inboxId: 7 };
+const RINGING: ArqosConnectResult = {
+  kind: 'ringing',
+  callId: SID,
+  inboxId: 7,
+  line: 'primary',
+  provider: 'meta',
+};
+const PERMISSION_REQUIRED: ArqosConnectResult = {
+  kind: 'permission_required',
+  inboxId: 7,
+  line: 'primary',
+  requested: true,
+  alternate: null,
+};
 const PLACED = {
   call_sid: SID,
   call_direction: 'outbound',
@@ -256,7 +270,9 @@ describe('placing a call', () => {
       caller: { name: 'Ana' },
     });
     await flush();
-    expect(service.connect.mock.calls).toEqual([[42, 'v=0 offer', 1]]);
+    expect(service.connect.mock.calls).toEqual([
+      [42, { provider: 'meta', sdp: 'v=0 offer', line: 'primary', accountId: 1 }],
+    ]);
     response.resolve(RINGING);
     await expect(starting).resolves.toBe('ringing');
     expect(calls()).toMatchObject({ placingCall: null, localCallSid: SID });
@@ -383,9 +399,7 @@ describe('a call that cannot be placed', () => {
 
 describe('a contact who has to allow the call first', () => {
   const event = { conversation_id: 42, inbox_id: 7, account_id: 1 };
-  beforeEach(() =>
-    service.connect.mockResolvedValueOnce({ kind: 'permission_required', inboxId: 7 }),
-  );
+  beforeEach(() => service.connect.mockResolvedValueOnce(PERMISSION_REQUIRED));
 
   it('releases the microphone, keeps no call and waits', async () => {
     await expect(start()).resolves.toBe('permission_required');
@@ -435,13 +449,51 @@ describe('a contact who has to allow the call first', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['APPROVED', 'approved', 'PERMISSION_APPROVED'],
+    ['DENIED', 'denied', 'PERMISSION_DENIED'],
+  ])('keeps an update of the alternate line apart: %s', async (status, state, key) => {
+    await start();
+    showToast.mockClear();
+    arqosCallHandlers.permissionUpdate(store, { ...event, line: 'secondary', status });
+    expect(store.getState().arqosPermissions).toEqual({
+      '1:42': 'waiting',
+      '1:42:secondary': state,
+    });
+    expect(showToast.mock.calls).toEqual([[text(key)]]);
+  });
+
+  it('tells an update of an unknown conversation only for the line that waits', () => {
+    service.connect.mockReset();
+    const target = { accountId: 1, conversationDisplayId: 99 };
+    run(permissionRequested({ ...target, line: 'secondary' }));
+    const update = { ...event, conversation_id: 99, status: 'APPROVED' };
+    arqosCallHandlers.permissionUpdate(store, { ...update, line: 'primary' });
+    expect(showToast).not.toHaveBeenCalled();
+    arqosCallHandlers.permissionUpdate(store, { ...update, line: 'secondary' });
+    expect(store.getState().arqosPermissions).toEqual({ '1:99:secondary': 'approved' });
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['primary', { '1:42:secondary': 'waiting' }],
+    ['secondary', { '1:42': 'waiting' }],
+  ] as const)('is forgotten only for the line that rings: %s', async (line, left) => {
+    const target = { accountId: 1, conversationDisplayId: 42 };
+    run(permissionRequested(target));
+    run(permissionRequested({ ...target, line: 'secondary' }));
+    service.connect.mockReset().mockResolvedValueOnce({ ...RINGING, line });
+    await expect(start()).resolves.toBe('ringing');
+    expect(store.getState().arqosPermissions).toEqual(left);
+  });
+
   it('is remembered, without a notice, when the user had given up', async () => {
     const response = deferred<ArqosConnectResult>();
     service.connect.mockReset().mockReturnValueOnce(response.promise);
     const starting = start();
     await flush();
     await run(callActions.cancelPlacingCall());
-    response.resolve({ kind: 'permission_required', inboxId: 7 });
+    response.resolve(PERMISSION_REQUIRED);
     await expect(starting).resolves.toBe('cancelled');
     expect(permission()).toBe('waiting');
     expect(showToast).not.toHaveBeenCalled();
@@ -728,6 +780,12 @@ describe('a logout', () => {
     store.dispatch({ type: 'auth/logout' });
     expect(jest.getTimerCount()).toBeLessThan(before);
     expect(setWebrtcConnectedHandler).toHaveBeenLastCalledWith(null);
+  });
+
+  it('forgets the credentials of the converters', () => {
+    expect(service.resetRtcConfig).not.toHaveBeenCalled();
+    store.dispatch({ type: 'auth/logout' });
+    expect(service.resetRtcConfig).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -33,7 +33,7 @@ const persistConfig = {
   key: ROOT_PERSIST_KEY,
   version: ROOT_PERSIST_VERSION,
   storage: AsyncStorage,
-  blacklist: ['calls', 'arqosPermissions', ...SESSION_SLICES],
+  blacklist: ['calls', 'arqosPermissions', 'arqosConverters', 'arqosReconnect', ...SESSION_SLICES],
   getStoredState: getRootStoredState,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   migrate: async (state: any) => {

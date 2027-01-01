@@ -1,8 +1,8 @@
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { arqosCallerOf } from '@/services/voice/arqos/arqosOutbound';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
+import { arqosAlternateFlow } from '@/store/call/arqosAlternateFlow';
 import { selectArqosCallButton } from '@/store/call/arqosCallButton';
-import { arqosOutboundActions } from '@/store/call/arqosOutboundActions';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 
 /** Calls the contact of a conversation through the Arqos server, when its inbox can. */
@@ -16,9 +16,9 @@ export const useArqosCallButton = (conversationId: number | undefined) => {
 
   const call = () => {
     if (!accountId || !conversation) return;
-    // Shows its own notices.
-    dispatch(
-      arqosOutboundActions.start({
+    // Shows its own notices and dialogs.
+    dispatch((thunkDispatch, getState) =>
+      arqosAlternateFlow.run(thunkDispatch, getState, {
         accountId,
         conversationDisplayId: conversation.id,
         inboxId: conversation.inboxId,

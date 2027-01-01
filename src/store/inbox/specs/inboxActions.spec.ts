@@ -35,5 +35,18 @@ describe('inboxActions', () => {
       expect(InboxService.index).toHaveBeenCalled();
       expect(result.payload).toEqual(transformedResponse);
     });
+
+    it('logs only the status of a failure, whose request carries the session', async () => {
+      const logError = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const error = Object.assign(new Error('Request failed'), {
+        config: { headers: { 'access-token': 'secret' } },
+        response: { status: 502 },
+      });
+      (InboxService.index as jest.Mock).mockRejectedValue(error);
+      const result = await fetchInboxes()(jest.fn(), jest.fn(), {});
+      expect(result.payload).toBe('Request failed');
+      expect(logError.mock.calls).toEqual([['Loading the inboxes failed (502)']]);
+      logError.mockRestore();
+    });
   });
 });

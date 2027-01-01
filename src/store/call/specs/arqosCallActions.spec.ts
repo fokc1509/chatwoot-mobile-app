@@ -458,6 +458,13 @@ describe('a claim without a response', () => {
     expect(service.pass).not.toHaveBeenCalled();
   });
 
+  it.each([null, 'app:other'])('ignores the device of a ZuckZap call: %s', async device => {
+    service.callState.mockResolvedValue({ ...MINE, call_device_id: device });
+    await build().answer();
+    await flush();
+    expect(service.terminate.mock.calls).toEqual([[7, SID, 3]]);
+  });
+
   it('looks again while the call still rings here: the claim may arrive late', async () => {
     service.callState
       .mockResolvedValueOnce({ ...MINE, call_status: 'ringing' })

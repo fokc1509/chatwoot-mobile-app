@@ -3,22 +3,25 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import i18n from '@/i18n';
 import { classifyArqosCallError, isUnsettledRequest } from '@/services/voice/arqos/arqosCallErrors';
 import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import type { ArqosCallState } from '@/services/voice/arqos/arqosCallTypes';
 import { callEngine } from '@/services/voice/callEngine';
 import { isMicrophoneDeniedError } from '@/services/voice/callErrors';
 import { callLogger } from '@/services/voice/callLogger';
 import { endSystemCall, type SystemCallEndReason } from '@/services/voice/chatwootCalls';
 import { isJoinCancelled, isSessionClosing } from '@/services/voice/pendingJoins';
 import { setWebrtcConnectedHandler, webrtcEngine } from '@/services/voice/webrtcEngine';
-import type { RootState } from '@/store';
+import type { AppDispatch, RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { getHttpStatus } from '@/utils/httpUtils';
+import { getSubscriptionDeviceId } from '@/utils/subscriptionDeviceId';
 import { showToast } from '@/utils/toastUtils';
 
-import { isBeingAnswered } from './arqosCallEvents';
+import { isAnswerable, isBeingAnswered } from './arqosCallEvents';
 import { arqosCallLookup } from './arqosCallLookup';
 import { isInSelectedAccount } from './arqosCallSelectors';
 import { endedSystemCalls } from './arqosEndedSystemCalls';
 import { isOutboundOpen, outboundEnd } from './arqosOutboundEnd';
+import { answerWzzCall } from './arqosWzzInbound';
 import { callActions, keepAudioChoices, type JoinCallResult } from './callActions';
 import {
   selectActiveCall,
@@ -64,7 +67,7 @@ type CallTarget = Pick<LiveCall, 'callSid' | 'inboxId' | 'accountId' | 'conversa
 type CallRequest = 'accept' | 'pass' | 'terminate';
 
 // The call is over, or goes on, whatever the server answers: nothing to tell the user.
-const requestQuietly = async (request: CallRequest, call: CallTarget) => {
+export const requestQuietly = async (request: CallRequest, call: CallTarget) => {
   if (!call.inboxId) return;
   try {
     await ArqosCallService[request](call.inboxId, call.callSid, call.accountId);
@@ -80,11 +83,23 @@ export const passQuietly = async (call: CallTarget) => {
   await requestQuietly('pass', { ...call, inboxId });
 };
 
+/** A ZuckZap call that the user answered on the web panel or on another device. */
+const isAnsweredElsewhere = async ({ call_device_id: answeredBy }: ArqosCallState) =>
+  answeredBy !== undefined &&
+  (answeredBy === null || answeredBy !== (await getSubscriptionDeviceId().catch(() => undefined)));
+
 /**
  * For a claim whose outcome is unknown: the server may have given the call to this user, and then
  * nobody else can end it. Ending it unchecked could hang up on a contact who still rings.
+ * For Meta calls; a ZuckZap call goes through `findClaim`. When the provider is unknown,
+ * `mayBeWzz` also leaves alone a call that the user answered elsewhere. A Meta call must not be
+ * checked for that: the conversation may still name the device of an earlier ZuckZap call.
  */
-export const endIfClaimed = async (call: CallTarget, getState: () => RootState) => {
+export const endIfClaimed = async (
+  call: CallTarget,
+  getState: () => RootState,
+  { mayBeWzz = false } = {},
+) => {
   const { conversationDisplayId, callSid, accountId } = call;
   const userId = selectUserId(getState());
   if (!conversationDisplayId || !userId) return;
@@ -102,6 +117,7 @@ export const endIfClaimed = async (call: CallTarget, getState: () => RootState) 
         return;
       }
       if (isMine && state.call_status === 'in-progress') {
+        if (mayBeWzz && (await isAnsweredElsewhere(state))) return;
         await requestQuietly('terminate', call);
         return;
       }
@@ -198,7 +214,7 @@ export const arqosCallActions = {
 
       // Reported by the phone for an account that is not the selected one: its offer cannot be asked
       // for. Not dismissed, so that it rings again if the user switches in time.
-      if (!found.sdpOffer && !isInSelectedAccount(getState(), found)) {
+      if (!isAnswerable(found) && !isInSelectedAccount(getState(), found)) {
         log('call of another account');
         endOnSystem('failed');
         dispatch(removeCall(callSid));
@@ -211,7 +227,7 @@ export const arqosCallActions = {
       // From here the ring deadline no longer removes the call.
       dispatch(setIsJoining(callSid));
       try {
-        if (!found.sdpOffer) {
+        if (!isAnswerable(found)) {
           log('waiting for the offer');
           let notice: string | undefined;
           try {
@@ -229,7 +245,7 @@ export const arqosCallActions = {
           const completed = findArqosCall(getState(), callSid);
           // Given up here, or the session ended: the user needs no notice.
           if (isJoinCancelled(callSid)) notice = undefined;
-          if (isJoinCancelled(callSid) || !completed?.sdpOffer) {
+          if (isJoinCancelled(callSid) || !completed || !isAnswerable(completed)) {
             log('no offer to answer');
             dispatch(clearLocalCall(callSid));
             if (notice) notify(notice);
@@ -241,6 +257,22 @@ export const arqosCallActions = {
         await dispatch(callActions.releaseLocalCall(callSid));
         if (isAbandoned()) return { status: 'already_ended' };
         dispatch(markLocalCall(callSid));
+        if (call.media === 'wzz') {
+          return await answerWzzCall(call, {
+            dispatch: dispatch as AppDispatch,
+            getState,
+            isAbandoned,
+            ownMedia: session => {
+              media = session;
+            },
+            releaseMedia,
+            drop,
+            request: requestQuietly,
+            startConnecting,
+            stopConnecting,
+            endCall: sid => dispatch(arqosCallActions.end(sid)),
+          });
+        }
 
         let claimed = false;
         let connected = false;
@@ -387,8 +419,15 @@ export const arqosCallActions = {
         callSid && active?.callSid !== callSid ? findOutboundCall(getState(), callSid) : active;
       if (call?.backend !== 'arqos') return;
       const ownsMedia = call.isActive || selectLocalCallSid(getState()) === call.callSid;
-      // Upstream ends a lost connection through here, without a notice.
-      if (isConnecting(call.callSid) && webrtcEngine.hasConnectionFailed()) notify(CONNECT_FAILED);
+      // Upstream ends a lost connection through here, without a notice. ZuckZap's reconnects give
+      // their own, and the user may end the call during one.
+      if (
+        call.media !== 'wzz' &&
+        isConnecting(call.callSid) &&
+        webrtcEngine.hasConnectionFailed()
+      ) {
+        notify(CONNECT_FAILED);
+      }
       stopConnecting(call.callSid);
       const ending =
         call.callDirection === 'outbound'

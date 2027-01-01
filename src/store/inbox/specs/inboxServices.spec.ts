@@ -34,4 +34,10 @@ describe('InboxService', () => {
       payload: mockInboxesResponse.data.payload.map(transformInbox),
     });
   });
+
+  it('takes a request configuration', async () => {
+    (apiService.get as jest.Mock).mockResolvedValueOnce(mockInboxesResponse);
+    await InboxService.index({ timeout: 8_000 });
+    expect(apiService.get).toHaveBeenLastCalledWith('inboxes', { timeout: 8_000 });
+  });
 });

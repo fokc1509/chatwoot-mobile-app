@@ -139,3 +139,18 @@ test('stops listening when it unmounts', async () => {
   await unmount();
   expect(removeListener).toHaveBeenCalledTimes(1);
 });
+
+test.each([
+  ['with converter', { '1:7': true }],
+  ['without converter', { '1:7': false }],
+  ['not asked about yet', {}],
+])('shows for a wzz inbox %s', async (_name, arqosConverters) => {
+  const inbox = { id: 7, callingEnabled: true, whatsappCallingConfig: { provider: 'wzz' } };
+  mockState = {
+    auth: { user: { id: 1, account_id: 1 } },
+    inboxes: { ids: [7], entities: { 7: inbox } },
+    arqosConverters,
+  };
+  await mount();
+  expect(prompt.isVisible).toBe(true);
+});

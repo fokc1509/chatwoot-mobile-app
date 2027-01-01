@@ -89,3 +89,17 @@ test('Telecom media does not create or release an app audio session', async () =
   expect(stopAppCallAudio).not.toHaveBeenCalled();
   expect(InCallManager.start).not.toHaveBeenCalled();
 });
+
+test('replacing the connection keeps the native audio session until the hangup', async () => {
+  const servers = [{ urls: 'turn:turn.example.com:3478' }];
+  await webrtcEngine.createOffer(servers);
+  await expect(webrtcEngine.replaceConnection(servers, { requireRelay: true })).rejects.toThrow(
+    'No relay candidate',
+  );
+  await webrtcEngine.replaceConnection(servers, {});
+  expect(startAppCallAudio).toHaveBeenCalledTimes(1);
+  expect(stopAppCallAudio).not.toHaveBeenCalled();
+  await webrtcEngine.hangup();
+  expect(startAppCallAudio).toHaveBeenCalledTimes(1);
+  expect((stopAppCallAudio as jest.Mock).mock.calls).toEqual([['audio-1']]);
+});

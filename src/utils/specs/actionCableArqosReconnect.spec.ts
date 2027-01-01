@@ -1,5 +1,6 @@
 import { store } from '@/store';
 import { arqosCallSync } from '@/store/call/arqosCallSync';
+import { probeConverters } from '@/store/call/arqosConverter';
 
 import actionCable from '../actionCable';
 
@@ -20,9 +21,10 @@ jest.mock('@kesha-antonov/react-native-action-cable', () => ({
   },
 }));
 jest.mock('@/store', () => ({ store: { getState: jest.fn(), dispatch: jest.fn() } }));
+jest.mock('@/store/call/arqosConverter', () => ({ probeConverters: jest.fn(async () => {}) }));
 jest.mock('@/store/call/arqosCallSync', () => ({ arqosCallSync: { syncPending: jest.fn() } }));
 
-test('every connection of the socket recovers the ringing Arqos calls', () => {
+test('every connection of the socket recovers the ringing Arqos calls and the converters', () => {
   jest.spyOn(console, 'log').mockImplementation(() => {});
   const connection = actionCable.init({
     pubSubToken: 'token',
@@ -35,5 +37,7 @@ test('every connection of the socket recovers the ringing Arqos calls', () => {
   mockListeners.connected();
   expect(arqosCallSync.syncPending).toHaveBeenCalledTimes(2);
   expect(arqosCallSync.syncPending).toHaveBeenCalledWith(store);
+  expect(probeConverters).toHaveBeenCalledTimes(2);
+  expect(probeConverters).toHaveBeenCalledWith(store);
   connection.disconnect();
 });

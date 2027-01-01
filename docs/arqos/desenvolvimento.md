@@ -57,8 +57,10 @@ O que os builds novos trazem de nativo:
 **Ligações nas inboxes da Arqos (26/12/2026):** a etapa 1 (atender ligações da Meta com o app aberto) passou no
 [teste no iPhone](#ligações-pela-meta-teste-no-aparelho). A etapa 2 (tocar com o app fechado) foi
 [testada no iPhone](#ligações-pela-meta-com-o-app-fechado-teste-no-aparelho) em 26/12/2026. A etapa 3 (ligar para o
-cliente) está pronta no app, à espera do build e do [teste](#ligar-para-o-cliente-pela-meta-teste-no-aparelho). A wzz não
-foi começada. O que falta está em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
+cliente) está pronta no app, à espera do build e do [teste](#ligar-para-o-cliente-pela-meta-teste-no-aparelho). As
+ligações pela ZuckZap (wzz) estão prontas no app; faltam o laboratório, o build e o
+[teste](#ligações-por-zuckzap-laboratório). A etapa 5 (ligar pelo número alternativo da inbox) está pronta no app desde
+27/12/2026, sem [teste no aparelho](#ligações-pelo-número-alternativo-teste-no-aparelho). O que falta está em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md).
 
 **O que mudou no comportamento**
 
@@ -821,8 +823,9 @@ conversa também a você. Vale o cuidado da etapa 1: a ligação que chega
 
 Só faça se o **seu** número de teste estiver na fila. Se só houver clientes de verdade, pule e anote "não testado".
 
-**Antes, confirme que a inbox da fila liga pela Meta.** Se ela usar a wzz, cada toque em "Ligar" faz o telefone do cliente
-tocar por um instante antes da mensagem de falha.
+**Antes, confirme que a inbox da fila liga pela Meta.** Se ela usar a ZuckZap (wzz), pule este teste; o roteiro dela é
+o do [laboratório](#ligações-por-zuckzap-laboratório). Em um app gerado do ramo `feat/arqos-ligacoes-ajustes`, que não tem
+ligação pela ZuckZap, cada toque em "Ligar" faria o telefone do cliente tocar por um instante antes da mensagem de falha.
 
 1. Na aba "Ligações", reserve o seu número de teste e toque em **Ligar**.
    **O que deve acontecer:** a ligação sai pelo app, como no teste 3.2, e o telefone do iPhone não abre. Se aparecer "Não
@@ -839,17 +842,17 @@ Fica por último e pede um número que ainda não autorizou: use o terceiro celu
 
 ### Se aparecer uma mensagem ao ligar
 
-| Mensagem                                                  | O que quer dizer                                                                                                                                                                                                                                                                                                     |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Pedido de permissão enviado ao cliente. (…)"             | O telefone dele não tocou. Espere ele permitir e ligue de novo                                                                                                                                                                                                                                                       |
-| "O cliente não atendeu."                                  | Passaram 60 segundos sem o cliente atender (com o servidor antigo, sem o som conectar); o app encerrou                                                                                                                                                                                                               |
-| "A ligação foi encerrada."                                | O cliente recusou, ou a ligação terminou antes de conectar                                                                                                                                                                                                                                                           |
-| "Não foi possível ligar por esta inbox."                  | A inbox está sem ligação pela Meta, a Meta recusou ou a internet falhou. O app continua conferindo por 45 segundos e encerra a ligação que o servidor tenha feito com atraso. Se a inbox usar outro provedor (wzz), o telefone do cliente pode tocar por um instante. Confira se o segundo celular não ficou tocando |
-| "Aguarde, a ligação anterior ainda está sendo encerrada." | O app ainda confirma o fim da ligação anterior para este contato. Espere até um minuto e ligue de novo                                                                                                                                                                                                               |
-| "Não foi possível conectar a ligação."                    | O som não conectou, e o app encerrou a ligação                                                                                                                                                                                                                                                                       |
-| "Lead sem telefone cadastrado."                           | O lead da fila não tem telefone; o app não tentou ligar                                                                                                                                                                                                                                                              |
-| "Seu perfil não permite essa ação."                       | O seu usuário não tem acesso à conversa                                                                                                                                                                                                                                                                              |
-| "O microfone está desativado para o aplicativo"           | Ative o microfone do app nos Ajustes do iPhone                                                                                                                                                                                                                                                                       |
+| Mensagem                                                  | O que quer dizer                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Pedido de permissão enviado ao cliente. (…)"             | O telefone dele não tocou. Espere ele permitir e ligue de novo                                                                                                                                                                                                                                                                                                    |
+| "O cliente não atendeu."                                  | Passaram 60 segundos sem o cliente atender (com o servidor antigo, sem o som conectar); o app encerrou                                                                                                                                                                                                                                                            |
+| "A ligação foi encerrada."                                | O cliente recusou, ou a ligação terminou antes de conectar                                                                                                                                                                                                                                                                                                        |
+| "Não foi possível ligar por esta inbox."                  | A inbox está sem ligação pela Meta, a Meta recusou ou a internet falhou. O app continua conferindo por 45 segundos e encerra a ligação que o servidor tenha feito com atraso. Se a inbox usar a ZuckZap (wzz) e o app for do ramo `feat/arqos-ligacoes-ajustes`, o telefone do cliente pode tocar por um instante. Confira se o segundo celular não ficou tocando |
+| "Aguarde, a ligação anterior ainda está sendo encerrada." | O app ainda confirma o fim da ligação anterior para este contato. Espere até um minuto e ligue de novo                                                                                                                                                                                                                                                            |
+| "Não foi possível conectar a ligação."                    | O som não conectou, e o app encerrou a ligação                                                                                                                                                                                                                                                                                                                    |
+| "Lead sem telefone cadastrado."                           | O lead da fila não tem telefone; o app não tentou ligar                                                                                                                                                                                                                                                                                                           |
+| "Seu perfil não permite essa ação."                       | O seu usuário não tem acesso à conversa                                                                                                                                                                                                                                                                                                                           |
+| "O microfone está desativado para o aplicativo"           | Ative o microfone do app nos Ajustes do iPhone                                                                                                                                                                                                                                                                                                                    |
 
 ### Anote o resultado da etapa 3
 
@@ -877,6 +880,559 @@ Fica por último e pede um número que ainda não autorizou: use o terceiro celu
 
 **Se algo falhar, envie:** o número do teste, a **hora exata**, uma foto da tela dos dois aparelhos e se o iPhone estava
 no Wi-Fi ou no 4G/5G. Não envie o número de telefone.
+
+## Ligações por ZuckZap (laboratório)
+
+Este é o roteiro das ligações pela **ZuckZap** (wzz), o outro caminho de WhatsApp da Arqos: receber, atender e ligar com o
+app **aberto**. O som passa por uma peça nova do servidor, o **conversor**, que traduz o áudio da ZuckZap para o do app.
+
+**Situação em 26/12/2026:** a ligação foi testada no laboratório, em um iPhone. A **troca de rede** no meio da ligação
+(testes 4.12 a 4.18) está pronta no app, com testes automáticos, e falta testar no aparelho: precisa de um build novo e do
+laboratório ligado de novo. No Android, nada da ZuckZap foi testado ainda.
+
+O teste **não usa a produção**: usa um laboratório, que é um Chatwoot descartável, com uma conta de teste.
+
+### Antes de testar no laboratório
+
+1. **Dados do laboratório.** Quem cuida do servidor entrega na hora do teste o endereço e o usuário de teste. Não os
+   anote neste documento. Confirme com essa pessoa:
+   - o endereço abre em `https`, com certificado válido; o app não aceita outro tipo;
+   - o TURN (o serviço que repassa o som quando a rede bloqueia) pode ser alcançado pelo celular. O túnel que publica o
+     endereço do laboratório não leva o som;
+   - quem faz o papel do contato. Se for um celular de verdade, use só um **seu ou da equipe**. Se for a ZuckZap
+     **simulada**, não há segundo celular: essa pessoa faz a ligação chegar, atender e desligar, e você ouve a sua
+     própria voz de volta.
+2. **App novo.** O build precisa do OK do responsável. Na máquina Linux, no ramo `feat/arqos-ligacoes-zuckzap-rede`:
+
+   ```bash
+   pnpm exec eas build --profile preview --platform ios
+   pnpm exec eas build --profile preview --platform android
+   ```
+
+   Instale em cada celular. O app novo toma o lugar do "Arqos Atendimento (dev)". O perfil `development` também serve; o de
+   produção não, porque não tem "Alterar URL" nem o diagnóstico.
+
+3. **Aponte o app para o laboratório.** Anote antes o endereço que você usa hoje, para voltar no fim.
+   1. No app, vá em **Configurações** e toque em **Sair**.
+   2. Na tela de login, toque em **Alterar URL**, embaixo do botão de entrar.
+   3. Em "URL de instalação", escreva o endereço do laboratório e toque em **Conectar**.
+   4. Entre com o usuário de teste e aceite o microfone.
+4. **Veja se o conversor está ligado.** Abra a conversa do teste, na inbox da ZuckZap.
+   **O que deve acontecer:** há um telefone no topo da conversa. Se não houver, confira se o contato tem telefone, feche
+   o app por completo e abra de novo, para ele perguntar outra vez ao servidor: se a resposta foi que não há conversor, o app
+   aberto só pergunta de novo depois de 2 horas. Se continuar sem o botão, pare e avise.
+5. **Atribua a conversa a você** e fique com o status online.
+
+### Como abrir o diagnóstico
+
+1. Vá em **Configurações** e role até o fim.
+2. **Segure o dedo** no texto da versão, a última linha da tela.
+   **O que deve acontecer:** abre "Ações de Depuração", com a parte "Diagnóstico de ligação".
+
+| Na tela                        | O que é                                                                                           | O que anotar      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------- |
+| "Forçar retransmissão (relay)" | Obriga o som a passar pelo TURN. Vale só para a ZuckZap                                           | Ligada ou não     |
+| "Tempo de ida e volta"         | Quanto o som demora entre o app e o conversor, ida e volta (RTT)                                  | Número, em ms     |
+| "Perda"                        | Parte do som que não chegou                                                                       | Número, em %      |
+| "Variação (jitter)"            | Quanto o ritmo de chegada do som oscila                                                           | Número, em ms     |
+| "Rota"                         | Caminho do som: primeiro o lado do celular, depois o do conversor, e o tipo de rede               | O texto, completo |
+| "Reconexões"                   | Quantas vezes o app refez a conexão do som, e quanto demorou cada uma. Só aparece se houve alguma | O texto, completo |
+
+Na rota, `relay` quer dizer que aquele lado passa pelo TURN; `host`, `srflx` e `prflx` são caminhos sem ele.
+
+- **Anote logo depois de cada ligação.** O app mede a cada 5 segundos e guarda só a última medida. Converse pelo menos 30
+  segundos. Cada ligação nova apaga os números da anterior: depois de uma de menos de 5 segundos, aparece "Nenhuma ligação
+  medida ainda.".
+- **Como ler "Reconexões":** `2 (1.8 s, 2.4 s)` quer dizer duas reconexões, a primeira em 1,8 segundo e a segunda em 2,4. O
+  tempo vai da perda da conexão até o som conectar de novo. Só entram as que deram certo: a que derrubou a ligação não é
+  contada. As de quando o contato ainda não tinha atendido também contam.
+- Os números não mudam com a tela aberta: feche e abra de novo.
+- Antes da primeira ligação, ou depois de sair da conta, também aparece "Nenhuma ligação medida ainda.".
+- A chave de retransmissão vale a partir da **próxima** ligação e **desliga sozinha** quando o app é
+  fechado ou quando você sai da conta.
+
+### O que é normal ver no laboratório
+
+- **Com o app fechado não toca.** O laboratório não tem credencial de push, e o servidor ainda não manda aviso de ligação da
+  ZuckZap. Deixe o app aberto na tela.
+- **Um silêncio curto logo depois de atender**, enquanto o som conecta. Anote quantos segundos.
+- **"Reconectando…" ao trocar de rede no meio da ligação**, com alguns segundos de silêncio. O app tenta por até 20
+  segundos; se não conseguir, encerra. Nos testes 4.1 a 4.11, troque de rede só entre uma ligação e outra.
+- **Não há pedido de permissão ao cliente** nem telefone verde: isso é só da Meta.
+- **Uma ligação por vez.** O conversor do protótipo só aguenta uma: não teste com dois celulares ao mesmo tempo.
+- **Não há botão de espera.** Se a tela do iPhone oferecer espera, não use.
+
+### Testes no laboratório
+
+Faça tudo no iPhone e depois repita no Android. **Deixe os testes 4.11 e 4.17 para o fim**, porque são em produção; os
+outros são no laboratório. Espere uns 10 segundos entre as ligações e anote a **hora de cada uma**.
+"Contato" é o segundo celular ou a pessoa que cuida da ZuckZap simulada. Se algo travar, desligue pelo contato.
+
+**Teste 4.1 — Receber, atender e conversar**
+
+1. Com o app aberto, o contato liga para a linha do laboratório.
+   **O que deve acontecer:** o celular toca e mostra o nome do contato.
+2. Toque em **Atender** e conte os segundos até o som.
+   **O que deve acontecer:** a ligação conecta. Se o som não vier em 20 segundos, o app encerra sozinho.
+3. Fale em um aparelho e escute no outro; depois troque. Pergunte ao contato se ele ouve a própria voz de volta.
+   **O que deve acontecer:** o som passa nos **dois sentidos**, sem eco. Na ZuckZap simulada, ouvir a sua voz é o certo.
+4. Teste o **Mudo** e o **Viva-voz**.
+   **O que deve acontecer:** no mudo o contato não ouve você; o viva-voz muda o som para o alto-falante.
+5. Desligue **pelo app**.
+   **O que deve acontecer:** a ligação termina nos dois lados.
+6. Abra o diagnóstico e anote os quatro valores.
+
+**Teste 4.2 — O contato desliga**
+
+1. O contato liga, você atende e **ele** desliga.
+   **O que deve acontecer:** a ligação termina no app em poucos segundos, sem você tocar em nada.
+2. O contato liga e desiste com o app ainda tocando.
+   **O que deve acontecer:** o app para de tocar, e nenhuma tela fica presa.
+
+**Teste 4.3 — Passar ou recusar**
+
+1. O contato liga e você toca no botão vermelho: **"Recusar"** se a conversa é sua, **"Passar"** nos outros casos.
+   **O que deve acontecer:** o app para de tocar na hora, e a ligação segue para o próximo da fila, se houver.
+2. Atribua a conversa a você de novo, se ela tiver mudado. O contato liga e você não toca em nada.
+   **O que deve acontecer:** o app para de tocar sozinho quando a sua vez acaba, em cerca de 15 segundos.
+3. Atribua de novo, se preciso. O contato liga e você atende **quase no fim** da vez.
+   **O que deve acontecer:** a ligação conecta, talvez com um silêncio maior, ou o app avisa que ela não está mais
+   disponível. Anote qual dos dois.
+
+**Teste 4.4 — Ligar pela conversa**
+
+1. Na conversa do teste, toque no telefone do topo.
+   **O que deve acontecer:** aparece "Ligando…" e depois "Chamando…", e o contato recebe a ligação.
+2. O contato deixa tocar uns 10 segundos e só então atende.
+   **O que deve acontecer:** o tempo começa a contar **só quando ele atende**, com diferença de poucos segundos. Se contar
+   antes, anote: é falha.
+3. Conversem, com som nos dois sentidos. Desligue pelo app, abra o diagnóstico e anote os valores.
+4. Ligue de novo e, desta vez, o **contato** desliga.
+   **O que deve acontecer:** a ligação termina também no app.
+
+**Teste 4.5 — Desistir, ser recusado e não ser atendido**
+
+1. Ligue e toque no botão vermelho com o contato tocando.
+   **O que deve acontecer:** o contato para de tocar em poucos segundos.
+2. Ligue e toque no botão vermelho logo em seguida, ainda em "Ligando…".
+   **O que deve acontecer:** a tela some. O contato não toca, ou toca por um instante e para.
+3. Ligue, e o contato recusa.
+   **O que deve acontecer:** a tela some e aparece "A ligação foi encerrada.".
+4. Ligue, e ninguém toca em nada.
+   **O que deve acontecer:** em cerca de 60 segundos o app encerra e mostra "O cliente não atendeu.". Se a ZuckZap encerrar
+   antes, aparece "A ligação foi encerrada."; anote em quantos segundos.
+
+**Teste 4.6 — Ligar pela aba "Ligações" (Fila)**
+
+Só faça se o laboratório tiver a fila com o número do teste. Se não tiver, anote "não testado".
+
+1. Reserve o número em **Vou ligar** e toque em **Ligar**.
+   **O que deve acontecer:** igual ao teste 4.4, com o tempo contando só quando o contato atende. O telefone do celular não
+   abre.
+2. Desligue.
+   **O que deve acontecer:** você volta à fila, com o número ainda reservado. Toque em **Não atendeu, liberar**.
+
+**Teste 4.7 — A ZuckZap recusa a ligação**
+
+1. Peça a quem cuida do servidor para fazer a ZuckZap recusar a próxima ligação, e ligue.
+   **O que deve acontecer:** a tela some e o app mostra o **texto que veio do servidor**, em português. Copie o texto. Se
+   aparecer só "Não foi possível ligar por esta inbox.", o servidor não mandou texto; anote também.
+
+**Teste 4.8 — Internet da operadora (4G/5G)**
+
+1. Desligue o Wi-Fi do celular, sem ligação em curso, e espere uns 10 segundos.
+2. Repita os testes 4.1 e 4.4.
+   **O que deve acontecer:** o mesmo resultado do Wi-Fi. Anote os valores e a operadora.
+
+**Teste 4.9 — Com retransmissão forçada**
+
+1. Abra o diagnóstico e ligue "Forçar retransmissão (relay)". Não feche o app depois disso.
+2. Repita os testes 4.1 e 4.4, no 4G e depois no Wi-Fi.
+   **O que deve acontecer:** funciona igual, e a rota **começa por `relay`**. Se começar por outra palavra, a chave não valeu:
+   confira se continua ligada e repita.
+3. Desligue a chave.
+
+**Teste 4.10 — Inbox sem conversor**
+
+1. Peça para desligarem o conversor da inbox. Feche o app por completo e abra de novo: ele guarda por um tempo a resposta
+   de que há conversor.
+   **O que deve acontecer:** o telefone some do topo da conversa.
+2. O contato liga.
+   **O que deve acontecer:** o app **não toca**. O painel web continua recebendo essa ligação.
+3. Peça para religarem o conversor e abra o app de novo.
+
+**Teste 4.11 — A Meta continua funcionando**
+
+Este e o 4.17 são os únicos em **produção**, porque o código é compartilhado.
+
+1. Em **Configurações**, toque em **Sair**. Em **Alterar URL**, volte ao endereço que você anotou e entre com o seu usuário.
+2. Siga a [preparação](#preparação) e os [cuidados](#cuidado-a-ligação-pode-tocar-para-corretores) da Meta e faça o
+   teste 1 de lá.
+3. Siga os [cuidados ao ligar](#segurança-ao-ligar) e faça o teste 3.2.
+   **O que deve acontecer:** as duas ligações funcionam como nos roteiros da Meta.
+
+Os testes 4.12 a 4.18 são os da troca de rede. Na primeira vez, siga a
+[ordem da primeira sessão](#troca-de-rede-ordem-da-primeira-sessão).
+
+**Teste 4.12 — Trocar de rede no meio da ligação**
+
+Volte ao laboratório, se já tiver feito o 4.11. Confira que o 4G/5G está ligado e funcionando.
+
+1. Com o Wi-Fi ligado, o contato liga, você atende e vocês conversam por uns 30 segundos.
+2. Desligue o Wi-Fi do celular e conte os segundos de silêncio.
+   **O que deve acontecer:** aparece "Reconectando…" e, depois, o som volta nos **dois sentidos**. O tempo da ligação
+   continua de onde estava, sem recomeçar.
+3. Ligue o Wi-Fi de novo e espere o celular voltar para ele.
+   **O que deve acontecer:** o mesmo do passo 2.
+4. Repita os passos 2 e 3 até completar **três idas e voltas**, na mesma ligação. A cada troca, anote quanto demorou para
+   aparecer "Reconectando…", os segundos de silêncio e se veio outra reconexão logo em seguida.
+   **O que deve acontecer:** o som volta todas as vezes, e o app não fecha sozinho. Se a ligação ficar **muda** depois de
+   reconectar, pare e avise.
+5. Desligue, abra o diagnóstico e anote a linha "Reconexões".
+
+**Teste 4.13 — Trocar de rede com mudo, viva-voz e tela bloqueada**
+
+Faça uma ligação para cada item, trocando de Wi-Fi para 4G/5G no meio dela.
+
+1. Ligue o **Mudo** e troque de rede.
+   **O que deve acontecer:** o mudo continua ligado, e o contato não ouve você em momento nenhum. Tire o mudo: ele volta a
+   ouvir.
+2. Ligue o **Viva-voz** e troque de rede.
+   **O que deve acontecer:** o som volta no alto-falante.
+3. **Bloqueie a tela** e troque de rede; por exemplo, saia do alcance do Wi-Fi.
+   **O que deve acontecer:** o som volta, e a ligação continua na tela de ligação do sistema.
+
+**Teste 4.14 — Modo avião**
+
+Confira que o modo avião desligou também o Wi-Fi; em alguns celulares ele continua ligado.
+
+1. No meio de uma ligação, ligue o modo avião por **5 segundos** e desligue.
+   **O que deve acontecer:** aparece "Reconectando…", e a ligação volta quando a rede volta.
+2. Em outra ligação, ligue o modo avião por **30 segundos**.
+   **O que deve acontecer:** em cerca de 20 segundos o app encerra e mostra "A ligação caiu por falta de conexão.". Do lado
+   do contato, a ligação termina em até uns 30 segundos.
+
+**Teste 4.15 — Trocar de rede com o contato ainda tocando**
+
+1. Ligue para o contato e, com ele tocando, troque de rede. Ele não atende ainda.
+   **O que deve acontecer:** aparece "Reconectando…" e, depois, "Chamando…" de novo. O contato continua tocando.
+2. Ligue de novo, troque de rede e peça ao contato para atender **enquanto aparece "Reconectando…"**.
+   **O que deve acontecer:** a ligação passa a contar o tempo, e o som vem nos dois sentidos quando a conexão volta.
+
+**Teste 4.16 — Encerrar durante "Reconectando…"**
+
+Para ter tempo, ligue o modo avião: "Reconectando…" fica na tela por até 20 segundos.
+
+1. No meio de uma ligação, ligue o modo avião e desligue a ligação **pelo app**.
+   **O que deve acontecer:** a tela fecha na hora, e o sinal de microfone em uso, no alto do celular, apaga. Desligue o
+   modo avião.
+2. Em outra ligação, ligue o modo avião no seu celular e peça ao **contato** para desligar enquanto aparece
+   "Reconectando…". Desligue o modo avião logo em seguida, antes dos 20 segundos.
+   **O que deve acontecer:** sem rede, o app ainda não sabe que a ligação acabou. A tela fecha quando a rede volta, e o sinal
+   de microfone apaga.
+3. Em outra ligação, bloqueie a tela, ligue o modo avião e desligue **pela tela de ligação do sistema**.
+   **O que deve acontecer:** o mesmo do passo 1.
+
+**Teste 4.17 — Trocar de rede em uma ligação da Meta**
+
+Em **produção**, logo depois do 4.11, com os mesmos cuidados.
+
+1. No meio de uma ligação da Meta, troque de Wi-Fi para 4G/5G.
+   **O que deve acontecer:** o mesmo de antes desta etapa: a ligação **pode cair**. "Reconectando…" não aparece.
+
+**Teste 4.18 — Outros casos da troca de rede**
+
+No laboratório, uma ligação para cada item. Os passos 1 a 3 são só do Android.
+
+1. Troque de rede **duas vezes** na mesma ligação.
+   **O que deve acontecer:** a notificação da ligação em curso continua lá depois de cada troca, e o contato ouve você também
+   depois da segunda.
+2. Com um **fone Bluetooth** em uso, troque de rede.
+   **O que deve acontecer:** o som volta no fone.
+3. Sem trocar de rede, deixe a **tela apagada por 2 minutos**.
+   **O que deve acontecer:** a conversa segue sem cortes, "Reconectando…" não aparece, e o diagnóstico não mostra
+   "Reconexões".
+4. Troque de um **Wi-Fi para outro Wi-Fi**. Depois, em outra ligação, troque de rede com uma **VPN** ligada.
+   **O que deve acontecer:** o som volta. Anote quanto demorou para aparecer "Reconectando…": aqui o celular pode avisar
+   tarde, ou não avisar.
+5. Nas configurações do celular, aumente a **letra** ao máximo, minimize a ligação e troque de rede.
+   **O que deve acontecer:** "Reconectando…" cabe na barra da ligação minimizada, sem esconder os botões.
+
+### Troca de rede: ordem da primeira sessão
+
+Os casos mais arriscados vêm primeiro. **No iPhone:**
+
+1. **4.12**, passos 1 e 2: Wi-Fi para 5G com a ligação em curso. Se ficar **muda** depois de "Reconectando…", pare tudo e avise.
+2. **4.12**, passos 3 a 5: três idas e voltas na mesma ligação, anotando qualquer segunda reconexão.
+3. **4.13**: mudo e viva-voz; depois, tela bloqueada.
+4. **4.14**: modo avião por 5 e por 30 segundos.
+5. **4.15**: o contato ainda tocando.
+6. **4.16**: encerrar de cada lado e pela tela de ligação do sistema.
+
+**No Android:** repita os seis e faça o **4.18**, passos 1 a 3.
+
+**Nos dois:** o **4.18**, passos 4 e 5.
+
+**Por último, em produção:** o **4.17**, a ligação da Meta.
+
+### Se aparecer uma mensagem no laboratório
+
+| Mensagem                                                      | O que quer dizer                                                                                                                                                                                |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Não foi possível conectar a ligação."                        | Ao receber, antes de atender de fato: o conversor ou o TURN falhou, e o app passou a ligação adiante. Depois de atender, ou ao ligar: o som não conectou em até 20 segundos, e o app a encerrou |
+| "Esta ligação já foi atendida ou passou para outro corretor." | A vez acabou ou alguém atendeu antes. Também aparece quando a resposta do servidor ao atender se perde; veja os limites, abaixo                                                                 |
+| "Não foi possível ligar por esta inbox."                      | A inbox está sem conversor, o TURN não respondeu ou o servidor recusou sem dizer o motivo                                                                                                       |
+| Um texto diferente dos desta tabela, ao ligar                 | É o motivo mandado pelo servidor quando a ZuckZap recusa. Copie                                                                                                                                 |
+| "A ligação foi encerrada."                                    | O contato recusou, ou a ligação terminou antes de ele atender                                                                                                                                   |
+| "A ligação caiu por falta de conexão."                        | A rede caiu ou mudou, e o app não conseguiu refazer a conexão do som: passaram 20 segundos ou o servidor recusou                                                                                |
+| "O cliente não atendeu."                                      | Passaram 60 segundos sem o contato atender                                                                                                                                                      |
+| "Aguarde, a ligação anterior ainda está sendo encerrada."     | Espere até um minuto e ligue de novo                                                                                                                                                            |
+| "Seu perfil não permite essa ação."                           | O usuário de teste não tem acesso à inbox ou à conversa                                                                                                                                         |
+| "O microfone está desativado para o aplicativo"               | Ative o microfone do app nas configurações do celular                                                                                                                                           |
+
+### Limites conhecidos desta etapa
+
+- **O app precisa estar aberto.** Fechado, não toca.
+- **Trocar de rede:** o app refaz a conexão por até 20 segundos, só nas ligações da ZuckZap. Nas da Meta, a ligação pode
+  cair. Falta testar no aparelho; os casos que ainda escapam estão em
+  [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md#adiados-nas-revisões-da-troca-de-rede).
+- **Linha sem conversor é ignorada:** o app não toca nem mostra o botão. O painel web segue como hoje.
+- **Se o app abrir sem internet**, o botão só aparece depois que a conexão volta. Se demorar, saia do app e volte.
+- **Resposta perdida ao atender.** Se a internet falhar bem na hora, o app pergunta ao servidor quem atendeu. Para isso, o
+  servidor precisa gravar **qual aparelho** atendeu. Se gravar, a ligação continua no celular. Enquanto não gravar, o app
+  fecha a tela com "Esta ligação já foi atendida ou passou para outro corretor.", mesmo que tenha sido você, e o contato
+  fica em silêncio até o conversor desligar, em cerca de 30 segundos.
+
+### Anote o resultado do laboratório
+
+Use uma cópia para o iPhone e outra para o Android, com o modelo e a versão do sistema.
+
+| Teste | O que conferir                                                   | Passou? | Hora | O que apareceu |
+| ----- | ---------------------------------------------------------------- | ------- | ---- | -------------- |
+| —     | Telefone no topo da conversa                                     |         |      |                |
+| 4.1   | Toca, atende, som nos dois sentidos, sem eco                     |         |      |                |
+| 4.1   | Mudo e viva-voz                                                  |         |      |                |
+| 4.1   | Desligar pelo app encerra nos dois                               |         |      |                |
+| 4.2   | Contato desliga; contato desiste                                 |         |      |                |
+| 4.3   | Passar ou recusar                                                |         |      |                |
+| 4.3   | Para de tocar sozinho no fim da vez                              |         |      |                |
+| 4.3   | Atender quase no fim da vez                                      |         |      |                |
+| 4.4   | Ligar pela conversa, som nos dois sentidos                       |         |      |                |
+| 4.4   | O tempo só conta depois que o contato atende                     |         |      |                |
+| 4.5   | Desistir, ser recusado, não ser atendido                         |         |      |                |
+| 4.6   | Ligar pela Fila                                                  |         |      |                |
+| 4.7   | Texto da recusa da ZuckZap                                       |         |      |                |
+| 4.8   | 4G/5G: receber e ligar                                           |         |      |                |
+| 4.9   | Retransmissão forçada: rota começa por `relay`                   |         |      |                |
+| 4.10  | Sem conversor: sem botão e sem toque                             |         |      |                |
+| 4.11  | Meta: receber e ligar                                            |         |      |                |
+| 4.12  | Wi-Fi → 4G/5G e volta, três vezes: som nos dois sentidos         |         |      |                |
+| 4.12  | O tempo da ligação não recomeça                                  |         |      |                |
+| 4.13  | Troca de rede com mudo                                           |         |      |                |
+| 4.13  | Troca de rede com viva-voz                                       |         |      |                |
+| 4.13  | Troca de rede com a tela bloqueada                               |         |      |                |
+| 4.14  | Modo avião por 5 s: a ligação volta                              |         |      |                |
+| 4.14  | Modo avião por 30 s: encerra em cerca de 20 s, com aviso         |         |      |                |
+| 4.15  | Troca de rede ainda chamando; atender durante "Reconectando…"    |         |      |                |
+| 4.16  | Encerrar dos dois lados durante "Reconectando…"; microfone apaga |         |      |                |
+| 4.16  | Encerrar pela tela de ligação do sistema                         |         |      |                |
+| 4.17  | Meta: troca de rede, como antes                                  |         |      |                |
+| 4.18  | Android: segunda reconexão e notificação da ligação              |         |      |                |
+| 4.18  | Android: fone Bluetooth                                          |         |      |                |
+| 4.18  | Android: 2 minutos de tela apagada, sem "Reconectando…"          |         |      |                |
+| 4.18  | De um Wi-Fi para outro; com VPN                                  |         |      |                |
+| 4.18  | Letra grande na barra da ligação minimizada                      |         |      |                |
+
+Medidas, uma linha por ligação dos testes 4.1, 4.4, 4.8 e 4.9:
+
+| Teste | Hora | Rede e operadora | Relay forçado? | Segundos até o som | RTT (ms) | Perda (%) | Jitter (ms) | Rota | Nota do som (1 a 5) |
+| ----- | ---- | ---------------- | -------------- | ------------------ | -------- | --------- | ----------- | ---- | ------------------- |
+|       |      |                  |                |                    |          |           |             |      |                     |
+
+Trocas de rede, uma linha por troca dos testes 4.12 a 4.15 e 4.18:
+
+| Teste | Hora | De qual rede para qual | Segundos até "Reconectando…" | Segundos de silêncio | "Reconexões" no diagnóstico |
+| ----- | ---- | ---------------------- | ---------------------------- | -------------------- | --------------------------- |
+|       |      |                        |                              |                      |                             |
+
+**Para aprovar o conversor**, a equipe do servidor propôs um critério que inclui pelo menos 10 ligações, todas com som nos dois
+sentidos, tempo de ida e volta de até 200 ms no 4G (em 95% das medidas) e nota média 4 ou mais. O responsável ainda pode
+mudar esses valores, e a lista completa está no desenho do servidor. O app mostra só a última medida de cada ligação; os
+95% saem dos registros do app e do conversor.
+
+**Se algo falhar, envie:** o número do teste, a **hora exata**, uma foto da tela, os valores do diagnóstico e a rede usada.
+Não envie o endereço do laboratório, a senha nem números de telefone.
+
+**No fim**, confirme que o app voltou ao endereço de produção (teste 4.11).
+
+## Ligações pelo número alternativo: teste no aparelho
+
+A inbox pode ter um **número alternativo** só para ligações, pela ZuckZap ou pela Meta. Quando o principal não consegue
+ligar, o app mostra uma caixa e pergunta o que fazer. O que esta etapa faz, o contrato com o servidor e as decisões
+do Felipe, com a que falta, estão em [fase5-ligacoes-apos-upstream.md](fase5-ligacoes-apos-upstream.md#etapa-5-ligar-pelo-número-alternativo).
+
+**Situação em 27/12/2026:** pronto no app, no ramo `feat/arqos-provedor-secundario`, só com testes automáticos. Nada foi
+testado em aparelho nem contra o servidor de verdade. O número alternativo vale **só para ligações**: a parte das mensagens
+(fase 2) não foi feita, e até lá uma mensagem de texto mandada a ele não aparece no app.
+
+### Antes de testar o número alternativo, nesta ordem
+
+Cada passo precisa do OK do responsável.
+
+1. **Servidor publicado** com o provedor secundário, e com o conversor da ZuckZap ligado.
+2. **Instância do número novo** criada na ZuckZap.
+3. **Build novo** deste ramo em cada celular de teste.
+4. **Número alternativo cadastrado na inbox de teste**, no painel web.
+
+**Em produção, só ative o número alternativo depois que os celulares da equipe tiverem este build:** um build antigo não
+atende a ligação que chega por ele.
+
+Use só um segundo celular **seu ou da equipe** como contato, e nunca o de um cliente. Valem os cuidados de
+[Segurança ao ligar](#segurança-ao-ligar).
+
+### Testes do número alternativo
+
+Confira cada caixa no modo claro e no escuro. Quando o teste diz que **nada foi enviado**, olhe o segundo celular: não chega
+pedido e ele não toca.
+
+**Teste 5.0 — Primeiro de todos: inbox SEM número alternativo, com o build novo**
+
+Confirma que nada mudou para quem não usa o número alternativo. Refaça os testes de ligação que já existem, em uma inbox com
+o principal da Meta e em outra com o principal da ZuckZap:
+
+1. **Ligue** para o segundo celular e **receba** uma ligação dele, em cada inbox.
+   **O que deve acontecer:** o mesmo de antes, com som nos dois sentidos, e nenhuma caixa aparece.
+2. **Troque de rede** no meio de uma ligação de cada inbox.
+   **O que deve acontecer:** na ZuckZap, o mesmo do teste 4.12. Na Meta, o mesmo que já acontecia antes deste build.
+3. **Atenda com o celular bloqueado**, em cada inbox.
+   **O que deve acontecer:** o mesmo de antes deste build.
+
+Se algo mudou, pare e avise antes de seguir para os outros testes.
+
+**Teste 5.1 — Principal da Meta, lead que ainda não autorizou (caixa 1)**
+
+O número alternativo é da ZuckZap. A Meta limita os pedidos a cerca de um por dia para cada número: deixe "Pedir autorização"
+para o fim.
+
+1. Toque em ligar.
+   **O que deve acontecer:** aparece "O lead ainda não autorizou ligações", com três botões, e nada foi enviado. **Não toque
+   em nada por 10 segundos, no Android e no iPhone:** a caixa precisa continuar aberta. Se ela fechar sozinha depois de uns
+   2 segundos, anote e avise.
+2. Toque no **(i)**.
+   **O que deve acontecer:** abre a explicação do número alternativo, dentro da caixa.
+3. Toque em **Cancelar**. Ligue de novo e feche tocando fora da caixa; no Android, também com o botão voltar.
+   **O que deve acontecer:** a caixa fecha, e nada foi enviado.
+4. Ligue de novo e toque em **Usar número alternativo**.
+   **O que deve acontecer:** o segundo celular toca uma vez só, mostrando o **outro número**. O som passa nos dois sentidos, e
+   a ligação fica registrada na mesma conversa.
+5. Ligue de novo e toque em **Pedir autorização**.
+   **O que deve acontecer:** chega um pedido, um só, e o app avisa. O segundo celular não toca.
+6. Autorize no segundo celular e ligue de novo.
+   **O que deve acontecer:** a ligação sai pela Meta, sem caixa.
+
+**Teste 5.2 — Principal com falha (caixa 3)**
+
+Primeiro, com o principal da ZuckZap. Peça a quem cuida do servidor para desconectar a linha principal **de teste**; depois, em outra rodada, para deixar o acesso
+dela inválido.
+
+1. Toque em ligar.
+   **O que deve acontecer:** aparece "A linha principal está desconectada do WhatsApp" ou "A linha principal está com o acesso
+   inválido".
+2. Toque em **Cancelar**.
+   **O que deve acontecer:** nada foi enviado.
+3. Ligue de novo e toque em **Usar número alternativo**.
+   **O que deve acontecer:** a ligação sai pelo outro número, com som nos dois sentidos.
+
+Depois, com o principal da **Meta**, o alternativo da ZuckZap e um lead que já autorizou. Peça a quem cuida do servidor para
+fazer a ligação pela Meta falhar por outro motivo que não a autorização (`provider_error`), na inbox **de teste**:
+
+4. Toque em ligar.
+   **O que deve acontecer:** aparece "Não foi possível completar a ligação pela linha principal", e o segundo celular não
+   toca. Se aparecer só o aviso "Não foi possível completar a ligação.", o servidor não mandou a oferta: anote e avise.
+5. Toque em **Cancelar**.
+   **O que deve acontecer:** nada foi enviado.
+6. Ligue de novo e toque em **Usar número alternativo**.
+   **O que deve acontecer:** o segundo celular toca uma vez só, pelo outro número, com som nos dois sentidos.
+
+**Teste 5.3 — Número alternativo da Meta (caixa 2): só testes automáticos**
+
+Não há um segundo número da Meta para testar. Se um dia houver, confira:
+
+1. Na caixa 1 ou na 3, toque em **Usar número alternativo**.
+   **O que deve acontecer:** a primeira caixa fecha e abre "Ligação pela Meta". **No iPhone, confira com atenção**: a segunda
+   caixa precisa aparecer, e a tela não pode travar.
+2. Toque em **Cancelar**; em outra ligação, em **Continuar**.
+   **O que deve acontecer:** cancelar não envia nada. Continuar liga ou, sem autorização para esse número, manda o pedido e
+   avisa.
+3. Com a ZuckZap principal fora do ar, ligue.
+   **O que deve acontecer:** aparece "O serviço da linha principal está fora do ar".
+
+**Teste 5.4 — Ligação que chega pelo número alternativo**
+
+1. Com o app aberto, ligue do segundo celular para o número alternativo e atenda.
+   **O que deve acontecer:** toca, o som passa nos dois sentidos, e a ligação cai na mesma conversa.
+2. Repita com o celular **bloqueado**.
+   **O que deve acontecer:** anote o que aconteceu. Nas ligações da ZuckZap, tocar com o app fechado depende de o servidor
+   mandar o aviso ao celular.
+
+**Teste 5.5 — Troca de rede em uma ligação do número alternativo da ZuckZap**
+
+1. Ligue pelo número alternativo e, no meio da ligação, troque de Wi-Fi para 4G/5G. Depois repita com uma ligação recebida.
+   **O que deve acontecer:** o mesmo do teste 4.12: "Reconectando…", e o som volta nos dois sentidos.
+
+**Teste 5.6 — Outros casos da caixa**
+
+1. Aumente a **letra** do celular ao máximo e abra a caixa 1 com o (i) aberto.
+   **O que deve acontecer:** dá para ler tudo e alcançar todos os botões, rolando se for preciso.
+2. Toque em ligar e, enquanto espera, **abra outro painel** do app, desses que sobem de baixo da tela.
+   **O que deve acontecer:** o painel fecha, e a caixa aparece e funciona. Se não aparecer, espere alguns segundos e ligue de novo: o app não
+   pode ficar travado nem ligar sozinho.
+3. Com a caixa aberta, **receba uma ligação**; em outra vez, **saia do app** e volte.
+   **O que deve acontecer:** a caixa fecha, e nada foi enviado.
+4. Toque duas vezes seguidas em **Usar número alternativo**.
+   **O que deve acontecer:** sai uma ligação só.
+5. Abra a caixa a partir da aba **"Ligações"** e dos detalhes do contato.
+   **O que deve acontecer:** o mesmo do topo da conversa.
+6. **Só no Android, na primeira ligação depois de instalar o app** (ou depois de tirar a permissão do microfone nos ajustes do
+   celular): ligue por uma inbox que vai oferecer o número alternativo e permita o microfone quando o Android perguntar.
+   **O que deve acontecer:** depois da permissão, a caixa aparece e funciona.
+
+### Limites conhecidos do número alternativo
+
+- **App recém-aberto, ainda sem a lista de inboxes:** se a resposta ao atender se perder, o app pode encerrar uma ligação em
+  que o servidor não gravou o aparelho.
+- **Recusa da Meta sem `code`, de um servidor antigo:** aparece só "Não foi possível ligar por esta inbox.".
+- **Escolha interrompida, sem aviso:** se chegar uma ligação ou o app sair da frente, a caixa fecha e o app não diz nada.
+- **"Pedir autorização" interrompido, com o lead já autorizado:** se a caixa fechar antes de o servidor responder que o lead
+  já tinha autorizado, o app não avisa nem liga. O corretor toca em ligar de novo.
+
+### Anote o resultado do número alternativo
+
+| Teste | O que conferir                                            | Passou? | Hora | O que apareceu |
+| ----- | --------------------------------------------------------- | ------- | ---- | -------------- |
+| 5.0   | Inbox sem alternativo, Meta: ligar e receber              |         |      |                |
+| 5.0   | Inbox sem alternativo, ZuckZap: ligar e receber           |         |      |                |
+| 5.0   | Inbox sem alternativo: troca de rede                      |         |      |                |
+| 5.0   | Inbox sem alternativo: atender com o celular bloqueado    |         |      |                |
+| 5.1   | A caixa continua aberta por 10 s, no Android e no iPhone  |         |      |                |
+| 5.1   | Caixa 1 e o (i), no claro e no escuro                     |         |      |                |
+| 5.1   | Cancelar e tocar fora: nada enviado                       |         |      |                |
+| 5.1   | Usar número alternativo: toca uma vez, som nos dois lados |         |      |                |
+| 5.1   | Pedir autorização: chega um pedido só                     |         |      |                |
+| 5.1   | Já autorizado: liga sem caixa                             |         |      |                |
+| 5.2   | Linha principal desconectada                              |         |      |                |
+| 5.2   | Linha principal com acesso inválido                       |         |      |                |
+| 5.2   | Principal da Meta com falha que não é autorização         |         |      |                |
+| 5.3   | Alternativo da Meta: só testes automáticos                | —       | —    | —              |
+| 5.4   | Recebida pelo alternativo, app aberto                     |         |      |                |
+| 5.4   | Recebida pelo alternativo, celular bloqueado              |         |      |                |
+| 5.5   | Troca de rede: ligação feita e ligação recebida           |         |      |                |
+| 5.6   | Letra grande                                              |         |      |                |
+| 5.6   | Outro painel aberto                                       |         |      |                |
+| 5.6   | Ligação que chega e saída do app com a caixa aberta       |         |      |                |
+| 5.6   | Toque duplo                                               |         |      |                |
+| 5.6   | Pela aba "Ligações" e pelos detalhes do contato           |         |      |                |
+| 5.6   | Android: primeira ligação, com o pedido do microfone      |         |      |                |
 
 ## Onde fica cada coisa
 

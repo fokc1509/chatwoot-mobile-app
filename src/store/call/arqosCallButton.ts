@@ -1,9 +1,10 @@
-import { hasArqosMetaCalling } from '@/services/voice/arqos/arqosCallMapping';
+import { hasArqosWzzCalling } from '@/services/voice/arqos/arqosCallMapping';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import type { Conversation } from '@/types';
 
+import { canCallThroughInbox } from './arqosCallSelectors';
 import { selectArqosCallPermission } from './arqosPermissionSlice';
 import {
   selectHasActiveCall,
@@ -20,7 +21,8 @@ export const selectArqosCallButton = (
   conversation: Conversation | undefined,
 ): ArqosCallButton => {
   if (!conversation?.meta?.sender?.phoneNumber) return 'hidden';
-  if (!hasArqosMetaCalling(selectInboxById(state, conversation.inboxId))) return 'hidden';
+  const inbox = selectInboxById(state, conversation.inboxId);
+  if (!canCallThroughInbox(state, inbox)) return 'hidden';
   if (
     selectHasActiveCall(state) ||
     selectHasIncomingCall(state) ||
@@ -29,6 +31,9 @@ export const selectArqosCallButton = (
   ) {
     return 'busy';
   }
+  // Only Meta asks the contact for permission.
+  if (hasArqosWzzCalling(inbox)) return 'idle';
+  // Of the primary line, which every tap tries first; the alternate has no state here.
   // The conversation only tells how it was when the app loaded it.
   const permission =
     selectArqosCallPermission(state, Number(selectCurrentUserAccountId(state)), conversation.id) ??

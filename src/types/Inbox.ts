@@ -36,5 +36,10 @@ export type Inbox = {
     enabled?: boolean;
     defaultAgentId?: number | null;
     teamId?: number | null;
+    // The server's WebRTC converter for ZuckZap calls.
+    rtcBridge?: boolean;
+    offerAlternate?: boolean;
+    // The alternate call line.
+    secondary?: { provider?: string; enabled?: boolean; rtcBridge?: boolean } | null;
   } | null;
 };

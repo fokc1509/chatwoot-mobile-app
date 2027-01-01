@@ -12,13 +12,16 @@ jest.mock('react-native-permissions', () => ({
 }));
 jest.mock('@/store', () => ({ store: { getState: jest.fn() } }));
 
+const stateOf = (inboxes: Partial<Inbox>[]) => ({
+  auth: { user: { id: 1, account_id: 1 } },
+  arqosConverters: {},
+  inboxes: {
+    ids: inboxes.map((_, index) => index),
+    entities: Object.fromEntries(inboxes.map((inbox, index) => [index, { id: index, ...inbox }])),
+  },
+});
 const withInboxes = (...inboxes: Partial<Inbox>[]) =>
-  (store.getState as jest.Mock).mockReturnValue({
-    inboxes: {
-      ids: inboxes.map((_, index) => index),
-      entities: Object.fromEntries(inboxes.map((inbox, index) => [index, inbox])),
-    },
-  });
+  (store.getState as jest.Mock).mockReturnValue(stateOf(inboxes));
 const api = (provider: string, callingEnabled = true) =>
   ({
     channelType: INBOX_TYPES.API,
@@ -30,6 +33,14 @@ beforeEach(() => jest.clearAllMocks());
 
 test.each([
   ['an Arqos inbox that calls through Meta', api('meta')],
+  ['a wzz inbox, without waiting to know its converter', api('wzz')],
+  [
+    'an inbox whose only usable line is the secondary',
+    {
+      ...api('other'),
+      whatsappCallingConfig: { provider: 'other', secondary: { provider: 'wzz', enabled: true } },
+    } as Partial<Inbox>,
+  ],
   [
     'an inbox with upstream calls',
     { channelType: INBOX_TYPES.WHATSAPP, voiceEnabled: true } as Partial<Inbox>,
@@ -41,8 +52,9 @@ test.each([
 });
 
 test.each([
-  ['wzz', api('wzz')],
+  ['no calling', { channelType: INBOX_TYPES.API } as Partial<Inbox>],
   ['Meta calls switched off', api('meta', false)],
+  ['wzz calls switched off', api('wzz', false)],
 ])('does not ask with %s', async (_, inbox) => {
   withInboxes(inbox);
   await runCallReadiness();

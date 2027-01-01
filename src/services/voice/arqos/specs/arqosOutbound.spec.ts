@@ -34,6 +34,11 @@ describe('arqosOutboundCall', () => {
       caller: { name: 'Ana', phone: '+5511999990000' },
     });
   });
+
+  it('says when the audio goes through the converter', () => {
+    const call = { callId: 'wzz.1', accountId: 3, conversationDisplayId: 42, inboxId: 8 };
+    expect(arqosOutboundCall({ ...call, media: 'wzz' })).toMatchObject({ media: 'wzz' });
+  });
 });
 
 describe('arqosCallerOf', () => {

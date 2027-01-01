@@ -102,6 +102,22 @@ describe('root reducer', () => {
   });
 });
 
+describe('the converters of the wzz inboxes', () => {
+  it('are not saved, and are forgotten on logout', async () => {
+    await AsyncStorage.clear();
+    const { store, persistor } = await loadStore();
+    store.dispatch({
+      type: 'arqosConverters/converterKnown',
+      payload: { accountId: 1, inboxId: 8, enabled: true },
+    });
+    expect(store.getState().arqosConverters).toEqual({ '1:8': true });
+    await persistor.flush();
+    expect(await savedRoot()).not.toHaveProperty('arqosConverters');
+    store.dispatch({ type: 'auth/logout' });
+    expect(store.getState().arqosConverters).toEqual({});
+  });
+});
+
 describe('persistence of the Arqos slices', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
@@ -156,5 +172,18 @@ describe('persistence of the Arqos slices', () => {
     store.dispatch({ type: 'auth/logout' });
     expect(store.getState().ligacoes).toMatchObject({ leads: [], accessByAccount: {} });
     expect(store.getState().metaTemplates).toEqual({ byInbox: {}, empreendimentos: [] });
+  });
+});
+
+describe('the call that is reconnecting', () => {
+  it('is not saved, and is forgotten on logout', async () => {
+    await AsyncStorage.clear();
+    const { store, persistor } = await loadStore();
+    store.dispatch({ type: 'arqosReconnect/reconnectStarted', payload: 'wzz.1' });
+    expect(store.getState().arqosReconnect).toEqual({ callSid: 'wzz.1' });
+    await persistor.flush();
+    expect(await savedRoot()).not.toHaveProperty('arqosReconnect');
+    store.dispatch({ type: 'auth/logout' });
+    expect(store.getState().arqosReconnect).toEqual({ callSid: null });
   });
 });

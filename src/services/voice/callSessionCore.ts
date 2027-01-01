@@ -6,6 +6,7 @@ import {
   isArqosSystemCall,
 } from '@/store/call/arqosSystemCall';
 import { endLostOutboundCall, resetOutboundCalls } from '@/store/call/arqosOutboundActions';
+import { stopWatchingWzzCall } from '@/store/call/arqosWzzReconnect';
 import { callActions } from '@/store/call/callActions';
 import { CallService } from '@/store/call/callService';
 import {
@@ -28,6 +29,8 @@ import {
   selectIsSpeakerOn,
   selectLocalCallSid,
 } from '@/store/call/callSelectors';
+import { ArqosCallService } from '@/services/voice/arqos/arqosCallService';
+import { resetCallDebug } from '@/services/voice/callDebug';
 import { callEngine } from '@/services/voice/callEngine';
 import { callLogger } from '@/services/voice/callLogger';
 import {
@@ -349,6 +352,9 @@ const install = () => {
     if (wasSignedIn !== nowSignedIn) setNativeSignedIn(nowSignedIn);
     if (wasSignedIn && !nowSignedIn) {
       resetOutboundCalls();
+      ArqosCallService.resetRtcConfig();
+      resetCallDebug();
+      stopWatchingWzzCall();
       releaseAllMedia();
       store.dispatch(callActions.cancelPlacingCall());
       closeSession(async () => releaseAllMedia()).catch(() => {});

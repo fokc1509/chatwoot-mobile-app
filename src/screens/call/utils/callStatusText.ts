@@ -7,9 +7,15 @@ export type CallStatusFlags = {
   isConnected: boolean;
   isConnecting?: boolean;
   isIncoming?: boolean;
+  // Only ever true for a ZuckZap (`wzz`) call.
+  isReconnecting?: boolean;
 };
 
 export const callStatusText = (call: LiveCall, duration: string, flags: CallStatusFlags) => {
+  if (flags.isReconnecting) {
+    const text = i18n.t('CONVERSATION.CALLS.ARQOS.RECONNECTING');
+    return flags.isConnected ? `${text} ${duration}` : text;
+  }
   if (flags.isOnHold) return i18n.t('CONVERSATION.VOICE_WIDGET.ON_HOLD');
   if (flags.isConnected && !isAwaitingTwilioContact(call)) return duration;
   if (flags.isConnecting) return i18n.t('CONVERSATION.VOICE_WIDGET.CONNECTING');

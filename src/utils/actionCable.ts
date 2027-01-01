@@ -62,6 +62,7 @@ import { systemCall, systemEndReason } from '@/services/voice/systemCall';
 import { ARQOS_PICKUP } from '@/services/voice/arqos/arqosPickupContract';
 import { arqosCallHandlers } from '@/store/call/arqosCallHandlers';
 import { arqosCallSync } from '@/store/call/arqosCallSync';
+import { probeConverters } from '@/store/call/arqosConverter';
 import { checkOutboundPickup } from '@/store/call/arqosOutboundActions';
 import { callActions } from '@/store/call/callActions';
 import { clearActiveCall, clearLocalCall } from '@/store/call/callSlice';
@@ -119,6 +120,8 @@ class ActionCableConnector extends BaseActionCableConnector {
 
   protected onConnected() {
     arqosCallSync.syncPending(store);
+    // Those that could not be asked about offline; finding one syncs again.
+    probeConverters(store);
     checkOutboundPickup(store);
   }
 

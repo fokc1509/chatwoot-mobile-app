@@ -1,6 +1,6 @@
 import I18n from '@/i18n';
 import type { AppDispatch } from '@/store';
-import { arqosOutboundActions } from '@/store/call/arqosOutboundActions';
+import { arqosAlternateFlow } from '@/store/call/arqosAlternateFlow';
 import { showToast } from '@/utils/toastUtils';
 
 export interface StartLeadCallParams {
@@ -12,7 +12,7 @@ export interface StartLeadCallParams {
 
 /**
  * The single entry point that starts a call to a lead: through the inbox of its conversation, never
- * the phone's dialer. The call shows its own notices and screen.
+ * the phone's dialer. The call shows its own notices, dialogs and screen.
  */
 export const startLeadCall = (
   dispatch: AppDispatch,
@@ -23,8 +23,8 @@ export const startLeadCall = (
     showToast({ message: I18n.t('LIGACOES.ERRORS.NO_PHONE') });
     return;
   }
-  dispatch(
-    arqosOutboundActions.start({
+  dispatch((thunkDispatch, getState) =>
+    arqosAlternateFlow.run(thunkDispatch, getState, {
       accountId,
       conversationDisplayId: displayId,
       caller: { name: nome, phone: telefone },

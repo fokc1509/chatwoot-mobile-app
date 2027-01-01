@@ -1,5 +1,6 @@
 import type { VoiceCallProvider } from '@/types';
 
+import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import type { AudioRoute } from '@/services/voice/chatwootCalls';
 
 export type VoiceCallDirection = 'inbound' | 'outbound';
@@ -40,6 +41,10 @@ export type LiveCall = {
   systemUiFailed?: boolean;
   // Set when the Arqos server, not upstream's call API, controls the call.
   backend?: 'arqos';
+  // The audio goes through the server's converter and the app makes the offer; absent: Meta.
+  media?: 'wzz';
+  // The inbox's line that carries the call; absent: the primary.
+  line?: CallLine;
   // End of this user's turn to answer, in milliseconds.
   ringExpiresAt?: number;
   // Conversation number shown to users; conversationId is the database id.

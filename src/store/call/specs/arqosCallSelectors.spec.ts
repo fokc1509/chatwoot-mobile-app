@@ -1,10 +1,14 @@
 import type { RootState } from '@/store';
 import type { Conversation } from '@/types';
+import type { Inbox } from '@/types/Inbox';
 
 import {
   arqosDeclineLabelKey,
+  canCallThroughInbox,
   selectCallConversationId,
   selectDeclineLabelKey,
+  selectHasArqosCalling,
+  selectHasArqosCallingInbox,
   showsHoldControl,
 } from '../arqosCallSelectors';
 import type { LiveCall } from '../callTypes';
@@ -42,6 +46,57 @@ const stateWith = (conversations: Conversation[], accountId = 1) =>
       entities: Object.fromEntries(conversations.map(entry => [entry.id, entry])),
     },
   }) as unknown as RootState;
+
+describe('calling in the app', () => {
+  const inbox = (id: number, provider: string, callingEnabled = true) =>
+    ({ id, callingEnabled, whatsappCallingConfig: { provider } }) as Inbox;
+  const withInboxes = (inboxes: Inbox[], converters: Record<number, boolean> = {}) =>
+    ({
+      auth: { user: { id: 1, account_id: 1 } },
+      inboxes: {
+        ids: inboxes.map(({ id }) => id),
+        entities: Object.fromEntries(inboxes.map(entry => [entry.id, entry])),
+      },
+      arqosConverters: Object.fromEntries(
+        Object.entries(converters).map(([id, enabled]) => [`1:${id}`, enabled]),
+      ),
+    }) as unknown as RootState;
+
+  it.each<[string, Inbox, Record<number, boolean>, boolean, boolean]>([
+    ['Meta', inbox(7, 'meta'), {}, true, true],
+    ['Meta switched off', inbox(7, 'meta', false), {}, false, false],
+    ['wzz with converter', inbox(7, 'wzz'), { 7: true }, true, true],
+    ['wzz switched off', inbox(7, 'wzz', false), { 7: true }, false, false],
+    ['wzz without converter', inbox(7, 'wzz'), { 7: false }, false, true],
+    ['wzz unknown', inbox(7, 'wzz'), { 8: true }, false, true],
+    ['no calling', { id: 7 } as Inbox, { 7: true }, false, false],
+  ])('%s', (_, entry, converters, canCall, isConfigured) => {
+    const state = withInboxes([{ id: 1 } as Inbox, entry], converters);
+    expect(canCallThroughInbox(state, entry)).toBe(canCall);
+    expect(selectHasArqosCalling(state)).toBe(canCall);
+    expect(selectHasArqosCallingInbox(state)).toBe(isConfigured);
+  });
+
+  it('counts the secondary line to receive calls, but not to place one', () => {
+    const secondary = { provider: 'wzz', enabled: true };
+    const entry = {
+      ...inbox(7, 'wzz'),
+      whatsappCallingConfig: { provider: 'wzz', secondary },
+    } as Inbox;
+    const state = {
+      ...withInboxes([entry], { 7: false }),
+      arqosConverters: { '1:7': false, '1:7:secondary': true },
+    } as RootState;
+    expect(canCallThroughInbox(state, entry)).toBe(false);
+    expect(selectHasArqosCalling(state)).toBe(true);
+    expect(selectHasArqosCallingInbox(state)).toBe(true);
+  });
+
+  it('is not possible without an inbox', () => {
+    expect(canCallThroughInbox(withInboxes([]), undefined)).toBe(false);
+    expect(selectHasArqosCalling(withInboxes([], { 7: true }))).toBe(false);
+  });
+});
 
 describe('arqosDeclineLabelKey', () => {
   it.each([

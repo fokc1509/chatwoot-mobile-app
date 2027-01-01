@@ -38,6 +38,24 @@ it('keeps equal conversation numbers of two accounts apart', () => {
   expect(permission(state, 1, 43)).toBeUndefined();
 });
 
+it('keeps the lines of a conversation apart, and the primary by its old key', () => {
+  const secondary = { ...HERE, line: 'secondary' as const };
+  const permissionOf = (state: ReturnType<typeof reducer>, line?: 'primary' | 'secondary') =>
+    selectArqosCallPermission({ arqosPermissions: state } as RootState, 1, 42, line);
+
+  const state = after(
+    permissionRequested({ ...HERE, line: 'primary' }),
+    permissionUpdated({ ...secondary, status: 'approved' }),
+  );
+  expect(state).toEqual({ '1:42': 'waiting', '1:42:secondary': 'approved' });
+  expect(permissionOf(state)).toBe('waiting');
+  expect(permissionOf(state, 'primary')).toBe('waiting');
+  expect(permissionOf(state, 'secondary')).toBe('approved');
+
+  expect(reducer(state, permissionCleared(secondary))).toEqual({ '1:42': 'waiting' });
+  expect(reducer(state, permissionCleared(HERE))).toEqual({ '1:42:secondary': 'approved' });
+});
+
 it('forgets one conversation when cleared, and all of them on logout', () => {
   const other = { accountId: 1, conversationDisplayId: 43 };
   const cleared = after(

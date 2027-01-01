@@ -1,3 +1,5 @@
+import { useAppSelector } from '@/hooks';
+import { selectIsReconnecting } from '@/store/call/arqosReconnectSlice';
 import type { LiveCall } from '@/store/call/callTypes';
 
 import { callTimerStart } from '@/utils/voiceCallUtils';
@@ -10,8 +12,9 @@ export const useCallStatusText = (
   activeSince: number | undefined,
   flags: CallStatusFlags,
 ) => {
+  const isReconnecting = useAppSelector(state => selectIsReconnecting(state, call.callSid));
   const duration = useCallDuration(
     flags.isConnected ? callTimerStart(call, activeSince) : undefined,
   );
-  return callStatusText(call, duration, flags);
+  return callStatusText(call, duration, { ...flags, isReconnecting });
 };

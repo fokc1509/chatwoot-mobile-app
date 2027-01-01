@@ -41,13 +41,16 @@ jest.mock('@/store', () => {
   const { configureStore, combineReducers } = require('@reduxjs/toolkit');
   const calls = require('@/store/call/callSlice').default;
   const arqosPermissions = require('@/store/call/arqosPermissionSlice').default;
+  const arqosConverters = require('@/store/call/arqosConverterSlice').default;
   /* eslint-enable @typescript-eslint/no-require-imports */
   // The user is offline: the Arqos server rings an offline assignee anyway.
   const user = { id: 1, account_id: 1, accounts: [{ id: 1, availability: 'offline' }] };
   const reducer = combineReducers({
     calls,
     arqosPermissions,
+    arqosConverters,
     auth: (state = { user }) => state,
+    inboxes: (state = { ids: [7], entities: { 7: { id: 7 } } }) => state,
   });
   return {
     store: configureStore({
@@ -76,6 +79,7 @@ jest.mock('@/services/voice/arqos/arqosCallService', () => ({
     terminate: jest.fn(async () => {}),
     callState: jest.fn(async () => ({})),
     pending: jest.fn(async () => []),
+    rtcConfig: jest.fn(async () => ({ enabled: false })),
   },
 }));
 jest.mock('../../../modules/chatwoot-calls/src/ChatwootCallsModule', () => ({
@@ -174,10 +178,28 @@ test('a repeated incoming event does not reset an answered call', async () => {
 });
 
 test('invalid events never ring', () => {
-  incoming({ provider: 'wzz' });
   incoming({ sdp: undefined });
   incoming({ ring_seconds: 0 });
   expect(calls().calls).toEqual([]);
+});
+
+test('a wzz call rings only when its inbox has a converter', async () => {
+  incoming({ provider: 'wzz', sdp: null });
+  await settle();
+  expect(calls().calls).toEqual([]);
+  (ArqosCallService.rtcConfig as jest.Mock).mockResolvedValueOnce({
+    enabled: true,
+    iceServers: [{ urls: 'turn:x' }],
+  });
+  incoming({ provider: 'wzz', sdp: null, call_id: 'wzz.2', inbox_id: 8 });
+  await settle();
+  expect(calls().calls).toEqual([
+    expect.objectContaining({ callSid: 'wzz.2', media: 'wzz', isActive: false }),
+  ]);
+  // The server may send the pickup just after the end.
+  send('whatsapp_call.terminated', { call_id: 'wzz.2' });
+  send('whatsapp_call.accepted', { call_id: 'wzz.2' });
+  expect(calls()).toMatchObject({ calls: [], localCallSid: null });
 });
 
 test('a withdrawn ring leaves the store, then the system screen, and does not ring again', () => {
@@ -352,6 +374,9 @@ test('an answer to a permission request reaches the store', async () => {
   (ArqosCallService.connect as jest.Mock).mockResolvedValueOnce({
     kind: 'permission_required',
     inboxId: 7,
+    line: 'primary',
+    requested: true,
+    alternate: null,
   });
   await store
     .dispatch(arqosOutboundActions.start({ accountId: 1, conversationDisplayId: 42, inboxId: 7 }))
