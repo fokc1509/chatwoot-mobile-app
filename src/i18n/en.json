@@ -1091,6 +1091,112 @@
   "ARQOS_LEADS": {
     "MENU": {
       "NOVA_INTERFACE": "New interface"
+    },
+    "COLUNA": {
+      "COM_IA": "With the AI"
+    },
+    "SUBGRUPO": {
+      "LEMBRAR_DEPOIS": "Remind me later",
+      "ADIADOS": "On hold",
+      "AGUARDANDO_LANCAMENTO": "Waiting for launch",
+      "FORA_CHATWOOT": "Outside Chatwoot"
+    },
+    "ETAPA": {
+      "ATENDIMENTO": "In service",
+      "VISITA_MARCADA": "Visit scheduled",
+      "VISITOU": "Visited",
+      "PROPOSTA": "In negotiation",
+      "VENDA": "Sale",
+      "SIMULACAO": "Simulation",
+      "RESERVA": "Reservation",
+      "ANALISE_CREDITO": "Credit analysis"
+    },
+    "MOTIVO": {
+      "RESPONDER": "Reply",
+      "PRIMEIRO_CONTATO": "First contact",
+      "CONFIRMAR_VISITA": "Confirm visit",
+      "REMARCAR_VISITA": "Reschedule visit",
+      "VISITA_PASSOU": "Visit overdue",
+      "RETOMAR_CONTATO": "Follow up",
+      "VISITA_SEM_DATA": "Visit without a date",
+      "LEMBRETE": "Reminder"
+    },
+    "ESTADO": {
+      "ESPERA": "Waiting for %{tempo}",
+      "SUPERVISAO_RESPONDEU": "A supervisor replied. Talk to the lead",
+      "AGUARDA_CONTATO": "Awaiting first contact for %{tempo}",
+      "VISITA": "Visit %{quando}",
+      "VISITA_HOJE": "Visit today at %{hora}",
+      "COM_IA": "With the AI for %{tempo}",
+      "VOLTA": "Back in %{tempo}",
+      "SEM_VOLTA": "On hold, with no return date",
+      "VOLTA_VENCIDA": "Return overdue",
+      "SEM_RESPOSTA": "No reply from you for %{tempo}",
+      "VISITA_ATRASADA": "Visit was %{tempo} ago"
+    },
+    "PRAZO": {
+      "IA": "Goes back to the AI in %{tempo}",
+      "IA_VENCIDO": "Going back to the AI",
+      "SUPERVISAO": "Goes to the supervisor in %{tempo}",
+      "SUPERVISAO_VENCIDO": "Going to the supervisor"
+    },
+    "JANELA": {
+      "ABERTA": "Window open",
+      "ABERTA_ATE": "Window open · closes in %{tempo}",
+      "FECHADA": "Window closed · template only"
+    },
+    "TEMPO": {
+      "MINUTOS": "%{n} min",
+      "HORAS": "%{n} h",
+      "DIAS": {
+        "one": "%{n} day",
+        "other": "%{n} days"
+      },
+      "MENOS_DE_UM_MINUTO": "less than 1 min"
+    },
+    "DIA": {
+      "ONTEM": "yesterday",
+      "HOJE": "today",
+      "AMANHA": "tomorrow",
+      "DATA": "%{mes}/%{dia}",
+      "HORA": "%{h}:00",
+      "HORA_MINUTO": "%{h}:%{m}",
+      "SEMANA_AS": "%{semana}, %{data}, at %{hora}",
+      "HOJE_AS": "today at %{hora}",
+      "SEMANA": {
+        "DOMINGO": "Sunday",
+        "SEGUNDA": "Monday",
+        "TERCA": "Tuesday",
+        "QUARTA": "Wednesday",
+        "QUINTA": "Thursday",
+        "SEXTA": "Friday",
+        "SABADO": "Saturday"
+      }
+    },
+    "CARTAO": {
+      "SEM_CONFIRMACAO": "No confirmation",
+      "PEDIDO_PENDENTE": "Waiting for the supervisor",
+      "LEMBRAR": "Remind %{quando}",
+      "FALAR_ATE": "Contact by %{quando}",
+      "PRAZO_VENCIDO": "Deadline passed"
+    },
+    "ACAO": {
+      "AGENDAR_VISITA": "Schedule visit",
+      "CONFIRMAR_VISITA": "Confirm visit",
+      "REMARCAR_VISITA": "Reschedule visit"
+    },
+    "LEMBRAR": {
+      "QUADRO": {
+        "MANTIDO": "This lead is with you, with no checks, until %{quando}, as long as the client does not write."
+      }
+    },
+    "FICHA": {
+      "PRAZO": {
+        "ATE": "Talk to the lead by %{quando}",
+        "COBRANCA": "Open check. Answer by %{quando}",
+        "COBRANCA_VENCIDA": "The deadline to talk to the lead passed: %{quando}",
+        "VENCIDO": "The deadline to talk to the lead has passed"
+      }
     }
   },
   "COPILOT": {

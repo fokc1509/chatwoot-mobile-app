@@ -1091,6 +1091,112 @@
   "ARQOS_LEADS": {
     "MENU": {
       "NOVA_INTERFACE": "Nova interface"
+    },
+    "COLUNA": {
+      "COM_IA": "Com a IA"
+    },
+    "SUBGRUPO": {
+      "LEMBRAR_DEPOIS": "Lembrar depois",
+      "ADIADOS": "Em espera",
+      "AGUARDANDO_LANCAMENTO": "Aguardando lançamento",
+      "FORA_CHATWOOT": "Fora do Chatwoot"
+    },
+    "ETAPA": {
+      "ATENDIMENTO": "Em atendimento",
+      "VISITA_MARCADA": "Visita marcada",
+      "VISITOU": "Visitou",
+      "PROPOSTA": "Em negociação",
+      "VENDA": "Venda",
+      "SIMULACAO": "Simulação",
+      "RESERVA": "Reserva",
+      "ANALISE_CREDITO": "Análise de crédito"
+    },
+    "MOTIVO": {
+      "RESPONDER": "Responder",
+      "PRIMEIRO_CONTATO": "Primeiro contato",
+      "CONFIRMAR_VISITA": "Confirmar visita",
+      "REMARCAR_VISITA": "Remarcar visita",
+      "VISITA_PASSOU": "Visita vencida",
+      "RETOMAR_CONTATO": "Retomar contato",
+      "VISITA_SEM_DATA": "Visita sem data",
+      "LEMBRETE": "Lembrete"
+    },
+    "ESTADO": {
+      "ESPERA": "Espera há %{tempo}",
+      "SUPERVISAO_RESPONDEU": "A supervisão respondeu. Fale com o lead",
+      "AGUARDA_CONTATO": "Aguarda contato há %{tempo}",
+      "VISITA": "Visita %{quando}",
+      "VISITA_HOJE": "Visita hoje às %{hora}",
+      "COM_IA": "Com a IA há %{tempo}",
+      "VOLTA": "Volta em %{tempo}",
+      "SEM_VOLTA": "Em espera, sem data de volta",
+      "VOLTA_VENCIDA": "Volta vencida",
+      "SEM_RESPOSTA": "Sem resposta sua há %{tempo}",
+      "VISITA_ATRASADA": "Visita há %{tempo}"
+    },
+    "PRAZO": {
+      "IA": "Volta para a IA em %{tempo}",
+      "IA_VENCIDO": "Voltando para a IA",
+      "SUPERVISAO": "Vai à supervisão em %{tempo}",
+      "SUPERVISAO_VENCIDO": "Indo à supervisão"
+    },
+    "JANELA": {
+      "ABERTA": "Janela aberta",
+      "ABERTA_ATE": "Janela aberta · fecha em %{tempo}",
+      "FECHADA": "Janela fechada · só template"
+    },
+    "TEMPO": {
+      "MINUTOS": "%{n} min",
+      "HORAS": "%{n} h",
+      "DIAS": {
+        "one": "%{n} dia",
+        "other": "%{n} dias"
+      },
+      "MENOS_DE_UM_MINUTO": "menos de 1 min"
+    },
+    "DIA": {
+      "ONTEM": "ontem",
+      "HOJE": "hoje",
+      "AMANHA": "amanhã",
+      "DATA": "%{dia}/%{mes}",
+      "HORA": "%{h}h",
+      "HORA_MINUTO": "%{h}h%{m}",
+      "SEMANA_AS": "%{semana}, %{data}, às %{hora}",
+      "HOJE_AS": "hoje, às %{hora}",
+      "SEMANA": {
+        "DOMINGO": "domingo",
+        "SEGUNDA": "segunda",
+        "TERCA": "terça",
+        "QUARTA": "quarta",
+        "QUINTA": "quinta",
+        "SEXTA": "sexta",
+        "SABADO": "sábado"
+      }
+    },
+    "CARTAO": {
+      "SEM_CONFIRMACAO": "Sem confirmação",
+      "PEDIDO_PENDENTE": "Aguardando a supervisão",
+      "LEMBRAR": "Lembrar %{quando}",
+      "FALAR_ATE": "Falar até %{quando}",
+      "PRAZO_VENCIDO": "Prazo vencido"
+    },
+    "ACAO": {
+      "AGENDAR_VISITA": "Agendar visita",
+      "CONFIRMAR_VISITA": "Confirmar visita",
+      "REMARCAR_VISITA": "Remarcar visita"
+    },
+    "LEMBRAR": {
+      "QUADRO": {
+        "MANTIDO": "Este lead está com você, sem cobrança, até %{quando}, enquanto o cliente não escrever."
+      }
+    },
+    "FICHA": {
+      "PRAZO": {
+        "ATE": "Fale com o lead até %{quando}",
+        "COBRANCA": "Cobrança aberta. Responda até %{quando}",
+        "COBRANCA_VENCIDA": "O prazo para falar com o lead venceu %{quando}",
+        "VENCIDO": "O prazo para falar com o lead venceu"
+      }
     }
   },
   "COPILOT": {
