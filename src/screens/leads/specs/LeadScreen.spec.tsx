@@ -16,6 +16,7 @@ import {
   View,
   type AppStateStatus,
 } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { RefsProvider } from '@/context';
@@ -31,7 +32,7 @@ import { apiService } from '@/services/APIService';
 import arqosInterfaceReducer from '@/store/arqos-interface/arqosInterfaceSlice';
 import assignableAgentReducer from '@/store/assignable-agent/assignableAgentSlice';
 import authReducer from '@/store/auth/authSlice';
-import contactReducer from '@/store/contact/contactSlice';
+import contactReducer, { updateContact } from '@/store/contact/contactSlice';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import conversationReducer, {
   addConversation,
@@ -49,6 +50,7 @@ import macroReducer from '@/store/macro/macroSlice';
 import { metaTemplateActions } from '@/store/meta-template/metaTemplateActions';
 import metaTemplateReducer from '@/store/meta-template/metaTemplateSlice';
 import notificationReducer from '@/store/notification/notificationSlice';
+import type { Contact } from '@/types';
 import { transformConversation, transformInbox } from '@/utils/camelCaseKeys';
 import { showToast } from '@/utils/toastUtils';
 
@@ -70,21 +72,37 @@ jest.mock('react-native-reanimated', () => {
 });
 jest.mock('@/utils', () => ({ useSideTabBarLayout: () => null }));
 jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: 'Roda' }));
+type FolhaProps = { children: React.ReactNode; onPresent: () => void; onDismiss: () => void };
+/** `presa`: open when its component went away, which leaves it on the screen in iOS. */
+const mockFolha: { subindo: boolean; presa: boolean; chegou?: () => void } = {
+  subindo: false,
+  presa: false,
+};
 jest.mock('@/components-next/common/sheet/Sheet', () => {
-  const { forwardRef, useImperativeHandle, useState } = jest.requireActual<typeof React>('react');
-  const Sheet = forwardRef(
-    ({ children, onDismiss }: { children: React.ReactNode; onDismiss: () => void }, ref) => {
-      const [aberta, setAberta] = useState(false);
-      useImperativeHandle(ref, () => ({
-        present: () => setAberta(true),
-        dismiss: () => {
-          setAberta(false);
-          onDismiss();
-        },
-      }));
-      return aberta ? children : null;
-    },
-  );
+  const { forwardRef, useEffect, useImperativeHandle, useRef, useState } =
+    jest.requireActual<typeof React>('react');
+  const Sheet = forwardRef(({ children, onPresent, onDismiss }: FolhaProps, ref) => {
+    const [aberta, setAberta] = useState(false);
+    const naTela = useRef(false);
+    // Like the one of iOS, ignores the request to close while it rises.
+    const dismiss = () => {
+      if (mockFolha.subindo) return;
+      naTela.current = false;
+      setAberta(false);
+      onDismiss();
+    };
+    mockFolha.chegou = () => {
+      mockFolha.subindo = false;
+      onPresent();
+    };
+    const present = () => {
+      naTela.current = true;
+      setAberta(true);
+    };
+    useImperativeHandle(ref, () => ({ present, dismiss }));
+    useEffect(() => () => void (mockFolha.presa = naTela.current), []);
+    return aberta ? children : null;
+  });
   return { Sheet };
 });
 jest.mock('@/screens/chat-screen/ChatScreen', () => {
@@ -325,6 +343,10 @@ const Envio = () => {
 };
 const rotas = () => navegacao.getRootState().routes.map(({ name }) => name);
 
+const MEDIDAS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, right: 0, bottom: 34, left: 0 },
+};
 const abrir = async (
   oLead: Lead,
   {
@@ -358,21 +380,23 @@ const abrir = async (
   await act(async () => {
     tree = create(
       <RefsProvider>
-        <AttendanceFlowProvider>
-          <LembreteProvider>
-            <NavigationContainer
-              ref={navegacao}
-              initialState={{ routes: [...embaixo.map(name => ({ name })), aberta] }}>
-              <Raiz.Navigator screenOptions={{ headerShown: false }}>
-                <Raiz.Screen name="Tab" component={Inicio} />
-                <Raiz.Screen name="ChatScreen" component={ConversationRoute as never} />
-                <Raiz.Screen name="ContactDetails" component={Outra} />
-                <Raiz.Screen name="MetaTemplatePicker" component={Outra} />
-                <Raiz.Screen name="MetaTemplateFill" component={Envio} />
-              </Raiz.Navigator>
-            </NavigationContainer>
-          </LembreteProvider>
-        </AttendanceFlowProvider>
+        <SafeAreaProvider initialMetrics={MEDIDAS}>
+          <NavigationContainer
+            ref={navegacao}
+            initialState={{ routes: [...embaixo.map(name => ({ name })), aberta] }}>
+            <AttendanceFlowProvider>
+              <LembreteProvider>
+                <Raiz.Navigator screenOptions={{ headerShown: false }}>
+                  <Raiz.Screen name="Tab" component={Inicio} />
+                  <Raiz.Screen name="ChatScreen" component={ConversationRoute as never} />
+                  <Raiz.Screen name="ContactDetails" component={Outra} />
+                  <Raiz.Screen name="MetaTemplatePicker" component={Outra} />
+                  <Raiz.Screen name="MetaTemplateFill" component={Envio} />
+                </Raiz.Navigator>
+              </LembreteProvider>
+            </AttendanceFlowProvider>
+          </NavigationContainer>
+        </SafeAreaProvider>
       </RefsProvider>,
     );
   });
@@ -424,6 +448,7 @@ beforeEach(() => {
   AppState.currentState = 'active';
   mockBotao = { isVisible: true, isBusy: false, isApproved: false };
   mockTecladoAberto = false;
+  Object.assign(mockFolha, { subindo: false, presa: false });
   mockMontagens.splice(0);
   pedidos = [];
   respostas = {
@@ -880,6 +905,45 @@ describe('a saída guardada de uma tela que já não está', () => {
   });
 });
 
+describe('"Mais ações" aberta quando a tela muda', () => {
+  const abrirFolha = async () => {
+    await abrir(lead());
+    await fazer(() => chegarLeads(lead(), lead({ id: 21, display_id: 21, nome: 'Rui Prado' })));
+    await tocar('Mais ações');
+    expect(rotulos()).toContain('Descartar');
+  };
+  const mudancas: [string, () => unknown][] = [
+    [
+      'um push abre outro lead na mesma rota',
+      () => navegacao.navigate('ChatScreen', { conversationId: 21 }),
+    ],
+    ['a conta muda', () => mockStore.dispatch({ type: 'test/conta' })],
+    ['a tela sai', () => navegacao.goBack()],
+    ['outra tela vem por cima', () => navegacao.dispatch(StackActions.push('ContactDetails'))],
+    [
+      'a conversa deixa de ser dele',
+      () => mockStore.dispatch(updateConversation(transformConversation(conversa(de(null))))),
+    ],
+  ];
+
+  it.each(mudancas)('fecha: %s', async (_, mudou) => {
+    await abrirFolha();
+    await fazer(() => void mudou());
+    expect(rotulos()).not.toContain('Descartar');
+    expect(mockFolha.presa).toBe(false);
+    expect(mockAbrirFluxo).not.toHaveBeenCalled();
+  });
+
+  it.each(mudancas)('fecha ao terminar de subir: %s', async (_, mudou) => {
+    mockFolha.subindo = true;
+    await abrirFolha();
+    await fazer(() => void mudou());
+    expect(rotulos()).toContain('Descartar');
+    await fazer(() => mockFolha.chegou!());
+    expect(rotulos()).not.toContain('Descartar');
+  });
+});
+
 describe('ações que tiram o lead', () => {
   const DEVOLVIDO = 'Lead devolvido para a IA';
   const DESCARTADO = 'Lead descartado';
@@ -1129,6 +1193,46 @@ describe('cópia da conversa na memória', () => {
     await abrir(lead(), { naLoja: null });
     expect(buscas()).toBe(1);
     expect(textos()).toContain('mensagens');
+  });
+});
+
+describe('contato na memória', () => {
+  const MUDADO = 'novo@exemplo.com';
+  const comEmail = (email: string) =>
+    conversa({ meta: { ...conversa().meta, sender: { id: 1, email } } });
+  const contato = (email: string) =>
+    fazer(() => void mockStore.dispatch(updateContact({ id: 1, email } as Contact)));
+
+  it('a cópia da conversa não desfaz o que um aviso de contato mudou', async () => {
+    respostas['conversations/20'] = new Promise(() => {});
+    await abrir(lead());
+    await contato(MUDADO);
+    await lista(COM_IA);
+    await contato(MUDADO);
+    await fazer(() => chegarLeads(lead()));
+    await fazer(() => navegacao.navigate('ChatScreen', { conversationId: 20 }));
+    await act(async () => void (await jest.advanceTimersByTimeAsync(50)));
+    await tocar('Ficha');
+    expect(textos()).toContain(MUDADO);
+  });
+
+  it('a conversa recarregada atualiza o contato guardado de outro dia', async () => {
+    let responder!: (corpo: object) => void;
+    respostas['conversations/20'] = new Promise(resolve => (responder = resolve));
+    await abrir(lead());
+    await contato('antigo@exemplo.com');
+    await tocar('Ficha');
+    expect(textos()).toContain('antigo@exemplo.com');
+    await fazer(() => responder(comEmail(MUDADO)));
+    expect(textos()).toContain(MUDADO);
+  });
+
+  it('também quando a cópia era do corretor anterior', async () => {
+    respostas['conversations/20'] = comEmail(MUDADO);
+    await abrir(lead({ em_corrida: true }), { naLoja: conversa(de(8)) });
+    await tocar('Ficha');
+    expect(textos()).toContain(MUDADO);
+    expect(mockStore.getState().contacts.entities[1]?.email).toBe(MUDADO);
   });
 });
 

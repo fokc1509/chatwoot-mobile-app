@@ -1,6 +1,6 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useNavigation } from '@react-navigation/native';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -13,7 +13,6 @@ import {
 import { useKeyboardState } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { SheetRef } from '@/components-next/common/sheet/Sheet';
 import { ChatRefsProvider, ChatWindowProvider, useChatWindowContext } from '@/context';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import i18n from '@/i18n';
@@ -50,11 +49,12 @@ import { useSideTabBarLayout } from '@/utils';
 import { showToast } from '@/utils/toastUtils';
 
 import { EtapaFaixa } from './components/EtapaFaixa';
-import { LeadAcoesSheet } from './components/LeadAcoesSheet';
+import { useLeadAcoes } from './components/LeadAcoesSheet';
 import { LeadFicha } from './components/LeadFicha';
 import { LeadHeader } from './components/LeadHeader';
 import { LeadResumoIA } from './components/LeadResumoIA';
 import { LeadTabs, type AbaDoLead } from './components/LeadTabs';
+import { useContatoDaConversa } from './useContatoDaConversa';
 import { useRelogio } from './useRelogio';
 import { useSairDoLead } from './useSairDoLead';
 import { janelaDeResposta } from './viewModel/janela';
@@ -260,6 +260,7 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
   const userId = useAppSelector(selectUserId);
   const { conversationId, messageId } = params;
   const { conversation, error, fetching, retry } = useConversationFetch(params);
+  useContatoDaConversa(conversation);
   const [semAcordo, setSemAcordo] = useState(false);
   const [tentativa, setTentativa] = useState(0);
 
@@ -282,7 +283,6 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
   const passou = parada && (comOutro || lead.em_corrida);
   // The answer closes the screen without a notice; if it fails, the notice is given then.
   const esperaResposta = passou && tirando;
-  const acoes = useRef<SheetRef>(null);
   const ativa = !!conversation && !parada;
   const ativaId = ativa ? conversationId : null;
 
@@ -335,10 +335,15 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
     };
   }, [ativaId, dispatch]);
 
+  // The sheet is above this screen, which may go away or show another lead with it open.
+  const fluxo = useAttendanceFlow();
+  const { open: abrirFolha, close: fecharFolha } = useLeadAcoes();
+  useFocusEffect(useCallback(() => (ativa ? fecharFolha : undefined), [ativa, fecharFolha]));
+
   const voltar = () => sair();
   const abrirAcoes = () => {
     Keyboard.dismiss();
-    acoes.current?.present();
+    abrirFolha(conversationId, fluxo);
   };
   const falhou = semAcordo || (pediu && !conversation && !fetching && !!error);
   const tentar = () => (conversation ? setTentativa(atual => atual + 1) : retry());
@@ -356,7 +361,6 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
       {ativa ? (
         <ChatWindowProvider conversationId={conversationId} messageId={messageId}>
           <LeadAtivo lead={lead} conversa={conversation} agora={agora} teclado={teclado} />
-          <LeadAcoesSheet ref={acoes} lead={lead} />
         </ChatWindowProvider>
       ) : falhou ? (
         <NaoAbriu onTentar={tentar} onVoltar={voltar} />

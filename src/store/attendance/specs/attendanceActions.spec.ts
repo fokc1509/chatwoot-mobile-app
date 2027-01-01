@@ -5,7 +5,7 @@ import { ConversationService } from '@/store/conversation/conversationService';
 import conversationReducer, { addConversation } from '@/store/conversation/conversationSlice';
 import type { Conversation } from '@/types/Conversation';
 import { attendanceActions, narrowAttendanceError } from '../attendanceActions';
-import { buildSwitchToIaBody } from '../attendanceRules';
+import { buildDiscardBody, buildSwitchToIaBody } from '../attendanceRules';
 import { AttendanceService } from '../attendanceService';
 import type { AttendanceStatus } from '../attendanceTypes';
 
@@ -374,6 +374,24 @@ describe('attendanceActions', () => {
       expect(await refreshed({ novaInterface: true })).toBe(false);
       expect(await refreshed({})).toBe(true);
       expect(await refreshed({ novaInterface: true, body })).toBe(true);
+    });
+
+    it.each([
+      ['discarded', true, true, false],
+      ['whose discard was only asked for', false, true, true],
+      ['discarded in the old interface', true, false, true],
+    ])('reading again a lead %s', async (_, direct, novaInterface, again) => {
+      mockedService.action.mockResolvedValue({ pedidoEnviado: false });
+      const { store, dispatched } = setupStore();
+      const discard = { bucket: 'descartado' as const, motivo: 'sem perfil', direct };
+      await store.dispatch(
+        attendanceActions.runAttendanceAction({
+          conversationId: 42,
+          body: buildDiscardBody(discard),
+          novaInterface,
+        }),
+      );
+      expect(types(dispatched).includes(REFRESH)).toBe(again);
     });
 
     it('rejects a 403 with the server message and does not log out', async () => {

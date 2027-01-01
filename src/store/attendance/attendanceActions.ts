@@ -179,8 +179,8 @@ export const attendanceActions = {
         if (isCanceledError(error)) throw error;
         return rejectWithValue(toAttendanceError(error, novaInterface));
       }
-      // The server refuses the broker a lead just handed to the IA.
-      const unreadable = novaInterface && body.action_type === 'switch_to_ia';
+      // The server refuses the broker a lead just handed to the IA, or discarded.
+      const unreadable = novaInterface && ['switch_to_ia', 'discard'].includes(body.action_type);
       if (!unreadable && signedInUser(getState()) === user) {
         dispatch(refreshConversation(conversationId));
       }

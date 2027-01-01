@@ -45,6 +45,7 @@ jest.mock('@/theme/useTailwind', () => ({
 }));
 jest.mock('../AgendarVisitaModal', () => ({ AgendarVisitaModal: 'AgendarVisitaModal' }));
 jest.mock('../DiscardModal', () => ({ DiscardModal: 'DiscardModal' }));
+let mockUser: object | null = null;
 let mockStore: ReturnType<typeof makeStore>;
 jest.mock('react-redux', () => ({ useStore: () => mockStore }));
 jest.mock('@/hooks', () => ({
@@ -52,7 +53,7 @@ jest.mock('@/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) => selector(mockStore.getState()),
 }));
 jest.mock('@/store/auth/authSelectors', () => ({
-  selectUser: () => null,
+  selectUser: () => mockUser,
   selectCurrentUserAccountId: () => 1,
 }));
 
@@ -914,5 +915,38 @@ describe('AttendanceFlowProvider in the new interface', () => {
     mockStore.dispatch(setPreference({ key: interfaceKey(mockStore.getState())!, on: false }));
     await moveToIa();
     expect(ConversationService.fetchConversation).toHaveBeenCalledWith(7);
+  });
+
+  afterEach(() => void (mockUser = null));
+  const ADMIN = { id: 7, accounts: [{ id: 1, role: 'administrator' }] };
+  it.each([
+    ['a lead discarded by a button is not read again either', ADMIN, true, 0],
+    // By the action and by the click.
+    ['one whose discard was only asked for is', null, true, 2],
+    ['and so is the one discarded in the old interface', ADMIN, false, 2],
+  ])('%s', async (_, user, nova, reads) => {
+    mockUser = user;
+    await act(async () =>
+      tree.update(
+        <AttendanceFlowProvider>
+          <Probe />
+        </AttendanceFlowProvider>,
+      ),
+    );
+    (ConversationService.fetchConversation as jest.Mock).mockClear();
+    mockStore.dispatch(setPreference({ key: interfaceKey(mockStore.getState())!, on: nova }));
+    post.mockResolvedValue({ data: '' });
+    const replay = { item: { title: 'Descartar', value: 'descartar', frame: 'x' }, messageId: 5 };
+    await open('discard', { conversationId: 7, replayClick: replay });
+    await act(async () =>
+      tree.root.findByType('DiscardModal' as never).props.onSubmit({
+        step: 2,
+        bucket: 'descartado',
+        motivoKey: 'OUTRO',
+        outroText: 'sem perfil',
+      }),
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(ConversationService.fetchConversation).toHaveBeenCalledTimes(reads);
   });
 });

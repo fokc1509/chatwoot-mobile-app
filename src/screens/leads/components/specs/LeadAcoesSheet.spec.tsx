@@ -1,9 +1,9 @@
+import { NavigationContainerRefContext } from '@react-navigation/native';
 import { configureStore } from '@reduxjs/toolkit';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { SheetRef } from '@/components-next/common/sheet/Sheet';
 import { apiService } from '@/services/APIService';
 import conversationReducer from '@/store/conversation/conversationSlice';
 import { fetchLeads } from '@/store/lead/leadActions';
@@ -12,7 +12,7 @@ import leadReducer from '@/store/lead/leadSlice';
 import type { Lead } from '@/store/lead/leadTypes';
 import { showToast } from '@/utils/toastUtils';
 
-import { LeadAcoesSheet } from '../LeadAcoesSheet';
+import { LeadAcoesProvider, useLeadAcoes, type LeadAcoesApi } from '../LeadAcoesSheet';
 
 jest.mock('@/services/APIService', () => ({ apiService: { get: jest.fn(), post: jest.fn() } }));
 jest.mock('@/utils/toastUtils', () => ({ showToast: jest.fn() }));
@@ -22,16 +22,16 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: jest.fn(),
 }));
 jest.mock('@/components-next/common/sheet/Sheet', () => ({ Sheet: 'Sheet' }));
-const mockFluxo = jest.fn();
-jest.mock('@/screens/chat-screen/components/attendance/AttendanceFlowHost', () => ({
-  useAttendanceFlow: () => ({ open: mockFluxo }),
-}));
-const mockLembrete = jest.fn();
-jest.mock('../LembreteHost', () => ({ useLembrete: () => ({ open: mockLembrete }) }));
-
 let mockStore: ReturnType<typeof criarStore>;
 jest.mock('react-redux', () => ({ useStore: () => mockStore }));
-jest.mock('@/hooks', () => ({ useAppDispatch: () => mockStore.dispatch }));
+jest.mock('@/hooks', () => {
+  const { useSyncExternalStore } = jest.requireActual<typeof React>('react');
+  return {
+    useAppDispatch: () => mockStore.dispatch,
+    useAppSelector: (selector: (state: unknown) => unknown) =>
+      useSyncExternalStore(mockStore.subscribe, () => selector(mockStore.getState())),
+  };
+});
 
 type Pessoa = { id: number; account_id: number };
 const criarStore = () =>
@@ -56,14 +56,34 @@ const naLista = (...leads: Lead[]) =>
 let tree: ReactTestRenderer;
 const present = jest.fn();
 const dismiss = jest.fn();
-const ref = React.createRef<SheetRef>();
-const montar = (oLead = lead()) =>
-  act(async () => {
-    tree = create(<LeadAcoesSheet ref={ref} lead={oLead} />, {
-      createNodeMock: ({ type }) =>
-        (type as unknown) === 'Sheet' ? { present, dismiss, resize: jest.fn() } : null,
-    });
+const fluxo = jest.fn();
+const lembrar = jest.fn();
+let api: LeadAcoesApi;
+const Probe = () => {
+  api = useLeadAcoes();
+  return null;
+};
+/** What is on the screen, from the bottom up. */
+let rotas: object[];
+const navegacao = { getRootState: () => ({ routes: rotas }) };
+const abrir = (displayId = 20) => act(async () => api.open(displayId, { open: fluxo }));
+const montar = async (oLead = lead()) => {
+  await act(async () => naLista(oLead));
+  await act(async () => {
+    tree = create(
+      <NavigationContainerRefContext.Provider value={navegacao as never}>
+        <LeadAcoesProvider abrirLembrete={lembrar}>
+          <Probe />
+        </LeadAcoesProvider>
+      </NavigationContainerRefContext.Provider>,
+      {
+        createNodeMock: ({ type }) =>
+          (type as unknown) === 'Sheet' ? { present, dismiss, resize: jest.fn() } : null,
+      },
+    );
   });
+  await abrir();
+};
 const folha = () => tree.root.findByType('Sheet' as never).props;
 const linhas = () =>
   tree.root.findAll(
@@ -73,7 +93,9 @@ const linhas = () =>
 const rotulo = (no: ReturnType<typeof linhas>[number]) => no.findByType(Text).props.children;
 const linha = (texto: string) => linhas().find(no => rotulo(no) === texto)!;
 const tocar = (texto: string) => act(async () => linha(texto).props.onPress());
+const subiu = () => act(async () => folha().onPresent());
 const fechou = () => act(async () => folha().onDismiss());
+const sair = () => act(async () => api.close());
 const avisos = () => (showToast as jest.Mock).mock.calls.map(([{ message }]) => message);
 const adiado = () => {
   let resolver!: (valor?: unknown) => void;
@@ -89,6 +111,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   (useWindowDimensions as jest.Mock).mockReturnValue(TELA);
   mockStore = criarStore();
+  rotas = [{ name: 'Tab' }, { name: 'ChatScreen', params: { conversationId: 20 } }];
   (apiService.post as jest.Mock).mockResolvedValue({
     data: { payload: { conversation_id: 20, current_status: 'open', snoozed_until: null } },
   });
@@ -123,15 +146,15 @@ describe('só age depois de fechada', () => {
     ['Aguardar lançamento', 'aguardar', {}],
     ['Passar à IA', 'ia', {}],
     ['Descartar', 'discard', {}],
-  ])('%s abre o fluxo %s', async (texto, fluxo, extra) => {
+  ])('%s abre o fluxo %s', async (texto, qual, extra) => {
     await montar(lead(extra));
     await tocar(texto);
     expect(dismiss).toHaveBeenCalledTimes(1);
-    expect(mockFluxo).not.toHaveBeenCalled();
+    expect(fluxo).not.toHaveBeenCalled();
 
     await fechou();
-    expect(mockFluxo.mock.calls).toEqual([[fluxo, { conversationId: 20 }]]);
-    expect(mockLembrete).not.toHaveBeenCalled();
+    expect(fluxo.mock.calls).toEqual([[qual, { conversationId: 20 }]]);
+    expect(lembrar).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -140,10 +163,10 @@ describe('só age depois de fechada', () => {
   ])('%s abre a folha do lembrete', async (texto, lembrete) => {
     await montar(lead({ lembrete }));
     await tocar(texto);
-    expect(mockLembrete).not.toHaveBeenCalled();
+    expect(lembrar).not.toHaveBeenCalled();
     await fechou();
-    expect(mockLembrete.mock.calls).toEqual([[20]]);
-    expect(mockFluxo).not.toHaveBeenCalled();
+    expect(lembrar.mock.calls).toEqual([[20]]);
+    expect(fluxo).not.toHaveBeenCalled();
   });
 
   it('a mesma ação tocada duas vezes abre uma vez', async () => {
@@ -152,34 +175,105 @@ describe('só age depois de fechada', () => {
     await tocar('Passar à IA');
     await fechou();
     await fechou();
-    expect(mockFluxo).toHaveBeenCalledTimes(1);
+    expect(fluxo).toHaveBeenCalledTimes(1);
   });
 
   it('fechada sem escolha, não faz nada', async () => {
     await montar();
     await fechou();
-    expect(mockFluxo).not.toHaveBeenCalled();
+    expect(fluxo).not.toHaveBeenCalled();
   });
 
   // While the sheet rises, iOS ignores the request to close it.
   it('tocada enquanto sobe, fecha quando termina de subir', async () => {
     await montar();
     await tocar('Agendar visita');
-    await act(async () => folha().onPresent());
+    await subiu();
     expect(dismiss).toHaveBeenCalledTimes(2);
     await fechou();
-    expect(mockFluxo).toHaveBeenCalledTimes(1);
+    expect(fluxo).toHaveBeenCalledTimes(1);
 
-    await act(async () => folha().onPresent());
+    await abrir();
+    await subiu();
     expect(dismiss).toHaveBeenCalledTimes(2);
   });
 
   it('a escolha que ficou sem fechar não vale na abertura seguinte', async () => {
     await montar();
     await tocar('Descartar');
-    await act(async () => folha().onWillPresent());
+    await abrir();
     await fechou();
-    expect(mockFluxo).not.toHaveBeenCalled();
+    expect(fluxo).not.toHaveBeenCalled();
+  });
+});
+
+it('só existe depois de aberta pela primeira vez', async () => {
+  await act(async () => {
+    tree = create(
+      <LeadAcoesProvider abrirLembrete={lembrar}>
+        <Probe />
+      </LeadAcoesProvider>,
+    );
+  });
+  expect(tree.toJSON()).toBeNull();
+  await sair();
+  expect(dismiss).not.toHaveBeenCalled();
+});
+
+it('segue o lead da lista enquanto está aberta', async () => {
+  await montar();
+  await act(async () => naLista(ADIADO));
+  expect(linhas().map(rotulo)).toContain('Reabrir');
+});
+
+it('as linhas ficam se o lead sai da lista, mas não servem a outro', async () => {
+  await montar();
+  await act(async () => naLista());
+  expect(linhas()).not.toHaveLength(0);
+  await abrir(21);
+  expect(linhas()).toHaveLength(0);
+});
+
+// The screen of the lead is gone, or a push shows another one in its place.
+describe('quando a tela do lead sai', () => {
+  it('fecha, e o que se tocou não acontece', async () => {
+    await montar();
+    await subiu();
+    await tocar('Descartar');
+    dismiss.mockClear();
+    await sair();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    await tocar('Passar à IA');
+    await fechou();
+    expect(fluxo).not.toHaveBeenCalled();
+  });
+
+  it('enquanto ainda sobe, fecha quando termina de subir', async () => {
+    await montar();
+    await sair();
+    dismiss.mockClear();
+    await subiu();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('aberta para o lead seguinte antes de descer, vale para ele', async () => {
+    await montar();
+    await sair();
+    await act(async () => naLista(lead({ display_id: 21 })));
+    await abrir(21);
+    dismiss.mockClear();
+    await subiu();
+    expect(dismiss).not.toHaveBeenCalled();
+    await tocar('Agendar visita');
+    await fechou();
+    expect(fluxo.mock.calls).toEqual([['agendar', { conversationId: 21 }]]);
+  });
+
+  it('já fechada, não pede para fechar de novo', async () => {
+    await montar();
+    await fechou();
+    await sair();
+    expect(dismiss).not.toHaveBeenCalled();
   });
 });
 
@@ -206,13 +300,13 @@ describe('altura', () => {
 
 describe('reabrir', () => {
   const reabrir = async () => {
+    await abrir();
     await tocar('Reabrir');
     await fechou();
   };
   const pedidos = () => (apiService.post as jest.Mock).mock.calls;
 
   it('abre a conversa e avisa o que a lista diz', async () => {
-    naLista(ADIADO);
     recarregar.mockImplementation(async (refletiu: () => boolean) => {
       expect(refletiu()).toBe(false);
       naLista(lead());
@@ -225,7 +319,7 @@ describe('reabrir', () => {
       ['conversations/20/toggle_status', { status: 'open', snoozed_until: null }],
     ]);
     expect(avisos()).toEqual(['Atendimento reaberto']);
-    expect(mockFluxo).not.toHaveBeenCalled();
+    expect(fluxo).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -234,14 +328,12 @@ describe('reabrir', () => {
   ])('%s, mas ainda adiado na lista: não confirma', async (_, preparar) => {
     preparar();
     // By the state: the deadline alone may move it out of "Parados".
-    naLista(lead({ coluna: 'precisam', parado_em: 'adiados' }));
-    await montar(ADIADO);
+    await montar(lead({ coluna: 'precisam', parado_em: 'adiados' }));
     await reabrir();
     expect(avisos()).toEqual(['Não foi possível confirmar a reabertura. Tente de novo.']);
   });
 
   it('um segundo toque enquanto reabre não faz nada, e depois volta a valer', async () => {
-    naLista(ADIADO);
     const lista = adiado();
     recarregar.mockReturnValue(lista.promessa);
     await montar(ADIADO);
@@ -258,30 +350,60 @@ describe('reabrir', () => {
     expect(pedidos()).toHaveLength(2);
   });
 
-  it('as outras ações seguem valendo enquanto reabre', async () => {
-    naLista(ADIADO);
+  it('enquanto um reabre, outro lead também pode ser reaberto', async () => {
     recarregar.mockReturnValue(new Promise(() => {}));
     await montar(ADIADO);
     await reabrir();
+    await act(async () => naLista(ADIADO, { ...ADIADO, display_id: 21 }));
+    await abrir(21);
+    await tocar('Reabrir');
+    await fechou();
+    expect(pedidos().map(([url]) => url)).toEqual([
+      'conversations/20/toggle_status',
+      'conversations/21/toggle_status',
+    ]);
+  });
+
+  it('as outras ações seguem valendo enquanto reabre', async () => {
+    recarregar.mockReturnValue(new Promise(() => {}));
+    await montar(ADIADO);
+    await reabrir();
+    await abrir();
     await tocar('Agendar visita');
     await fechou();
-    expect(mockFluxo).toHaveBeenCalledTimes(1);
+    expect(fluxo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['com outro lead na tela, não diz nada', { conversationId: 21 }, 0],
+    ['com a ficha do contato por cima da conversa do lead, avisa', { conversationId: '20' }, 1],
+    ['de volta à lista, avisa', null, 1],
+  ])('%s', async (_, params, total) => {
+    await montar(ADIADO);
+    recarregar.mockImplementation(async () => {
+      rotas = [{ name: 'Tab' }];
+      if (params) rotas.push({ name: 'ChatScreen', params }, { name: 'ContactDetails' });
+      naLista(lead());
+    });
+    await reabrir();
+    expect(avisos()).toHaveLength(total);
   });
 
   it('se o lead saiu da lista, não diz que reabriu', async () => {
-    naLista();
+    recarregar.mockImplementation(async () => naLista());
     await montar(ADIADO);
     await reabrir();
     expect(avisos()).toEqual([]);
   });
 
   it('se a conta mudou, a resposta não diz nada nem recarrega a lista da outra', async () => {
-    naLista(ADIADO);
     const resposta = adiado();
     (apiService.post as jest.Mock).mockReturnValue(resposta.promessa);
     await montar(ADIADO);
     await reabrir();
-    mockStore.dispatch({ type: 'test/user', user: { id: 7, account_id: 2 } });
+    await act(async () => {
+      mockStore.dispatch({ type: 'test/user', user: { id: 7, account_id: 2 } });
+    });
     await act(async () => resposta.resolver({ data: { payload: {} } }));
     expect(recarregar).not.toHaveBeenCalled();
     expect(avisos()).toEqual([]);

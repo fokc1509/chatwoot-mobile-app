@@ -38,6 +38,7 @@ import {
 } from '../viewModel/lembrete';
 import { prazoVencido, quandoPorExtenso } from '../viewModel/leadTexto';
 import { TONES } from '../viewModel/leadTones';
+import { LeadAcoesProvider } from './LeadAcoesSheet';
 
 const NOTA_MAX = 300;
 
@@ -430,7 +431,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
 
   return (
     <LembreteContext.Provider value={api}>
-      {children}
+      <LeadAcoesProvider abrirLembrete={open}>{children}</LeadAcoesProvider>
       {/* A modal of its own for each opening: one that iOS refused could not be used again. */}
       <AttendanceModalShell
         key={sessao.pedidoId}

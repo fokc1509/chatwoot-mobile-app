@@ -257,6 +257,10 @@ export interface ActiveFlow {
 export const soPediuDescarte = ({ flow, requestMode }: ActiveFlow): boolean =>
   isDiscardFlow(flow) && requestMode;
 
+/** Once accepted, the lead is no longer of the broker, and the server refuses its conversation. */
+export const tiraOLead = (active: ActiveFlow): boolean =>
+  active.flow === 'ia' || (isDiscardFlow(active.flow) && !soPediuDescarte(active));
+
 export interface FlowSession {
   active: ActiveFlow | null;
   submitting: boolean;

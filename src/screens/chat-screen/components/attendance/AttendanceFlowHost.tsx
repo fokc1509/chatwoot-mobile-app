@@ -29,6 +29,7 @@ import {
   flowSessionReducer,
   manterNaLista,
   soPediuDescarte,
+  tiraOLead,
   submitFlow,
   type ActiveFlow,
   type AttendanceFlow,
@@ -107,8 +108,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       },
       clickOption: payload => {
         const { active } = sessionRef.current;
-        // The server refuses the broker a lead just handed to the IA.
-        const refresh = !(active?.nova && active.flow === 'ia');
+        const refresh = !(active?.nova && tiraOLead(active));
         return dispatch(
           attendanceActions.clickOption({ ...payload, refresh, novaInterface: active?.nova }),
         ).unwrap();

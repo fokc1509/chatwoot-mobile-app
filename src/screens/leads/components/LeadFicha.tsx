@@ -11,7 +11,6 @@ import {
   selectUserName,
 } from '@/store/auth/authSelectors';
 import { selectContactById } from '@/store/contact/contactSelectors';
-import { addContact } from '@/store/contact/contactSlice';
 import { customAttributeActions } from '@/store/custom-attribute/customAttributeActions';
 import {
   getContactCustomAttributes,
@@ -104,16 +103,9 @@ const usePrazo = (lead: Lead, aberta: boolean) => {
   return resposta?.chave === chave ? resposta : null;
 };
 
-/** The contact as last seen: in the reloaded conversation, or in the event that it changed. */
-const useContato = ({ meta: { sender } }: Conversation) => {
-  const dispatch = useAppDispatch();
-  const guardado = useAppSelector(state => selectContactById(state, sender?.id));
-  // Reloading the conversation does not update the contacts, which are kept from one day to another.
-  useEffect(() => {
-    if (sender) dispatch(addContact(sender));
-  }, [sender, dispatch]);
-  return guardado ?? sender;
-};
+/** The contact as last seen: `useContatoDaConversa` stores the one of the reloaded conversation. */
+const useContato = ({ meta: { sender } }: Conversation) =>
+  useAppSelector(state => selectContactById(state, sender?.id)) ?? sender;
 
 /** The attributes of the account. Opened by a push, no other screen has asked for them. */
 const useDefinicoes = (aberta: boolean) => {

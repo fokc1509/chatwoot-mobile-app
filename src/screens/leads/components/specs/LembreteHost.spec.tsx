@@ -24,6 +24,7 @@ jest.mock('@react-native-community/datetimepicker', () => ({
   default: 'DateTimePicker',
   DateTimePickerAndroid: { open: jest.fn(), dismiss: jest.fn(async () => true) },
 }));
+jest.mock('@/components-next/common/sheet/Sheet', () => ({ Sheet: 'Sheet' }));
 const mockAbrirFluxo = jest.fn();
 jest.mock('@/screens/chat-screen/components/attendance/AttendanceFlowHost', () => ({
   useAttendanceFlow: () => ({ open: mockAbrirFluxo }),

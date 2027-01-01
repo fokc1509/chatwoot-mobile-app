@@ -310,18 +310,11 @@ describe('contato', () => {
     ]);
   });
 
-  it('vale o mais novo entre a conversa recarregada e o aviso de contato mudado', async () => {
-    // Kept from another day.
-    mockStore.dispatch(updateContact({ id: 1, email: 'antigo@exemplo.com' } as Contact));
+  it('vale o que os avisos de contato já mudaram, e não a cópia da conversa', async () => {
+    mockStore.dispatch(updateContact({ id: 1, email: 'novo@exemplo.com' } as Contact));
     await mostrar({ conversa: conversa({}, ANA) });
-    expect(naFicha('ana@exemplo.com')).toBe(true);
-
-    await act(
-      async () =>
-        void mockStore.dispatch(updateContact({ id: 1, email: 'novo@exemplo.com' } as Contact)),
-    );
     expect(naFicha('novo@exemplo.com')).toBe(true);
-    expect(naFicha('+55 00 00000-0000')).toBe(true);
+    expect(naFicha('ana@exemplo.com')).toBe(false);
   });
 
   it('o atributo de link abre o endereço', async () => {
