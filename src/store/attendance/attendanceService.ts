@@ -7,6 +7,7 @@ import { classifyUnauthorized } from '@/utils/unauthorized';
 import { isMachineCode } from './attendanceRules';
 import type {
   AttendanceActionBody,
+  AttendanceActionResult,
   AttendanceStatus,
   InteractiveClickBody,
 } from './attendanceTypes';
@@ -21,10 +22,17 @@ export class AttendanceService {
     });
   }
 
-  static async action(conversationId: number, body: AttendanceActionBody): Promise<void> {
-    await apiService.post(`conversations/${conversationId}/attendance_action`, body, {
-      ...OPT_OUT,
-    });
+  static async action(
+    conversationId: number,
+    body: AttendanceActionBody,
+  ): Promise<AttendanceActionResult> {
+    // The body is usually an empty string, whose `pedido_enviado` is undefined too.
+    const { data } = await apiService.post<{ pedido_enviado?: unknown } | null>(
+      `conversations/${conversationId}/attendance_action`,
+      body,
+      { ...OPT_OUT },
+    );
+    return { pedidoEnviado: data?.pedido_enviado === true };
   }
 
   /** Raw snake_case payload — intentionally not camelCased. */

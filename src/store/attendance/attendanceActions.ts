@@ -7,7 +7,12 @@ import { updateConversation } from '@/store/conversation/conversationSlice';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
 import { buildClickBody, isMachineCode } from './attendanceRules';
 import { AttendanceService, getAttendanceErrorMessage } from './attendanceService';
-import type { AttendanceActionBody, AttendanceStatus, MessageOptionItem } from './attendanceTypes';
+import type {
+  AttendanceActionBody,
+  AttendanceActionResult,
+  AttendanceStatus,
+  MessageOptionItem,
+} from './attendanceTypes';
 
 /** Rejection payload; `code: 'MOTIVO_REQUIRED'` lets the adiar modal show it inline. */
 export interface AttendanceError {
@@ -44,8 +49,8 @@ const toAttendanceError = (error: unknown): AttendanceError => {
 
 /**
  * Narrows a rejection caught from `.unwrap()` of the attendance thunks. Their rejection
- * payload is an AttendanceError with a user-facing message; anything
- * else (Error, RTK SerializedError with `name`, non-objects) gets the generic error.
+ * payload is an AttendanceError with a user-facing message; anything else (Error, RTK
+ * SerializedError with `name`, non-objects) gets the generic error.
  */
 export const narrowAttendanceError = (error: unknown): AttendanceError => {
   const e = error as {
@@ -105,16 +110,22 @@ export const attendanceActions = {
     },
   ),
 
-  runAttendanceAction: createAsyncThunk<void, RunAttendanceActionPayload, ThunkConfig>(
+  runAttendanceAction: createAsyncThunk<
+    AttendanceActionResult,
+    RunAttendanceActionPayload,
+    ThunkConfig
+  >(
     'attendance/runAttendanceAction',
     async ({ conversationId, body }, { dispatch, rejectWithValue }) => {
+      let result: AttendanceActionResult;
       try {
-        await AttendanceService.action(conversationId, body);
+        result = await AttendanceService.action(conversationId, body);
       } catch (error) {
         if (isCanceledError(error)) throw error;
         return rejectWithValue(toAttendanceError(error));
       }
       dispatch(refreshConversation(conversationId));
+      return result;
     },
   ),
 

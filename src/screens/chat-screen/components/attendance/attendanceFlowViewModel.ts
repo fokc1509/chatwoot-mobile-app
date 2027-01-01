@@ -13,6 +13,7 @@ import {
 } from '@/store/attendance/attendanceRules';
 import type {
   AttendanceActionBody,
+  AttendanceActionResult,
   DiscardBucket,
   MessageOptionItem,
   OptionFlow,
@@ -162,7 +163,12 @@ const SUCCESS_KEYS: Record<string, string> = {
 export const successMessageKey = (
   flow: AttendanceFlow,
   body: AttendanceActionBody | null,
-): string => SUCCESS_KEYS[body?.action_type ?? flow] ?? SUCCESS_KEYS.enviar_msg;
+  /** Keeping the lead (vigia_adiar) may only have asked the supervision for it. */
+  pedidoEnviado = false,
+): string =>
+  pedidoEnviado && body?.action_type === 'vigia_adiar'
+    ? 'ATTENDANCE.ADIAR_MODAL.PEDIDO_ENVIADO'
+    : (SUCCESS_KEYS[body?.action_type ?? flow] ?? SUCCESS_KEYS.enviar_msg);
 
 // ---- Session (which flow is open, in-flight guard, inline error) ----
 
@@ -230,7 +236,10 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
 };
 
 export interface FlowDeps {
-  runAction: (conversationId: number, body: AttendanceActionBody) => Promise<unknown>;
+  runAction: (
+    conversationId: number,
+    body: AttendanceActionBody,
+  ) => Promise<AttendanceActionResult>;
   clickOption: (payload: {
     conversationId: number;
     item: MessageOptionItem;
@@ -256,8 +265,8 @@ const toFlowError = (error: unknown): FlowResult => ({
  * Runs a confirmed flow (AttendanceFlowHost runAction / runInteractiveReplyOnly):
  * attendance_action (except enviar_msg) → replay of the follow-up click with
  * frame_confirmed. The action names the button's message, so the server refuses a request
- * that is already cancelled before acting. Returns null — sending nothing — when no flow is open (cancelled)
- * or one is already in flight. Call it with the session from before `submit`.
+ * that is already cancelled before acting. Returns null — sending nothing — when no flow is
+ * open (cancelled) or one is already in flight. Call it with the session from before `submit`.
  */
 export const submitFlow = async (
   deps: FlowDeps,
@@ -270,8 +279,9 @@ export const submitFlow = async (
   // requestMode already folds in canDirect for discard (legacy is always suggest).
   const body = flowActionBody(flow, input, !requestMode);
   if (body && ctx.replayClick) body.in_reply_to = ctx.replayClick.messageId;
+  let pedidoEnviado = false;
   try {
-    if (body) await deps.runAction(ctx.conversationId, body);
+    if (body) ({ pedidoEnviado } = await deps.runAction(ctx.conversationId, body));
     if (ctx.replayClick) {
       await deps.clickOption({
         conversationId: ctx.conversationId,
@@ -284,7 +294,7 @@ export const submitFlow = async (
     if (isCanceledError(error)) return { status: 'canceled' };
     return toFlowError(error);
   }
-  return { status: 'success', messageKey: successMessageKey(flow, body) };
+  return { status: 'success', messageKey: successMessageKey(flow, body, pedidoEnviado) };
 };
 
 // The server refuses the new flows with bare codes too: those never reach the user.
@@ -293,10 +303,11 @@ const userText = (message: string): string =>
 
 /**
  * What the host does with a result. A conflict (409) always closes and toasts: there is
- * nothing to fix, and resubmitting would repeat the action. Adiar, aguardar and agendar keep the modal open on
- * errors so the agent keeps the input; MOTIVO_REQUIRED and the visit refusals show fixed
- * copy. Aguardar closes when a supervisor decision is pending (nothing to fix there). The
- * other flows close and toast, as the web closes those dialogs before the request.
+ * nothing to fix, and resubmitting would repeat the action. Adiar, aguardar and agendar
+ * keep the modal open on errors so the agent keeps the input; MOTIVO_REQUIRED and the visit
+ * refusals show fixed copy. Aguardar closes when a supervisor decision is pending (nothing
+ * to fix there). The other flows close and toast, as the web closes those dialogs before
+ * the request.
  */
 export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutcome => {
   if (result.status === 'success') {

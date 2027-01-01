@@ -38,7 +38,7 @@ const makeDeps = (
   clickOption: jest.Mock;
 } =>
   ({
-    runAction: jest.fn().mockResolvedValue(undefined),
+    runAction: jest.fn().mockResolvedValue({ pedidoEnviado: false }),
     clickOption: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   }) as FlowDeps & { runAction: jest.Mock; clickOption: jest.Mock };
@@ -368,6 +368,7 @@ describe('submitFlow', () => {
     const deps = makeDeps({
       runAction: jest.fn(async () => {
         calls.push('action');
+        return { pedidoEnviado: false };
       }),
       clickOption: jest.fn(async () => {
         calls.push('click');
@@ -394,11 +395,32 @@ describe('submitFlow', () => {
     expect(result).toEqual({ status: 'success', messageKey: 'ATTENDANCE.ADIAR_MODAL.SUCCESS' });
   });
 
+  it('a kept lead that became a request says so, and still replays the click', async () => {
+    const deps = makeDeps({ runAction: jest.fn().mockResolvedValue({ pedidoEnviado: true }) });
+    const ctx = { conversationId: 7, replayClick: { item, messageId: 55 } };
+    expect(
+      await submitFlow(deps, openSession('adiar', ctx), { adiarMotivo: 'retomar dia 15' }),
+    ).toEqual({ status: 'success', messageKey: 'ATTENDANCE.ADIAR_MODAL.PEDIDO_ENVIADO' });
+    expect(deps.clickOption).toHaveBeenCalledTimes(1);
+  });
+
+  it('other actions ignore the request flag', async () => {
+    const deps = makeDeps({ runAction: jest.fn().mockResolvedValue({ pedidoEnviado: true }) });
+    expect(
+      await submitFlow(deps, openSession('aguardar'), { aguardarMotivo: 'espera a Alameda' }),
+    ).toEqual({ status: 'success', messageKey: 'ATTENDANCE.AGUARDAR_MODAL.SUCCESS' });
+    expect(await submitFlow(deps, openSession('ia'), {})).toEqual({
+      status: 'success',
+      messageKey: 'ATTENDANCE.IA_CONFIRM.SUCCESS',
+    });
+  });
+
   it('agendar books the visit before replaying the click', async () => {
     const calls: string[] = [];
     const deps = makeDeps({
       runAction: jest.fn(async () => {
         calls.push('action');
+        return { pedidoEnviado: false };
       }),
       clickOption: jest.fn(async () => {
         calls.push('click');

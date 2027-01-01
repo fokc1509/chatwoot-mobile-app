@@ -990,6 +990,7 @@
       "CONFIRM": "Confirm postponement",
       "CANCEL": "Cancel",
       "SUCCESS": "Contact postponed for 15 days",
+      "PEDIDO_ENVIADO": "Request sent to supervision",
       "AGENDAR_HINT": "Is it to book a visit?",
       "AGENDAR_LINK": "Schedule visit"
     },

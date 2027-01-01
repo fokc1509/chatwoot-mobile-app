@@ -110,4 +110,17 @@ describe('AttendanceFlowProvider', () => {
     expect(modal()).toBeUndefined();
     expect(showToast).toHaveBeenCalledWith({ message: error });
   });
+
+  it.each([
+    ['', 'Contato adiado por 15 dias'],
+    [{ pedido_enviado: true }, 'Pedido enviado à supervisão'],
+  ])('adiar answered with %j toasts "%s"', async (data, message) => {
+    post.mockResolvedValue({ data });
+    await open('adiar', { conversationId: 7 });
+    await type('lead viajando');
+    await press(ADIAR);
+
+    expect(modal()).toBeUndefined();
+    expect(showToast).toHaveBeenCalledWith({ message });
+  });
 });

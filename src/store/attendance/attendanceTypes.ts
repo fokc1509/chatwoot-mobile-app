@@ -55,6 +55,12 @@ export type AttendanceActionBody = {
   in_reply_to?: number;
 };
 
+/** Outcome of an accepted attendance_action. */
+export type AttendanceActionResult = {
+  /** The lead is not kept yet: the request waits for the supervision (vigia_adiar). */
+  pedidoEnviado: boolean;
+};
+
 /** Body of POST conversations/:id/interactive_messages. */
 export type InteractiveClickBody = {
   selected_option_label: string;

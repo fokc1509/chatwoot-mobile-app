@@ -168,7 +168,7 @@ describe('attendanceActions', () => {
     const body = { action_type: 'vigia_adiar' as const, bucket: null, motivo: 'cliente viajando' };
 
     it('posts the body and refreshes the conversation', async () => {
-      mockedService.action.mockResolvedValue(undefined);
+      mockedService.action.mockResolvedValue({ pedidoEnviado: false });
       const { store, dispatched } = setupStore();
 
       const result = await store.dispatch(
@@ -178,6 +178,17 @@ describe('attendanceActions', () => {
       expect(result.type).toBe('attendance/runAttendanceAction/fulfilled');
       expect(mockedService.action).toHaveBeenCalledWith(42, body);
       expect(types(dispatched)).toContain(REFRESH);
+    });
+
+    it('resolves with whether the action became a request', async () => {
+      mockedService.action.mockResolvedValue({ pedidoEnviado: true });
+      const { store } = setupStore();
+
+      const result = await store.dispatch(
+        attendanceActions.runAttendanceAction({ conversationId: 42, body }),
+      );
+
+      expect(result.payload).toEqual({ pedidoEnviado: true });
     });
 
     it('rejects a 422 MOTIVO_REQUIRED with the code the modal recognizes', async () => {
@@ -282,7 +293,7 @@ describe('attendanceActions', () => {
     const settle = () => new Promise(resolve => setImmediate(resolve));
 
     beforeEach(() => {
-      mockedService.action.mockResolvedValue(undefined);
+      mockedService.action.mockResolvedValue({ pedidoEnviado: false });
       mockedService.click.mockResolvedValue(undefined);
       mockedFetchConversation.mockResolvedValue({ conversation: fresh });
     });

@@ -32,11 +32,24 @@ describe('AttendanceService', () => {
     (apiService.post as jest.Mock).mockResolvedValueOnce({ data: '' });
     const body = { action_type: 'switch_to_ia' as const, bucket: null, motivo: null };
 
-    await expect(AttendanceService.action(42, body)).resolves.toBeUndefined();
+    await expect(AttendanceService.action(42, body)).resolves.toEqual({ pedidoEnviado: false });
 
     expect(apiService.post).toHaveBeenCalledWith('conversations/42/attendance_action', body, {
       skipGlobalErrorHandler: true,
     });
+  });
+
+  it('action() tells a request sent to the supervision from any other body', async () => {
+    const body = { action_type: 'vigia_adiar' as const, bucket: null, motivo: 'lead viajando' };
+    const pedidoEnviado = async (data: unknown) => {
+      (apiService.post as jest.Mock).mockResolvedValueOnce({ data });
+      return (await AttendanceService.action(42, body)).pedidoEnviado;
+    };
+
+    expect(await pedidoEnviado({ pedido_enviado: true })).toBe(true);
+    for (const data of ['', null, undefined, {}, { ok: true }, { pedido_enviado: 'true' }]) {
+      expect(await pedidoEnviado(data)).toBe(false);
+    }
   });
 
   it('status() gets attendance_action/status and returns the raw snake_case payload', async () => {

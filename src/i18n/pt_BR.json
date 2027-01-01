@@ -990,6 +990,7 @@
       "CONFIRM": "Confirmar adiamento",
       "CANCEL": "Cancelar",
       "SUCCESS": "Contato adiado por 15 dias",
+      "PEDIDO_ENVIADO": "Pedido enviado à supervisão",
       "AGENDAR_HINT": "É para marcar visita?",
       "AGENDAR_LINK": "Agendar visita"
     },
