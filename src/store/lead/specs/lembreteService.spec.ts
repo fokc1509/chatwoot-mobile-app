@@ -40,6 +40,18 @@ describe('LembreteService', () => {
     expect(apiService.post).toHaveBeenCalledWith(URL, body, CONFIG);
   });
 
+  it('names the account of each request, when told', async () => {
+    const config = { ...CONFIG, accountId: 3 };
+    const body = { quando: '2026-12-30T12:00:00.000Z', nota: '' };
+    get.mockResolvedValueOnce({ data: {} });
+    await LembreteService.get(42, 3);
+    await LembreteService.save(42, body, 3);
+    await LembreteService.remove(42, 3);
+    expect(get).toHaveBeenCalledWith(URL, config);
+    expect(apiService.post).toHaveBeenCalledWith(URL, body, config);
+    expect(apiService.delete).toHaveBeenCalledWith(URL, config);
+  });
+
   it('removes the reminder', async () => {
     await LembreteService.remove(42);
     expect(apiService.delete).toHaveBeenCalledWith(URL, CONFIG);

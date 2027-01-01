@@ -26,6 +26,8 @@ interface AttendanceModalShellProps {
   confirmDisabled?: boolean;
   onConfirm?: () => void;
   cancelLabel?: string;
+  /** The sheet has finished appearing. */
+  onShow?: () => void;
   /** iOS only: the sheet has finished closing (another one can be presented). */
   onDismiss?: () => void;
   /** The content scrolls when it does not fit, such as with the keyboard open. */
@@ -45,6 +47,7 @@ export const AttendanceModalShell = ({
   confirmDisabled = false,
   onConfirm,
   cancelLabel = I18n.t('ATTENDANCE.DISCARD_MODAL.CANCEL'),
+  onShow,
   onDismiss,
   scroll = false,
   error,
@@ -69,6 +72,7 @@ export const AttendanceModalShell = ({
       transparent
       animationType="fade"
       onRequestClose={requestClose}
+      onShow={onShow}
       onDismiss={onDismiss}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

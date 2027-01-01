@@ -9,10 +9,14 @@ import React, {
   useState,
 } from 'react';
 import { Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { useStore } from 'react-redux';
 
 import i18n from '@/i18n';
 import { useAttendanceFlow } from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
 import { AttendanceModalShell } from '@/screens/chat-screen/components/attendance/ConfirmModal';
+import type { RootState } from '@/store';
+import { interfaceKey } from '@/store/arqos-interface/arqosInterfaceSelectors';
+import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { leadReload } from '@/store/lead/leadReload';
 import {
   LembreteService,
@@ -20,7 +24,6 @@ import {
   type LembreteResponse,
 } from '@/store/lead/lembreteService';
 import { useTailwind } from '@/theme/useTailwind';
-import { isCanceledError } from '@/utils/httpUtils';
 import { showToast } from '@/utils/toastUtils';
 
 import {
@@ -44,12 +47,28 @@ const NOTA_MAX = 300;
  */
 const FUSO = 'Etc/GMT+3';
 
-/** Longest wait for the sheet's onDismiss (its fade takes well under this). */
-const DISMISS_TIMEOUT_MS = 1000;
+/** Longest wait for the sheet to finish appearing or closing (its fade takes well under this). */
+const FADE_TIMEOUT_MS = 1000;
+
+/** An opening of the sheet. It belongs to one user, in one account of one server. */
+interface Pedido {
+  id: number;
+  displayId: number;
+  /** `interfaceKey` of that user and account. */
+  dono: string;
+  accountId: number;
+  abertoEm: number;
+  apareceu: boolean;
+  enviando: boolean;
+}
 
 type Escolha = OpcaoDeLembrete | 'ESCOLHER';
 
 interface Sessao extends LembreteResponse {
+  pedidoId: number;
+  /** Asked to close, which on iOS waits for it to have appeared. */
+  fechada: boolean;
+  apareceu: boolean;
   /** Device time of the opening or of the server's answer: what the texts and limits count from. */
   agora: number;
   escolha: Escolha | null;
@@ -60,7 +79,10 @@ interface Sessao extends LembreteResponse {
   erro: string | null;
 }
 
-const novaSessao = (): Sessao => ({
+const novaSessao = (pedidoId: number): Sessao => ({
+  pedidoId,
+  fechada: false,
+  apareceu: false,
   agora: Date.now(),
   prazo: null,
   lembrete: null,
@@ -165,15 +187,18 @@ const Link = ({ role, texto, disabled, onPress }: LinkProps) => {
 export const LembreteProvider = ({ children }: { children: React.ReactNode }) => {
   const tailwind = useTailwind();
   const { open: abrirFluxo } = useAttendanceFlow();
+  const store = useStore<RootState>();
   // Kept after closing, so the sheet does not change while it fades out.
-  const [sessao, setSessao] = useState(novaSessao);
-  const [visible, setVisible] = useState(false);
+  const [sessao, setSessao] = useState<Sessao>(() => ({
+    ...novaSessao(0),
+    fechada: true,
+    apareceu: true,
+  }));
   /** The opening in progress: an answer to any other one is ignored. */
-  const pedidoRef = useRef<{ displayId: number } | null>(null);
-  // Synchronous mirror so a double tap in the same frame cannot send twice.
-  const enviandoRef = useRef(false);
-  /** iOS: the lead whose "Manter lead" waits for the sheet to finish closing. */
-  const [manterDepois, setManterDepois] = useState<number | null>(null);
+  const pedidoRef = useRef<Pedido | null>(null);
+  const ultimoIdRef = useRef(0);
+  /** iOS: the opening whose "Manter lead" waits for the sheet to finish closing. */
+  const [manterDepois, setManterDepois] = useState<Pedido | null>(null);
 
   const muda = useCallback(
     (parte: Partial<Sessao>) => setSessao(atual => ({ ...atual, ...parte })),
@@ -182,19 +207,47 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
 
   const fechar = useCallback(() => {
     pedidoRef.current = null;
-    setVisible(false);
-    // The refusal on opening may close the sheet under the picker.
+    muda({ fechada: true });
+    // The sheet may close by itself, under the picker.
     if (Platform.OS === 'android') {
       for (const mode of ['date', 'time'] as const) {
         DateTimePickerAndroid.dismiss(mode).catch(() => {});
       }
     }
-  }, []);
+  }, [muda]);
+
+  // iOS refuses to dismiss a modal that is still appearing, and never tries again: the sheet would
+  // stay with dead buttons. A refusal or an account change may come that early.
+  const visible = !sessao.fechada || (Platform.OS === 'ios' && !sessao.apareceu);
+  const aoAparecer = () => {
+    if (pedidoRef.current) pedidoRef.current.apareceu = true;
+    muda({ apareceu: true });
+  };
+  const esperaAparecer = sessao.fechada && visible;
+  useEffect(() => {
+    if (!esperaAparecer) return undefined;
+    const timer = setTimeout(() => muda({ apareceu: true }), FADE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [esperaAparecer, muda]);
+
+  // A push link may change the account with the sheet open, and the same number is another lead
+  // there. The store tells it at once, before a tap or an answer can find the sheet.
+  const aindaDoDono = useCallback(
+    ({ dono }: Pedido) => interfaceKey(store.getState()) === dono,
+    [store],
+  );
+  useEffect(
+    () =>
+      store.subscribe(() => {
+        if (pedidoRef.current && !aindaDoDono(pedidoRef.current)) fechar();
+      }),
+    [store, aindaDoDono, fechar],
+  );
 
   const consultar = useCallback(
-    async (pedido: { displayId: number }) => {
+    async (pedido: Pedido) => {
       try {
-        const { prazo, lembrete } = await LembreteService.get(pedido.displayId);
+        const { prazo, lembrete } = await LembreteService.get(pedido.displayId, pedido.accountId);
         if (pedidoRef.current !== pedido) return;
         setSessao(atual => ({
           ...atual,
@@ -205,11 +258,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
         }));
       } catch (error) {
         // While it sends, the answer to that is the one to tell.
-        if (pedidoRef.current !== pedido || enviandoRef.current) return;
-        if (isCanceledError(error)) {
-          fechar();
-          return;
-        }
+        if (pedidoRef.current !== pedido || pedido.enviando) return;
         // Without an answer the sheet goes on without the frame. Refused, there is nothing to set.
         const recusa = recusaDoLembrete(error);
         if (!recusa?.code) return;
@@ -222,38 +271,61 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
 
   const open = useCallback<LembreteApi['open']>(
     displayId => {
-      if (enviandoRef.current) return;
-      const pedido = { displayId };
+      const aberto = pedidoRef.current;
+      // One at a time. One that iOS refused to present gives way to the next tap.
+      if (aberto && (aberto.apareceu || Date.now() - aberto.abertoEm < FADE_TIMEOUT_MS)) return;
+      const state = store.getState();
+      const dono = interfaceKey(state);
+      const accountId = selectCurrentUserAccountId(state);
+      if (!dono || !accountId) return;
+
+      ultimoIdRef.current += 1;
+      const pedido: Pedido = {
+        id: ultimoIdRef.current,
+        displayId,
+        dono,
+        accountId,
+        abertoEm: Date.now(),
+        apareceu: false,
+        enviando: false,
+      };
       pedidoRef.current = pedido;
       setManterDepois(null);
-      setSessao(novaSessao());
-      setVisible(true);
+      setSessao(novaSessao(pedido.id));
       consultar(pedido);
     },
-    [consultar],
+    [consultar, store],
   );
 
-  const enviar = async (chamada: (displayId: number) => Promise<void>, avisoKey: string) => {
-    if (!pedidoRef.current || enviandoRef.current) return;
-    enviandoRef.current = true;
+  /** The opening a tap acts on; null when it is over, or when its request is in progress. */
+  const pedidoLivre = (): Pedido | null => {
+    const pedido = pedidoRef.current;
+    return pedido && !pedido.enviando && aindaDoDono(pedido) ? pedido : null;
+  };
+
+  const enviar = async (chamada: (pedido: Pedido) => Promise<void>, avisoKey: string) => {
+    const pedido = pedidoLivre();
+    if (!pedido) return;
+    // Synchronous, so a double tap in the same frame cannot send twice.
+    pedido.enviando = true;
     muda({ enviando: true, erro: null });
     try {
-      await chamada(pedidoRef.current.displayId);
-      fechar();
-      showToast({ message: i18n.t(avisoKey) });
-      leadReload.reloadNow();
+      await chamada(pedido);
     } catch (error) {
-      if (isCanceledError(error)) {
-        fechar();
-        return;
-      }
-      // The sentence must be read, and the keyboard may be over it.
+      if (pedidoRef.current !== pedido) return;
+      pedido.enviando = false;
+      // The keyboard would leave little room for the sentence.
       Keyboard.dismiss();
-      muda({ erro: recusaDoLembrete(error)?.frase ?? i18n.t('ARQOS_LEADS.LEMBRAR.ERRO') });
-    } finally {
-      enviandoRef.current = false;
-      muda({ enviando: false });
+      muda({
+        enviando: false,
+        erro: recusaDoLembrete(error)?.frase ?? i18n.t('ARQOS_LEADS.LEMBRAR.ERRO'),
+      });
+      return;
     }
+    if (pedidoRef.current !== pedido) return;
+    fechar();
+    showToast({ message: i18n.t(avisoKey) });
+    leadReload.reloadNow();
   };
 
   const { agora, prazo, lembrete, escolha, escolhida, nota, enviando, erro } = sessao;
@@ -270,10 +342,16 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
   const marcar = () => {
     if (!quando) return;
     const body = { quando: quando.toISOString(), nota: nota.trim() };
-    enviar(displayId => LembreteService.save(displayId, body), 'ARQOS_LEADS.LEMBRAR.MARCADO');
+    enviar(
+      ({ displayId, accountId }) => LembreteService.save(displayId, body, accountId),
+      'ARQOS_LEADS.LEMBRAR.MARCADO',
+    );
   };
   const remover = () =>
-    enviar(displayId => LembreteService.remove(displayId), 'ARQOS_LEADS.LEMBRAR.REMOVIDO');
+    enviar(
+      ({ displayId, accountId }) => LembreteService.remove(displayId, accountId),
+      'ARQOS_LEADS.LEMBRAR.REMOVIDO',
+    );
 
   const escolherData = (data: Date) => muda({ escolha: 'ESCOLHER', escolhida: data, erro: null });
   const partida = escolhida ?? amanhaCedo(agora);
@@ -303,36 +381,44 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
   };
 
   const abrirManter = useCallback(
-    (displayId: number) => abrirFluxo('adiar', { conversationId: displayId }),
+    ({ displayId }: Pedido) => abrirFluxo('adiar', { conversationId: displayId }),
     [abrirFluxo],
   );
   // iOS drops a modal presented while another is still closing, so there the flow waits for the
   // sheet's onDismiss (an event Android does not have, nor need).
   const manterLead = () => {
-    const pedido = pedidoRef.current;
-    if (!pedido || enviandoRef.current) return;
+    const pedido = pedidoLivre();
+    if (!pedido) return;
     fechar();
-    if (Platform.OS === 'ios') setManterDepois(pedido.displayId);
-    else abrirManter(pedido.displayId);
+    if (Platform.OS === 'ios') setManterDepois(pedido);
+    else abrirManter(pedido);
   };
   const aoTerminarDeFechar = useCallback(() => {
-    if (manterDepois === null) return;
+    if (!manterDepois) return;
     setManterDepois(null);
-    abrirManter(manterDepois);
-  }, [manterDepois, abrirManter]);
+    if (aindaDoDono(manterDepois)) abrirManter(manterDepois);
+  }, [manterDepois, aindaDoDono, abrirManter]);
+  useEffect(() => {
+    if (!manterDepois) return undefined;
+    return store.subscribe(() => {
+      if (!aindaDoDono(manterDepois)) setManterDepois(null);
+    });
+  }, [manterDepois, store, aindaDoDono]);
   // Without onDismiss the tap would do nothing.
   useEffect(() => {
-    if (manterDepois === null) return undefined;
-    const timer = setTimeout(aoTerminarDeFechar, DISMISS_TIMEOUT_MS);
+    if (!manterDepois || visible) return undefined;
+    const timer = setTimeout(aoTerminarDeFechar, FADE_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [manterDepois, aoTerminarDeFechar]);
+  }, [manterDepois, visible, aoTerminarDeFechar]);
 
   const api = useMemo(() => ({ open }), [open]);
 
   return (
     <LembreteContext.Provider value={api}>
       {children}
+      {/* A modal of its own for each opening: one that iOS refused could not be used again. */}
       <AttendanceModalShell
+        key={sessao.pedidoId}
         visible={visible}
         title={i18n.t('ARQOS_LEADS.LEMBRAR.TITULO')}
         submitting={enviando}
@@ -341,8 +427,10 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
         confirmDisabled={!quando}
         onConfirm={marcar}
         onCancel={fechar}
+        onShow={aoAparecer}
         onDismiss={aoTerminarDeFechar}
-        scroll>
+        scroll
+        error={erro}>
         <View style={tailwind.style('gap-3')}>
           {quadro ? <Quadro {...quadro} /> : null}
           {atual ? (
@@ -431,14 +519,6 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
                 onPress={manterLead}
               />
             </View>
-          ) : null}
-          {erro ? (
-            <Text
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              style={tailwind.style('text-sm text-ruby-900')}>
-              {erro}
-            </Text>
           ) : null}
         </View>
       </AttendanceModalShell>

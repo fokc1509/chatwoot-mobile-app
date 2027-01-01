@@ -1,6 +1,7 @@
+import { configureStore } from '@reduxjs/toolkit';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import React from 'react';
-import { Modal, Platform, Text, TextInput } from 'react-native';
+import { Modal, Platform, ScrollView, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { apiService } from '@/services/APIService';
@@ -27,6 +28,25 @@ const mockAbrirFluxo = jest.fn();
 jest.mock('@/screens/chat-screen/components/attendance/AttendanceFlowHost', () => ({
   useAttendanceFlow: () => ({ open: mockAbrirFluxo }),
 }));
+
+let mockStore: ReturnType<typeof criarStore>;
+jest.mock('react-redux', () => ({ useStore: () => mockStore }));
+
+type Pessoa = { id: number; account_id: number; name?: string } | null;
+const PESSOA: Pessoa = { id: 7, account_id: 1 };
+const criarStore = () =>
+  configureStore({
+    reducer: {
+      auth: (
+        state: { user: Pessoa } = { user: PESSOA },
+        action: { type: string; user?: Pessoa },
+      ) => (action.type === 'test/user' ? { user: action.user ?? null } : state),
+      settings: (state = { installationUrl: 'https://atendimento.arqos.online/' }) => state,
+    },
+  });
+const trocarPara = (user: Pessoa) => {
+  mockStore.dispatch({ type: 'test/user', user });
+};
 
 // Terça, 29/12/2026, 10h em São Paulo.
 const MANHA = new Date('2026-12-29T13:00:00Z');
@@ -88,7 +108,13 @@ const opcoes = () =>
 const nota = () => folha()!.findByType(TextInput).props;
 const roda = () => folha()!.findAllByType(DateTimePicker)[0]?.props;
 
-const abrir = (displayId = 42) => act(async () => api.open(displayId));
+const modal = () => tree.root.findByType(Modal);
+const pedirParaAbrir = (displayId = 42) => act(async () => api.open(displayId));
+const apareceu = () => act(async () => modal().props.onShow());
+const abrir = async (displayId = 42) => {
+  await pedirParaAbrir(displayId);
+  await apareceu();
+};
 const tocar = (role: string, texto: string) =>
   act(async () => tocavel(role, texto).props.onPress());
 const escolher = (texto: string) => tocar('radio', texto);
@@ -98,6 +124,7 @@ const cancelar = () => act(async () => botao('Cancelar').onPress());
 const girar = (data: string) => act(async () => roda().onChange({ type: 'set' }, new Date(data)));
 
 const montar = async () => {
+  mockStore = criarStore();
   await act(async () => {
     tree = create(
       <LembreteProvider>
@@ -140,7 +167,10 @@ describe('ao abrir', () => {
     responder(PRAZO);
     await abrir();
 
-    expect(get).toHaveBeenCalledWith('conversations/42/lembrete', expect.anything());
+    expect(get).toHaveBeenCalledWith(
+      'conversations/42/lembrete',
+      expect.objectContaining({ accountId: 1 }),
+    );
     expect(tudo()).toContain('Você tem até quarta, 30/12, às 14h para falar com este cliente.');
     expect(tudo()).toContain(`O lembrete não muda essa data. Precisa de mais tempo? Use ${MANTER}`);
     expect(opcoes()).toEqual([
@@ -236,13 +266,6 @@ describe('ao abrir', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
-  it('fecha calada quando a conta é trocada no meio do pedido', async () => {
-    get.mockRejectedValue(Object.assign(new Error(), { name: 'CanceledError' }));
-    await abrir();
-    expect(folha()).toBeUndefined();
-    expect(showToast).not.toHaveBeenCalled();
-  });
-
   it('começa sempre do zero', async () => {
     await abrir();
     await escolher(AMANHA);
@@ -266,7 +289,7 @@ describe('ao lembrar', () => {
     expect(post).toHaveBeenCalledWith(
       'conversations/42/lembrete',
       { quando: '2026-12-30T12:00:00.000Z', nota: 'mandar a tabela' },
-      expect.anything(),
+      expect.objectContaining({ accountId: 1 }),
     );
     expect(folha()).toBeUndefined();
     expect(showToast).toHaveBeenCalledWith({ message: 'Lembrete marcado' });
@@ -336,6 +359,8 @@ describe('ao lembrar', () => {
     await confirmar();
 
     expect(tudo()).toContain(frase);
+    // Ao lado dos botões, e não no corpo que rola: lá poderia ficar fora da vista.
+    expect(textoDe(folha()!.findByType(ScrollView))).not.toContain(frase);
     expect(nota().value).toBe('mandar a tabela');
     expect(botao('Lembrar').disabled).toBe(false);
     expect(showToast).not.toHaveBeenCalled();
@@ -354,7 +379,10 @@ describe('com lembrete marcado', () => {
     expect(nota().value).toBe('ligar');
 
     await tocar('button', 'Remover lembrete');
-    expect(remove).toHaveBeenCalledWith('conversations/42/lembrete', expect.anything());
+    expect(remove).toHaveBeenCalledWith(
+      'conversations/42/lembrete',
+      expect.objectContaining({ accountId: 1 }),
+    );
     expect(folha()).toBeUndefined();
     expect(showToast).toHaveBeenCalledWith({ message: 'Lembrete removido' });
     expect(recarregar).toHaveBeenCalledTimes(1);
@@ -498,7 +526,7 @@ describe('"Manter lead" no iOS', () => {
     expect(folha()).toBeUndefined();
     expect(mockAbrirFluxo).not.toHaveBeenCalled();
   };
-  const fechou = () => act(async () => tree.root.findByType(Modal).props.onDismiss());
+  const fechou = () => act(async () => modal().props.onDismiss());
 
   it('só abre o fluxo depois de a folha terminar de fechar, e uma vez', async () => {
     await manter();
@@ -527,5 +555,195 @@ describe('"Manter lead" no iOS', () => {
     await cancelar();
     await fechou();
     expect(mockAbrirFluxo).not.toHaveBeenCalled();
+  });
+});
+
+describe('quando a conta ou a pessoa muda', () => {
+  const MUDANCAS: [string, Pessoa][] = [
+    ['outra conta', { id: 7, account_id: 2 }],
+    ['outra pessoa', { id: 8, account_id: 1 }],
+    ['a saída', null],
+  ];
+
+  it.each(MUDANCAS)('%s fecha a folha calada, sem pedido em curso', async (_, pessoa) => {
+    responder(PRAZO, LEMBRETE);
+    await abrir();
+    await act(async () => trocarPara(pessoa));
+    expect(folha()).toBeUndefined();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each(MUDANCAS)('%s: o toque que vem antes de a tela mudar não faz nada', async (_, pessoa) => {
+    responder(PRAZO, LEMBRETE);
+    await abrir();
+    await escolher(AMANHA);
+    const toques = [
+      botao('Lembrar').onPress,
+      tocavel('button', 'Remover lembrete').props.onPress,
+      tocavel('link', MANTER).props.onPress,
+    ];
+    await act(async () => {
+      trocarPara(pessoa);
+      toques.forEach(tocou => tocou());
+    });
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(post).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(mockAbrirFluxo).not.toHaveBeenCalled();
+  });
+
+  it('leva o seletor do Android', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await abrir();
+    await escolher(ESCOLHER);
+    await act(async () => trocarPara(null));
+    expect(DateTimePickerAndroid.dismiss).toHaveBeenCalledWith('date');
+    expect(DateTimePickerAndroid.dismiss).toHaveBeenCalledWith('time');
+  });
+
+  it('o perfil que se atualiza não a fecha', async () => {
+    await abrir();
+    await anotar('mandar a tabela');
+    await act(async () => trocarPara({ ...PESSOA!, name: 'Outro nome' }));
+    expect(nota().value).toBe('mandar a tabela');
+  });
+
+  it('desiste do "Manter lead" que esperava a folha fechar, mesmo se a conta voltar', async () => {
+    responder(PRAZO);
+    await abrir();
+    await tocar('link', MANTER);
+    await act(async () => trocarPara({ id: 7, account_id: 2 }));
+    await act(async () => trocarPara(PESSOA));
+    await act(async () => modal().props.onDismiss());
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(mockAbrirFluxo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['aceito', (envio: ReturnType<typeof pendente>) => envio.resolve({ data: '' })],
+    ['recusado', (envio: ReturnType<typeof pendente>) => envio.reject(new Error('sem rede'))],
+  ])('o envio da conta anterior, %s, não mexe na folha da seguinte', async (_, responderEnvio) => {
+    const envio = pendente();
+    post.mockReturnValueOnce(envio.promise);
+    await abrir();
+    await escolher(AMANHA);
+    await confirmar();
+    await act(async () => trocarPara({ id: 7, account_id: 2 }));
+    expect(folha()).toBeUndefined();
+
+    await abrir(9);
+    await act(async () => responderEnvio(envio));
+    expect(folha()).toBeDefined();
+    expect(tudo()).not.toContain(ERRO);
+    expect(showToast).not.toHaveBeenCalled();
+    expect(recarregar).not.toHaveBeenCalled();
+
+    await escolher(AMANHA);
+    await confirmar();
+    expect(post).toHaveBeenLastCalledWith(
+      'conversations/9/lembrete',
+      expect.anything(),
+      expect.objectContaining({ accountId: 2 }),
+    );
+  });
+
+  it('a sessão que acaba no próprio pedido fecha a folha', async () => {
+    get.mockImplementation(async () => {
+      trocarPara(null);
+      throw recusa({ errors: ['Entre de novo.'] }, 401);
+    });
+    await abrir();
+    expect(folha()).toBeUndefined();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('sem ninguém na conta, não abre', async () => {
+    await act(async () => trocarPara(null));
+    await pedirParaAbrir();
+    expect(folha()).toBeUndefined();
+    expect(get).not.toHaveBeenCalled();
+  });
+});
+
+// O iOS recusa fechar um modal que ainda está aparecendo, e não tenta de novo.
+describe('enquanto a folha aparece', () => {
+  const recusar = () =>
+    get.mockRejectedValue(recusa({ code: 'PRIMEIRO_CONTATO', error: 'Fale com o cliente.' }));
+
+  it('no iOS, a recusa espera ela aparecer para a fechar', async () => {
+    recusar();
+    await pedirParaAbrir();
+    expect(folha()).toBeDefined();
+    await escolher(AMANHA);
+    await confirmar();
+    expect(post).not.toHaveBeenCalled();
+
+    await apareceu();
+    expect(folha()).toBeUndefined();
+    expect(showToast).toHaveBeenCalledWith({ message: 'Fale com o cliente.' });
+  });
+
+  it('no iOS, a recusa que chega depois a fecha na hora', async () => {
+    const consulta = pendente();
+    get.mockReturnValue(consulta.promise);
+    await abrir();
+    await act(async () => consulta.reject(recusa({ code: 'NAO_E_DONO', error: 'Só o corretor.' })));
+    expect(folha()).toBeUndefined();
+  });
+
+  it('no iOS, a saída também espera', async () => {
+    await pedirParaAbrir();
+    await act(async () => trocarPara(null));
+    expect(folha()).toBeDefined();
+    await apareceu();
+    expect(folha()).toBeUndefined();
+  });
+
+  it('no iOS, não espera para sempre', async () => {
+    recusar();
+    await pedirParaAbrir();
+    await act(async () => jest.advanceTimersByTime(999));
+    expect(folha()).toBeDefined();
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(folha()).toBeUndefined();
+  });
+
+  it('no Android, fecha na hora', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    recusar();
+    await pedirParaAbrir();
+    expect(folha()).toBeUndefined();
+  });
+
+  it('um segundo toque não a abre de novo', async () => {
+    await pedirParaAbrir();
+    const primeiro = modal();
+    await pedirParaAbrir();
+    expect(modal()).toBe(primeiro);
+    await apareceu();
+    await act(async () => jest.advanceTimersByTime(5000));
+    await pedirParaAbrir(7);
+    expect(modal()).toBe(primeiro);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('a que o iOS recusou mostrar dá lugar a outra, em um modal novo', async () => {
+    await pedirParaAbrir();
+    const recusado = modal();
+    await act(async () => jest.advanceTimersByTime(1000));
+    await pedirParaAbrir(7);
+    expect(modal()).not.toBe(recusado);
+    await apareceu();
+    expect(get).toHaveBeenLastCalledWith('conversations/7/lembrete', expect.anything());
+    expect(folha()).toBeDefined();
+  });
+
+  it('cada abertura tem um modal novo, e fechar não o troca', async () => {
+    await abrir();
+    const primeiro = modal();
+    await cancelar();
+    expect(modal()).toBe(primeiro);
+    await abrir();
+    expect(modal()).not.toBe(primeiro);
   });
 });
