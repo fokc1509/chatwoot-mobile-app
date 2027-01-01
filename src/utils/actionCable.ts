@@ -66,6 +66,7 @@ import { probeConverters } from '@/store/call/arqosConverter';
 import { checkOutboundPickup } from '@/store/call/arqosOutboundActions';
 import { callActions } from '@/store/call/callActions';
 import { clearActiveCall, clearLocalCall } from '@/store/call/callSlice';
+import { leadReload } from '@/store/lead/leadReload';
 
 interface ActionCableConfig {
   pubSubToken: string;
@@ -73,6 +74,13 @@ interface ActionCableConfig {
   accountId: number;
   userId: number;
 }
+
+// The id of a bot is not the id of a user.
+const tellLeads = ({ id, meta }: Conversation) =>
+  leadReload.onEvent({
+    displayId: id,
+    assigneeIds: meta?.assignee && meta.assigneeType === 'User' ? [meta.assignee.id] : [],
+  });
 
 class ActionCableConnector extends BaseActionCableConnector {
   private CancelTyping: { [key: number]: NodeJS.Timeout | null };
@@ -123,6 +131,7 @@ class ActionCableConnector extends BaseActionCableConnector {
     // Those that could not be asked about offline; finding one syncs again.
     probeConverters(store);
     checkOutboundPickup(store);
+    leadReload.request();
   }
 
   onMessageCreated = (data: Message) => {
@@ -132,12 +141,15 @@ class ActionCableConnector extends BaseActionCableConnector {
     store.dispatch(updateConversationLastActivity({ lastActivityAt, conversationId }));
     store.dispatch(addOrUpdateMessage(message));
     this.applyRouting(routeVoiceCallCreated(message, this.routingContext()));
+    const assigneeId = (conversation as { assigneeId?: number | null } | undefined)?.assigneeId;
+    leadReload.onEvent({ displayId: conversationId, assigneeIds: assigneeId ? [assigneeId] : [] });
   };
 
   onConversationCreated = (data: Conversation) => {
     const conversation = transformConversation(data);
     store.dispatch(addConversation(conversation));
     store.dispatch(addContact(conversation));
+    tellLeads(conversation);
   };
 
   onMessageUpdated = (data: Message) => {
@@ -169,12 +181,14 @@ class ActionCableConnector extends BaseActionCableConnector {
     store.dispatch(updateConversation(conversation));
     store.dispatch(addContact(conversation));
     this.syncCallVisibility(conversation);
+    tellLeads(conversation);
   };
 
   onAssigneeChanged = (data: Conversation) => {
     const conversation = transformConversation(data);
     store.dispatch(updateConversation(conversation));
     this.syncCallVisibility(conversation);
+    tellLeads(conversation);
   };
 
   private routingContext = () => {
@@ -287,6 +301,7 @@ class ActionCableConnector extends BaseActionCableConnector {
   onStatusChange = (data: Conversation) => {
     const conversation = transformConversation(data);
     store.dispatch(updateConversation(conversation));
+    tellLeads(conversation);
   };
 
   onConversationRead = (data: Conversation) => {

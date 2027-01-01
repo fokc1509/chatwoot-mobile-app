@@ -36,6 +36,7 @@ import arqosPermissionSlice from '@/store/call/arqosPermissionSlice';
 import arqosConverterSlice from '@/store/call/arqosConverterSlice';
 import arqosReconnectSlice from '@/store/call/arqosReconnectSlice';
 import accountSlice from '@/store/account/accountSlice';
+import leadSlice from '@/store/lead/leadSlice';
 import ligacaoSlice from '@/store/ligacao/ligacaoSlice';
 import metaTemplateSlice from '@/store/meta-template/metaTemplateSlice';
 
@@ -72,6 +73,7 @@ export const appReducer = combineReducers({
   arqosConverters: arqosConverterSlice,
   arqosReconnect: arqosReconnectSlice,
   account: accountSlice,
+  leads: leadSlice,
   ligacoes: ligacaoSlice,
   metaTemplates: metaTemplateSlice,
   arqosInterface: persistedArqosInterfaceSlice,

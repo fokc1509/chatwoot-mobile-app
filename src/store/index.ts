@@ -38,6 +38,7 @@ const persistConfig = {
     'arqosPermissions',
     'arqosConverters',
     'arqosReconnect',
+    'leads',
     ...SELF_PERSISTED_SLICES,
   ],
   getStoredState: getRootStoredState,
