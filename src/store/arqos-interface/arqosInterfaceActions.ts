@@ -28,6 +28,8 @@ export const arqosInterfaceActions = {
       const key = interfaceKey(getState() as InterfaceKeyState) as string;
       try {
         const { pode_usar } = await ArqosInterfaceService.acesso();
+        // A 200 that is not the server's answer, such as a page of a proxy.
+        if (typeof pode_usar !== 'boolean') throw new Error('Unexpected access answer');
         return { key, podeUsar: pode_usar };
       } catch (error) {
         if (isRefusal(error)) return { key, podeUsar: false };

@@ -41,7 +41,7 @@ let tree: ReactTestRenderer;
 
 beforeEach(async () => {
   jest.clearAllMocks();
-  acesso.mockResolvedValue({ pode_usar: true, supervisao: false, inbox_id: 5 });
+  acesso.mockResolvedValue({ pode_usar: true, supervisao: false });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
     onAppState = listener as (status: string) => void;
     return { remove: removeListener } as unknown as ReturnType<typeof AppState.addEventListener>;

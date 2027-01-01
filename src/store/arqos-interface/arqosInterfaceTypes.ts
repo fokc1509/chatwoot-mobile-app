@@ -2,7 +2,7 @@
 export interface ArqosInterfaceAcessoResponse {
   pode_usar: boolean;
   supervisao: boolean;
-  /** Commercial inbox; absent when the account has none. */
+  /** Commercial inbox; sent only to the supervision, never to an ordinary broker. */
   inbox_id?: number | null;
 }
 

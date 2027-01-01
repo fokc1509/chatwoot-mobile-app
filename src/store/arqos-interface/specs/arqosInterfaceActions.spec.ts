@@ -23,7 +23,7 @@ const OTHER_KEY = `${SERVER}|7|2`;
 const httpError = (status: number, data?: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 
-const answer = (pode_usar: boolean) => ({ pode_usar, supervisao: false, inbox_id: 5 });
+const answer = (pode_usar: boolean) => ({ pode_usar, supervisao: false });
 
 type AuthState = { user: { id: number; account_id: number } | null };
 
@@ -78,6 +78,22 @@ describe('checkAccess', () => {
     ['a request canceled by an account switch', new axios.CanceledError('previous account')],
   ])('keeps the last answer on %s', async (_, error) => {
     acesso.mockRejectedValue(error);
+    const allowed = setupStore({ [KEY]: true });
+    const unknown = setupStore();
+
+    await allowed.dispatch(arqosInterfaceActions.checkAccess());
+    await unknown.dispatch(arqosInterfaceActions.checkAccess());
+
+    expect(allowed.getState().arqosInterface.access).toEqual({ [KEY]: true });
+    expect(unknown.getState().arqosInterface.access).toEqual({});
+  });
+
+  it.each([
+    ['a page of a proxy', '<html></html>'],
+    ['an empty body', null],
+    ['pode_usar that is not a boolean', { pode_usar: 'false', supervisao: false }],
+  ])('keeps the last answer on a 200 with %s', async (_, body) => {
+    acesso.mockResolvedValue(body);
     const allowed = setupStore({ [KEY]: true });
     const unknown = setupStore();
 
