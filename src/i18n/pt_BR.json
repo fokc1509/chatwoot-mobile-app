@@ -995,6 +995,15 @@
       "AGENDAR_HINT": "É para marcar visita?",
       "AGENDAR_LINK": "Agendar visita"
     },
+    "MANTER_MODAL": {
+      "TITLE": "Por que você quer manter este lead?",
+      "LABEL": "Motivo (obrigatório)",
+      "CONFIRM": "Manter lead",
+      "GARANTIA": "O lead fica com você por 15 dias, sem cobrança.",
+      "GARANTIA_CLIENTE": "Se o cliente escrever antes disso, ele volta para você responder, e a cobrança pode abrir em seguida.",
+      "PEDIDO": "Este é o seu %{pedido}º pedido seguido, e a supervisão precisa aprovar.",
+      "PEDIDO_APROVADO": "Se ela aprovar, o lead fica com você por 15 dias, sem cobrança."
+    },
     "AGENDAR_MODAL": {
       "TITLE": "Agendar visita",
       "DESC": "Confirme data, horário e empreendimento da visita do lead. Usar de novo reagenda a visita.",
@@ -1007,6 +1016,8 @@
       "CONFIRM": "Confirmar visita",
       "CANCEL": "Cancelar",
       "SUCCESS": "Visita confirmada",
+      "SUCCESS_JANELA_FECHADA": "Visita agendada. A janela de 24 h está fechada e nenhuma confirmação foi enviada ao lead.",
+      "SUCCESS_CONFIRMACAO_FALHOU": "Visita agendada, mas não foi possível confirmar o envio ao lead. Confira a conversa antes de escrever.",
       "UPDATING": "Atualizando dados da visita…",
       "ERRORS": {
         "TERMINAL": "Lead encerrado — não é possível agendar visita.",
@@ -1014,12 +1025,16 @@
         "FORMATO": "Data ou horário inválido.",
         "DATA_PASSADA": "Essa data e horário já passaram. Escolha um horário futuro.",
         "FORA_DA_GRADE": "Escolha um horário entre 09:00 e 19:00.",
-        "EMPREENDIMENTO": "Selecione o empreendimento."
+        "EMPREENDIMENTO": "Selecione o empreendimento.",
+        "CORRETOR_SO_SUPERVISAO": "Este lead ainda não é seu. Peça à supervisão para definir o corretor antes de marcar a visita."
       }
     },
     "AGUARDAR_MODAL": {
       "TITLE": "Aguardando lançamento",
       "HELP": "O lead sai da cobrança e recebe novidades do empreendimento a cada 30 dias. Você continua sendo o corretor dele.",
+      "EMPREENDIMENTO": "Empreendimento que o lead espera (obrigatório)",
+      "EMPREENDIMENTO_PLACEHOLDER": "Selecione o empreendimento",
+      "EMPREENDIMENTO_RECUSADO": "Este empreendimento não foi aceito. Escolha outro.",
       "LABEL": "Motivo (obrigatório)",
       "PLACEHOLDER": "Ex.: lead aguarda o lançamento da Alameda",
       "COUNTER": "%{count} caracteres (mínimo %{minimo})",
@@ -1033,6 +1048,12 @@
       "DESC": "O lead sai de aguardando lançamento e volta ao seu atendimento normal; a cobrança volta a valer.",
       "CONFIRM": "Retomar atendimento",
       "SUCCESS": "Atendimento retomado."
+    },
+    "ENCERRAR_VISITA_CONFIRM": {
+      "TITLE": "Voltar ao atendimento?",
+      "DESC": "Encerra o acompanhamento desta visita. O lead continua com você.",
+      "CONFIRM": "Voltar ao atendimento",
+      "SUCCESS": "Acompanhamento da visita encerrado."
     },
     "DISCARD_MODAL": {
       "TITLE": "Descartar lead",
@@ -1199,6 +1220,10 @@
         "COBRANCA_VENCIDA": "O prazo para falar com o lead venceu %{quando}",
         "VENCIDO": "O prazo para falar com o lead venceu"
       }
+    },
+    "AVISO": {
+      "ADIADO": "Lead mantido por 15 dias",
+      "PEDIDO_ENVIADO": "Pedido enviado à supervisão"
     }
   },
   "COPILOT": {

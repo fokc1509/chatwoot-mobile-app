@@ -23,7 +23,9 @@ export type OptionFlow =
   | 'discard_request_legacy'
   | 'agendar'
   | 'aguardar'
-  | 'retomar';
+  | 'retomar'
+  /** Ends the follow-up of a visit that already happened. */
+  | 'encerrar';
 
 export type DiscardBucket = 'reativacao' | 'descartado';
 
@@ -35,7 +37,8 @@ export type AttendanceActionType =
   | 'vigia_adiar'
   | 'agendar_visita'
   | 'aguardar_lancamento'
-  | 'retomar_atendimento';
+  | 'retomar_atendimento'
+  | 'encerrar_visita';
 
 /** Visit chosen by the agent: `data` YYYY-MM-DD, `hora` HH:MM. */
 export type VisitaInput = { data: string; hora: string; empreendimento: string };
@@ -49,7 +52,7 @@ export type AttendanceActionBody = {
   data?: string;
   /** agendar_visita only: HH:MM. */
   hora?: string;
-  /** agendar_visita only. */
+  /** agendar_visita, and aguardar_lancamento in the new interface. */
   empreendimento?: string;
   /** Message of the tapped button: the server refuses (409) a request a visit cancelled. */
   in_reply_to?: number;
@@ -59,6 +62,8 @@ export type AttendanceActionBody = {
 export type AttendanceActionResult = {
   /** The lead is not kept yet: the request waits for the supervision (vigia_adiar). */
   pedidoEnviado: boolean;
+  /** agendar_visita: what happened to the message that confirms the visit to the lead. */
+  confirmacao?: string;
 };
 
 /** Body of POST conversations/:id/interactive_messages. */
@@ -80,16 +85,30 @@ export type AttendanceApprovalContext = {
   solicitado_em?: string;
 };
 
+/** What the server already knows about an action, to be told before it is sent. */
+type AttendanceStatusRules = {
+  /** Minimum length of the feedback that keeps a lead after a visit. */
+  feedback_minimo?: number;
+  /** Number of the request to keep the lead, when the supervision must approve it. */
+  pedido_a_aprovar?: number;
+  /** Sentence of the refusal: the lead can no longer be kept. */
+  pedido_vencido?: string;
+  /** Project of the lead, when it is one to be launched. */
+  empreendimento_em_lancamento?: string;
+};
+
 /** Raw response of GET conversations/:id/attendance_action/status (snake_case). */
-export type AttendanceStatus =
-  | { estado: 'aguardando_acao' }
-  | { estado: 'countdown'; deadline_at: string }
-  | { estado: 'sem_cobranca'; motivo: string }
-  | {
-      estado: 'aprovacao_pendente';
-      tipo: 'adiamento' | 'devolucao_ia' | 'descarte';
-      pode_aprovar: boolean;
-      message_id: number;
-      opcoes: AttendanceApprovalOption[];
-      contexto: AttendanceApprovalContext;
-    };
+export type AttendanceStatus = AttendanceStatusRules &
+  (
+    | { estado: 'aguardando_acao' }
+    | { estado: 'countdown'; deadline_at: string }
+    | { estado: 'sem_cobranca'; motivo: string }
+    | {
+        estado: 'aprovacao_pendente';
+        tipo: 'adiamento' | 'devolucao_ia' | 'descarte';
+        pode_aprovar: boolean;
+        message_id: number;
+        opcoes: AttendanceApprovalOption[];
+        contexto: AttendanceApprovalContext;
+      }
+  );

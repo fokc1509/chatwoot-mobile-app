@@ -149,10 +149,21 @@ export const buildAgendarBody = ({
   empreendimento,
 });
 
-export const buildAguardarBody = (motivo: string): AttendanceActionBody => ({
+/** `empreendimento`: the one the lead waits for, asked only in the new interface. */
+export const buildAguardarBody = (
+  motivo: string,
+  empreendimento?: string,
+): AttendanceActionBody => ({
   action_type: 'aguardar_lancamento',
   bucket: null,
   motivo,
+  ...(empreendimento !== undefined && { empreendimento }),
+});
+
+export const buildEncerrarBody = (): AttendanceActionBody => ({
+  action_type: 'encerrar_visita',
+  bucket: null,
+  motivo: null,
 });
 
 export const buildRetomarBody = (): AttendanceActionBody => ({

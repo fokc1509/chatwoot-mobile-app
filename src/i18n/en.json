@@ -995,6 +995,15 @@
       "AGENDAR_HINT": "Is it to book a visit?",
       "AGENDAR_LINK": "Schedule visit"
     },
+    "MANTER_MODAL": {
+      "TITLE": "Why do you want to keep this lead?",
+      "LABEL": "Reason (required)",
+      "CONFIRM": "Keep lead",
+      "GARANTIA": "The lead stays with you for 15 days, with no follow-up demand.",
+      "GARANTIA_CLIENTE": "If the customer writes before that, the lead comes back for you to reply, and the follow-up demand may open right after.",
+      "PEDIDO": "This is your request number %{pedido} in a row, and supervision must approve it.",
+      "PEDIDO_APROVADO": "If they approve, the lead stays with you for 15 days, with no follow-up demand."
+    },
     "AGENDAR_MODAL": {
       "TITLE": "Schedule visit",
       "DESC": "Confirm the date, time and project of the lead's visit. Using it again reschedules the visit.",
@@ -1007,6 +1016,8 @@
       "CONFIRM": "Confirm visit",
       "CANCEL": "Cancel",
       "SUCCESS": "Visit confirmed",
+      "SUCCESS_JANELA_FECHADA": "Visit scheduled. The 24-hour window is closed and no confirmation was sent to the lead.",
+      "SUCCESS_CONFIRMACAO_FALHOU": "Visit scheduled, but we could not confirm the message to the lead was sent. Check the conversation before writing.",
       "UPDATING": "Updating visit details…",
       "ERRORS": {
         "TERMINAL": "Lead closed — the visit cannot be scheduled.",
@@ -1014,12 +1025,16 @@
         "FORMATO": "Invalid date or time.",
         "DATA_PASSADA": "This date and time have already passed. Pick a future one.",
         "FORA_DA_GRADE": "Pick a time between 09:00 and 19:00.",
-        "EMPREENDIMENTO": "Select the project."
+        "EMPREENDIMENTO": "Select the project.",
+        "CORRETOR_SO_SUPERVISAO": "This lead is not yours yet. Ask the supervisors to set the broker before scheduling the visit."
       }
     },
     "AGUARDAR_MODAL": {
       "TITLE": "Waiting for the launch",
       "HELP": "The lead leaves the reminders and receives project news every 30 days. You remain their broker.",
+      "EMPREENDIMENTO": "Project the lead is waiting for (required)",
+      "EMPREENDIMENTO_PLACEHOLDER": "Select the project",
+      "EMPREENDIMENTO_RECUSADO": "This project was not accepted. Choose another one.",
       "LABEL": "Reason (required)",
       "PLACEHOLDER": "E.g.: lead is waiting for the Alameda launch",
       "COUNTER": "%{count} characters (minimum %{minimo})",
@@ -1033,6 +1048,12 @@
       "DESC": "The lead leaves the launch waiting list and returns to your regular attendance; reminders apply again.",
       "CONFIRM": "Resume attendance",
       "SUCCESS": "Attendance resumed."
+    },
+    "ENCERRAR_VISITA_CONFIRM": {
+      "TITLE": "Back to attendance?",
+      "DESC": "Ends the follow-up of this visit. The lead stays with you.",
+      "CONFIRM": "Back to attendance",
+      "SUCCESS": "Visit tracking ended."
     },
     "DISCARD_MODAL": {
       "TITLE": "Discard lead",
@@ -1199,6 +1220,10 @@
         "COBRANCA_VENCIDA": "The deadline to talk to the lead passed: %{quando}",
         "VENCIDO": "The deadline to talk to the lead has passed"
       }
+    },
+    "AVISO": {
+      "ADIADO": "Lead kept for 15 days",
+      "PEDIDO_ENVIADO": "Request sent to the supervisors"
     }
   },
   "COPILOT": {

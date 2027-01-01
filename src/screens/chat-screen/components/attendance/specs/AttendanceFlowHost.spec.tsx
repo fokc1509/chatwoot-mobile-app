@@ -3,8 +3,15 @@ import React from 'react';
 import { Modal, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { OptionSheet } from '@/screens/meta-templates/components/OptionSheet';
 import { apiService } from '@/services/APIService';
+import { interfaceKey } from '@/store/arqos-interface/arqosInterfaceSelectors';
+import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
+import { ConversationService } from '@/store/conversation/conversationService';
 import conversationReducer from '@/store/conversation/conversationSlice';
+import { fetchLeads } from '@/store/lead/leadActions';
+import { leadReload } from '@/store/lead/leadReload';
+import leadReducer from '@/store/lead/leadSlice';
 import { showToast } from '@/utils/toastUtils';
 import { AdiarModal } from '../AdiarModal';
 import { AttendanceFlowProvider, useAttendanceFlow } from '../AttendanceFlowHost';
@@ -49,8 +56,29 @@ jest.mock('@/store/auth/authSelectors', () => ({
   selectCurrentUserAccountId: () => 1,
 }));
 
-const makeStore = () => configureStore({ reducer: { conversations: conversationReducer } });
+const SERVER = 'https://atendimento.arqos.online/';
+const auth = (state = { user: { id: 7, account_id: 1 } }, action: { type: string }) =>
+  action.type === 'test/otherAccount' ? { user: { id: 7, account_id: 2 } } : state;
+const settings = (state = { installationUrl: SERVER }) => state;
+// The server lets the user in; the new interface stays off until the preference is set.
+const makeStore = () =>
+  configureStore({
+    reducer: {
+      conversations: conversationReducer,
+      auth,
+      settings,
+      arqosInterface: arqosInterfaceReducer,
+      leads: leadReducer,
+    },
+    preloadedState: {
+      arqosInterface: {
+        access: { [`${SERVER}|7|1`]: true, [`${SERVER}|7|2`]: true },
+        preference: {},
+      },
+    },
+  });
 const post = apiService.post as jest.Mock;
+const get = apiService.get as jest.Mock;
 const refusal = (status: number, data: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
 
@@ -100,10 +128,14 @@ beforeAll(async () => {
 }, 60_000);
 beforeEach(async () => {
   post.mockReset();
+  get.mockReset();
   (showToast as jest.Mock).mockClear();
   await mount();
 });
-afterEach(() => act(async () => tree.unmount()));
+afterEach(async () => {
+  leadReload.stop();
+  await act(async () => tree.unmount());
+});
 
 describe('AttendanceFlowProvider', () => {
   it('a 409 closes the adiar modal with the server sentence and sends no click', async () => {
@@ -212,5 +244,458 @@ describe('AttendanceFlowProvider', () => {
       ]),
     );
     expect(confirm('Confirmar').disabled).toBe(true);
+  });
+});
+
+describe('AttendanceFlowProvider in the new interface', () => {
+  const MANTER = 'Manter lead';
+  const TITULO = 'Por que você quer manter este lead?';
+  const GARANTIA = [
+    'O lead fica com você por 15 dias, sem cobrança.',
+    'Se o cliente escrever antes disso, ele volta para você responder, e a cobrança pode abrir em seguida.',
+  ];
+  const PEDIDO = [
+    'Este é o seu 2º pedido seguido, e a supervisão precisa aprovar.',
+    'Se ela aprovar, o lead fica com você por 15 dias, sem cobrança.',
+  ];
+  const ERRO = 'Não foi possível executar a ação. Tente novamente.';
+  const ESPERA = 'Empreendimento que o lead espera (obrigatório)';
+  const lead7: AttendanceFlowContext = { conversationId: 7 };
+  const lead8: AttendanceFlowContext = { conversationId: 8 };
+
+  const LIST_URL = 'arqos/meus_leads';
+  const statusUrl = (id: number) => `conversations/${id}/attendance_action/status`;
+  let server: { status: (id: number) => unknown; list: () => unknown };
+  const listed = (...leads: object[]) => ({
+    data: { leads, meta: { total: leads.length, gerado_em: '2027-01-01T12:00:00Z' } },
+  });
+  const estado = (extra: object = {}) => ({ data: { estado: 'aguardando_acao', ...extra } });
+  const gets = (url: string) => get.mock.calls.filter(([called]) => called === url).length;
+  const deferred = () => {
+    let resolve!: (value: unknown) => void;
+    const promise = new Promise(done => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+
+  const serve = () => {
+    server = { status: () => estado(), list: () => listed() };
+    get.mockImplementation(async (url: string) =>
+      url === LIST_URL ? server.list() : server.status(Number(url.split('/')[1])),
+    );
+  };
+  const turnOn = () =>
+    mockStore.dispatch(setPreference({ key: interfaceKey(mockStore.getState())!, on: true }));
+
+  beforeEach(async () => {
+    serve();
+    turnOn();
+    await act(async () =>
+      leadReload.start({
+        load: () => mockStore.dispatch(fetchLeads()).unwrap(),
+        interessa: () => false,
+      }),
+    );
+    (ConversationService.fetchConversation as jest.Mock).mockClear();
+  });
+
+  const inputText = () => modal()!.findByType(TextInput).props.value;
+  const pick = (value: string) =>
+    act(async () => modal()!.findByType(OptionSheet).props.onSelect(value));
+  const keep = async (text = 'lead viajando', ctx = lead7) => {
+    await open('adiar', ctx);
+    await type(text);
+    await press(MANTER);
+  };
+
+  it('with it off, nothing is read and the modals are the ones of today', async () => {
+    mockStore.dispatch(setPreference({ key: interfaceKey(mockStore.getState())!, on: false }));
+    await open('adiar', lead7);
+    expect(texts()).toEqual(
+      expect.arrayContaining(['Adiar lead por 15 dias', 'Motivo do adiamento (obrigatório)']),
+    );
+    for (const line of [TITULO, ...GARANTIA]) expect(texts()).not.toContain(line);
+
+    post.mockRejectedValue(refusal(422, { error: 'Responda antes.', code: 'RESPONDA_ANTES' }));
+    await type('lead viajando');
+    await press(ADIAR);
+    expect(texts()).toContain('Responda antes.');
+    expect(confirm(ADIAR).disabled).toBe(false);
+    await press('Cancelar');
+    await open('adiar', lead7);
+    expect(inputText()).toBe('');
+    await press('Cancelar');
+
+    await open('aguardar', lead7);
+    expect(texts()).not.toContain(ESPERA);
+    await type('aguarda a obra');
+    post.mockRejectedValue(
+      refusal(422, { error: 'Há um pedido pendente.', code: 'PENDENTE_SUPERVISAO' }),
+    );
+    await press('Confirmar');
+    expect(post).toHaveBeenLastCalledWith(
+      'conversations/7/attendance_action',
+      { action_type: 'aguardar_lancamento', bucket: null, motivo: 'aguarda a obra' },
+      expect.anything(),
+    );
+    expect(modal()).toBeUndefined();
+    expect(showToast).toHaveBeenLastCalledWith({ message: 'Há um pedido pendente.' });
+    expect(gets(statusUrl(7))).toBe(0);
+  });
+
+  describe('Manter lead', () => {
+    it('tells the guarantee', async () => {
+      await open('adiar', lead7);
+      expect(get).toHaveBeenCalledWith(statusUrl(7), expect.anything());
+      expect(texts()).toEqual(
+        expect.arrayContaining([TITULO, ...GARANTIA, 'Motivo (obrigatório)']),
+      );
+      expect(confirm(MANTER).disabled).toBe(true);
+    });
+
+    it('tells that the supervision must approve, instead of the guarantee', async () => {
+      server.status = () => estado({ pedido_a_aprovar: 2 });
+      await open('adiar', button);
+      expect(texts()).toEqual(expect.arrayContaining(PEDIDO));
+      for (const line of GARANTIA) expect(texts()).not.toContain(line);
+    });
+
+    it('asks for the feedback of the visit with its minimum', async () => {
+      server.status = () => estado({ feedback_minimo: 20 });
+      await open('adiar', lead7);
+      await type('lead viajando');
+      expect(texts()).toEqual(
+        expect.arrayContaining([
+          'Como foi a visita e por que manter o lead?',
+          '13 caracteres (mínimo 20)',
+        ]),
+      );
+      expect(confirm(MANTER).disabled).toBe(true);
+    });
+
+    it('an expired request is refused at once', async () => {
+      server.status = () => estado({ pedido_vencido: 'O prazo do pedido acabou.' });
+      await open('adiar', lead7);
+      await type('lead viajando');
+      expect(texts()).toContain('O prazo do pedido acabou.');
+      for (const line of GARANTIA) expect(texts()).not.toContain(line);
+      expect(confirm(MANTER).disabled).toBe(true);
+    });
+
+    it('without a status promises nothing and still sends', async () => {
+      server.status = () => {
+        throw refusal(500, {});
+      };
+      post.mockResolvedValue({ data: { pedido_enviado: true } });
+      await open('adiar', lead7);
+      for (const line of [...GARANTIA, ...PEDIDO]) expect(texts()).not.toContain(line);
+      await type('lead viajando');
+      await press(MANTER);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(modal()).toBeUndefined();
+    });
+
+    it('ignores the late answer of another opening, even of the same lead', async () => {
+      const late = deferred();
+      server.status = () => late.promise;
+      await open('adiar', lead7);
+      await press('Cancelar');
+      server.status = () => estado();
+      await open('adiar', lead7);
+      await act(async () => late.resolve(estado({ pedido_vencido: 'Tarde demais.' })));
+
+      expect(texts()).not.toContain('Tarde demais.');
+      expect(texts()).toEqual(expect.arrayContaining(GARANTIA));
+    });
+
+    it('a minimum that arrives during the request is the one of a refusal without it', async () => {
+      const late = deferred();
+      const answer = deferred();
+      server.status = () => late.promise;
+      post.mockReturnValue(
+        answer.promise.then(() => {
+          throw refusal(422, { code: 'MOTIVO_REQUIRED', error: 'x' });
+        }),
+      );
+      await open('adiar', lead7);
+      await type('lead viajando');
+      await act(async () => {
+        confirm(MANTER).onPress(); // not awaited: it ends with the answer
+      });
+      await act(async () => late.resolve(estado({ feedback_minimo: 20 })));
+      await act(async () => answer.resolve(null));
+      expect(texts()).toContain('Informe um motivo com pelo menos 20 caracteres.');
+    });
+
+    it('the late status does not reach the visit modal it became', async () => {
+      const late = deferred();
+      server.status = () => late.promise;
+      await open('adiar', lead7);
+      await act(async () => modal()!.findByProps({ accessibilityRole: 'link' }).props.onPress());
+      await act(async () => late.resolve(estado({ pedido_vencido: 'Tarde demais.' })));
+      const adiar = tree.root
+        .findAllByType(AdiarModal)
+        .find(({ props }) => props.scope !== 'AGUARDAR_MODAL');
+      expect(adiar!.props.visible).toBe(false);
+      expect(adiar!.props.recusa).toBeUndefined();
+    });
+  });
+
+  describe('notice of a kept lead', () => {
+    it('a request sent to the supervision needs no list', async () => {
+      post.mockResolvedValue({ data: { pedido_enviado: true } });
+      await keep();
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith({ message: 'Pedido enviado à supervisão' });
+    });
+
+    it.each([
+      ['lead kept', [{ display_id: 7, parado_em: 'adiados' }], 'Lead mantido por 15 dias'],
+      ['lead that left', [], 'Lead mantido por 15 dias'],
+      [
+        'lead with a request',
+        [{ display_id: 7, parado_em: null, pedido_pendente: 'adiamento' }],
+        'Pedido enviado à supervisão',
+      ],
+    ])('the list shows a %s', async (_, leads, message) => {
+      post.mockResolvedValue({ data: '' });
+      server.list = () => listed(...leads);
+      const onDone = jest.fn();
+      await keep('lead viajando', { conversationId: 7, onDone });
+      expect(modal()).toBeUndefined();
+      expect(gets(LIST_URL)).toBe(2); // start and this one
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith({ message });
+      expect(onDone).toHaveBeenCalledTimes(1);
+    });
+
+    it('a list from before the action is read again', async () => {
+      post.mockResolvedValue({ data: '' });
+      const lists = [
+        listed({ display_id: 7, parado_em: null, pedido_pendente: null }),
+        listed({ display_id: 7, parado_em: null, pedido_pendente: 'adiamento' }),
+      ];
+      server.list = () => lists.shift();
+      await keep();
+      expect(lists).toHaveLength(0);
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith({ message: 'Pedido enviado à supervisão' });
+    });
+
+    it('says nothing when the list fails', async () => {
+      post.mockResolvedValue({ data: '' });
+      server.list = () => {
+        throw refusal(500, {});
+      };
+      await keep();
+      expect(modal()).toBeUndefined();
+      expect(showToast).not.toHaveBeenCalled();
+      expect(mockStore.getState().leads.status).toBe('erro');
+    });
+
+    it('says nothing when no list is being kept', async () => {
+      post.mockResolvedValue({ data: '' });
+      leadReload.stop();
+      await keep();
+      expect(modal()).toBeUndefined();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a refused request', () => {
+    const SENTENCE = 'Responda o cliente antes de manter o lead.';
+    beforeEach(() => {
+      post.mockRejectedValue(refusal(422, { error: SENTENCE, code: 'RESPONDA_ANTES' }));
+    });
+
+    it('shows the sentence in place of the rule, keeps the text and is not sent again', async () => {
+      const onDone = jest.fn();
+      await keep('lead viajando', { conversationId: 7, onDone });
+      expect(texts()).toContain(SENTENCE);
+      for (const line of GARANTIA) expect(texts()).not.toContain(line);
+      expect(inputText()).toBe('lead viajando');
+      expect(confirm(MANTER).disabled).toBe(true);
+      expect(showToast).not.toHaveBeenCalled();
+      expect(onDone).not.toHaveBeenCalled();
+    });
+
+    it('brings the text back to the same lead, once', async () => {
+      await keep();
+      await press('Cancelar');
+      await open('adiar', lead8);
+      expect(inputText()).toBe('');
+      await press('Cancelar');
+
+      await open('adiar', lead7);
+      expect(inputText()).toBe('lead viajando');
+      expect(texts()).not.toContain(SENTENCE);
+      expect(confirm(MANTER).disabled).toBe(false);
+      await press('Cancelar');
+      await open('adiar', lead7);
+      expect(inputText()).toBe('');
+    });
+
+    it('does not bring the text to another flow or another account', async () => {
+      await keep();
+      await press('Cancelar');
+      await open('aguardar', lead7);
+      expect(inputText()).toBe('');
+      await press('Cancelar');
+      mockStore.dispatch({ type: 'test/otherAccount' });
+      turnOn();
+      await open('adiar', lead7);
+      expect(texts()).toContain(TITULO);
+      expect(inputText()).toBe('');
+    });
+
+    it('keeps the text when leaving for the visit', async () => {
+      await keep();
+      await act(async () => modal()!.findByProps({ accessibilityRole: 'link' }).props.onPress());
+      await act(async () => tree.root.findByType('AgendarVisitaModal' as never).props.onCancel());
+      await open('adiar', lead7);
+      expect(inputText()).toBe('lead viajando');
+    });
+
+    it('does not bring the text to the interface of today', async () => {
+      await keep();
+      await press('Cancelar');
+      mockStore.dispatch(setPreference({ key: interfaceKey(mockStore.getState())!, on: false }));
+      await open('adiar', lead7);
+      expect(inputText()).toBe('');
+    });
+
+    it('a text that was not refused is not kept', async () => {
+      await open('adiar', lead7);
+      await type('lead viajando');
+      await press('Cancelar');
+      await open('adiar', lead7);
+      expect(inputText()).toBe('');
+    });
+  });
+
+  describe('Aguardando lançamento', () => {
+    const body = (empreendimento: string) => ({
+      action_type: 'aguardar_lancamento',
+      bucket: null,
+      motivo: 'aguarda a obra',
+      empreendimento,
+    });
+    const sent = () => post.mock.calls[post.mock.calls.length - 1][1];
+
+    it('requires one of the list and sends it', async () => {
+      post.mockResolvedValue({ data: '' });
+      await open('aguardar', lead7);
+      await type('aguarda a obra');
+      expect(texts()).toContain(ESPERA);
+      expect(modal()!.findByType(OptionSheet).props.options).toEqual(
+        ['Vista Alta', 'BLVD Alti', 'Alameda'].map(value => ({ value, label: value })),
+      );
+      expect(confirm('Confirmar').disabled).toBe(true);
+      await pick('BLVD Alti');
+      expect(confirm('Confirmar').disabled).toBe(false);
+      await press('Confirmar');
+      expect(sent()).toEqual(body('BLVD Alti'));
+      expect(showToast).toHaveBeenCalledWith({ message: 'Lead em aguardando lançamento.' });
+    });
+
+    it('comes with the one of the server', async () => {
+      post.mockResolvedValue({ data: '' });
+      server.status = () => estado({ empreendimento_em_lancamento: 'Alameda' });
+      await open('aguardar', lead7);
+      await type('aguarda a obra');
+      await press('Confirmar');
+      expect(sent()).toEqual(body('Alameda'));
+    });
+
+    it('a late suggestion does not replace the choice', async () => {
+      const late = deferred();
+      server.status = () => late.promise;
+      await open('aguardar', lead7);
+      await pick('Vista Alta');
+      await act(async () => late.resolve(estado({ empreendimento_em_lancamento: 'Alameda' })));
+      expect(modal()!.findByType(OptionSheet).props.selected).toBe('Vista Alta');
+    });
+
+    it('the choice of one opening does not pass to the next', async () => {
+      await open('aguardar', lead7);
+      await pick('Vista Alta');
+      await press('Cancelar');
+      await open('aguardar', lead8);
+      expect(modal()!.findByType(OptionSheet).props.selected).toBeNull();
+    });
+
+    it.each([
+      [{ error: 'empreendimento' }, 'Este empreendimento não foi aceito. Escolha outro.'],
+      [{ error: 'nao_aplicavel' }, ERRO],
+      [{ error: 'O prazo já passou.', code: 'prazo_vencido' }, 'O prazo já passou.'],
+      [{ code: 'prazo_vencido' }, ERRO],
+      [{ error: 'Há um pedido pendente.', code: 'PENDENTE_SUPERVISAO' }, 'Há um pedido pendente.'],
+    ])('refused with %j keeps the modal and says "%s"', async (data, message) => {
+      post.mockRejectedValue(refusal(422, data));
+      await open('aguardar', lead7);
+      await pick('Alameda');
+      await type('aguarda a obra');
+      await press('Confirmar');
+      expect(texts()).toContain(message);
+      expect(inputText()).toBe('aguarda a obra');
+      expect(confirm('Confirmar').disabled).toBe(false);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+  });
+
+  it('Voltar ao atendimento confirms, sends and warns the list and the caller', async () => {
+    post.mockResolvedValue({ data: '' });
+    const request = jest.spyOn(leadReload, 'request');
+    const onDone = jest.fn();
+    await open('encerrar', { conversationId: 7, onDone });
+    expect(texts()).toEqual(
+      expect.arrayContaining([
+        'Voltar ao atendimento?',
+        'Encerra o acompanhamento desta visita. O lead continua com você.',
+      ]),
+    );
+    await press('Voltar ao atendimento');
+    expect(post).toHaveBeenCalledWith(
+      'conversations/7/attendance_action',
+      { action_type: 'encerrar_visita', bucket: null, motivo: null },
+      expect.anything(),
+    );
+    expect(showToast).toHaveBeenCalledWith({ message: 'Acompanhamento da visita encerrado.' });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    request.mockRestore();
+  });
+
+  it('a refused action warns neither the list nor the caller', async () => {
+    post.mockRejectedValue(refusal(422, { error: 'sem_visita_vencida' }));
+    const request = jest.spyOn(leadReload, 'request');
+    const onDone = jest.fn();
+    await open('encerrar', { conversationId: 7, onDone });
+    await press('Voltar ao atendimento');
+    expect(showToast).toHaveBeenCalledWith({ message: ERRO });
+    expect(request).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    request.mockRestore();
+  });
+
+  it('a lead moved to the IA is not read again: it is no longer of the broker', async () => {
+    post.mockResolvedValue({ data: '' });
+    const replay = { item: { title: 'IA', value: 'mover_ia', frame: 'ia_confirm' }, messageId: 5 };
+    const moveToIa = async () => {
+      await open('ia', { conversationId: 7, replayClick: replay });
+      const label = modal()!
+        .findAll(node => typeof node.props.onPress === 'function' && !!node.props.text)
+        .map(node => node.props.text)
+        .find(text => text !== 'Cancelar');
+      await press(label);
+    };
+    await moveToIa();
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(ConversationService.fetchConversation).not.toHaveBeenCalled();
+
+    mockStore.dispatch(setPreference({ key: interfaceKey(mockStore.getState())!, on: false }));
+    await moveToIa();
+    expect(ConversationService.fetchConversation).toHaveBeenCalledWith(7);
   });
 });

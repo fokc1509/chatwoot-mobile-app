@@ -1,8 +1,10 @@
-import type { MessageOptionItem } from '@/store/attendance/attendanceTypes';
+import type { AttendanceStatus, MessageOptionItem } from '@/store/attendance/attendanceTypes';
+import type { Lead } from '@/store/lead/leadTypes';
 import {
   INITIAL_DISCARD_FORM,
   INITIAL_FLOW_SESSION,
   adiarValid,
+  avisoDoManter,
   discardGoBack,
   discardPickBucket,
   discardStepValid,
@@ -11,6 +13,7 @@ import {
   flowOutcome,
   flowSessionReducer,
   isDiscardRequestMode,
+  manterNaLista,
   resolveDiscardMotivo,
   submitFlow,
   successMessageKey,
@@ -752,5 +755,257 @@ describe('flowOutcome', () => {
       toast: null,
       inlineError: null,
     });
+  });
+});
+
+describe('encerrar (Voltar ao atendimento)', () => {
+  it('sends encerrar_visita without input and has its own success copy', async () => {
+    const deps = makeDeps();
+    expect(await submitFlow(deps, openSession('encerrar'), {})).toEqual({
+      status: 'success',
+      messageKey: 'ATTENDANCE.ENCERRAR_VISITA_CONFIRM.SUCCESS',
+    });
+    expect(deps.runAction).toHaveBeenCalledWith(7, {
+      action_type: 'encerrar_visita',
+      bucket: null,
+      motivo: null,
+    });
+  });
+
+  it.each(['terminal', 'linha_ia', 'sem_visita_vencida'])(
+    'a refusal with the code %s closes with the generic error',
+    reason => {
+      expect(flowOutcome('encerrar', { status: 'error', reason, message: reason })).toEqual({
+        close: true,
+        toast: 'ATTENDANCE.ERROR',
+        inlineError: null,
+      });
+    },
+  );
+});
+
+describe('new interface', () => {
+  const open = (flow: AttendanceFlow, extra: object = {}): FlowSession =>
+    flowSessionReducer(INITIAL_FLOW_SESSION, {
+      type: 'open',
+      flow,
+      ctx: { conversationId: 7 },
+      canDirect: true,
+      nova: true,
+      ...extra,
+    });
+  const answer = (session: FlowSession, extra: object): FlowSession =>
+    flowSessionReducer(session, {
+      type: 'status',
+      status: { estado: 'aguardando_acao', ...extra } as AttendanceStatus,
+    });
+  const active = { minimo: 5, nova: true };
+  const inline = (inlineError: string) => ({ close: false, toast: null, inlineError });
+
+  describe('status read when a motivo modal opens', () => {
+    it('brings the minimum of the feedback, with its question', () => {
+      expect(answer(open('adiar'), { feedback_minimo: 20 }).active).toMatchObject({
+        minimo: 20,
+        posVisita: true,
+        regra: {},
+      });
+      for (const feedback_minimo of [undefined, 0, '20']) {
+        expect(answer(open('adiar'), { feedback_minimo }).active).toMatchObject({
+          minimo: 5,
+          posVisita: false,
+        });
+      }
+    });
+
+    it('a minimum learned from a refusal wins over a late status', () => {
+      const refused = flowSessionReducer(open('adiar'), {
+        type: 'finish',
+        outcome: { ...inline('curto'), minimo: 25, posVisita: true },
+      });
+      expect(answer(refused, { feedback_minimo: 20 }).active).toMatchObject({ minimo: 25 });
+    });
+
+    it('tells the number of a request the supervision must approve', () => {
+      expect(answer(open('adiar'), { pedido_a_aprovar: 2 }).active?.regra).toEqual({ pedido: 2 });
+      expect(answer(open('adiar'), {}).active?.regra).toEqual({});
+    });
+
+    it('brings the refusal of an expired request, and never erases one', () => {
+      const refused = answer(open('adiar'), { pedido_vencido: 'Fale com o cliente.' });
+      expect(refused.active?.recusa).toBe('Fale com o cliente.');
+      expect(answer(refused, {}).active?.recusa).toBe('Fale com o cliente.');
+    });
+
+    it('promises nothing when the answer is not a status', () => {
+      const session = open('adiar');
+      for (const status of ['<html>', null, undefined, {}]) {
+        expect(
+          flowSessionReducer(session, { type: 'status', status: status as AttendanceStatus }),
+        ).toBe(session);
+      }
+    });
+
+    it('suggests the empreendimento only to aguardar, and only one of the list', () => {
+      const suggested = (flow: AttendanceFlow, empreendimento_em_lancamento?: string) =>
+        answer(open(flow), { empreendimento_em_lancamento }).active?.sugestao;
+      expect(suggested('aguardar', 'Alameda')).toBe('Alameda');
+      expect(suggested('aguardar', 'Outro')).toBeUndefined();
+      expect(suggested('aguardar')).toBeUndefined();
+      expect(suggested('adiar', 'Alameda')).toBeUndefined();
+      expect(answer(open('aguardar'), { pedido_vencido: 'x' }).active?.recusa).toBeUndefined();
+    });
+
+    it('is ignored with no modal open or on another flow', () => {
+      const other = open('ia');
+      expect(answer(other, { feedback_minimo: 20 })).toBe(other);
+      expect(answer(INITIAL_FLOW_SESSION, {})).toBe(INITIAL_FLOW_SESSION);
+    });
+  });
+
+  it('switch forgets what the status said, keeping the interface and onDone', () => {
+    const onDone = jest.fn();
+    const session = answer(
+      open('adiar', { ctx: { conversationId: 7, replayClick: { item, messageId: 1 }, onDone } }),
+      { feedback_minimo: 20, pedido_vencido: 'x' },
+    );
+    expect(flowSessionReducer(session, { type: 'switch', flow: 'agendar' }).active).toEqual({
+      flow: 'agendar',
+      ctx: { conversationId: 7, onDone },
+      requestMode: false,
+      minimo: 5,
+      posVisita: false,
+      nova: true,
+    });
+  });
+
+  describe('what was sent', () => {
+    const result = (flow: AttendanceFlow, answered: object, input = {}) =>
+      submitFlow(makeDeps({ runAction: jest.fn().mockResolvedValue(answered) }), open(flow), input);
+
+    it('a kept lead has no notice of its own: the list tells', async () => {
+      const input = { adiarMotivo: 'lead viajando' };
+      expect(await result('adiar', { pedidoEnviado: false }, input)).toEqual({
+        status: 'success',
+        messageKey: null,
+      });
+      expect(flowOutcome('adiar', { status: 'success', messageKey: null }, active)).toEqual({
+        close: true,
+        toast: null,
+        inlineError: null,
+      });
+      expect(await result('adiar', { pedidoEnviado: true }, input)).toEqual({
+        status: 'success',
+        messageKey: 'ARQOS_LEADS.AVISO.PEDIDO_ENVIADO',
+      });
+    });
+
+    it.each([
+      ['janela_fechada', 'SUCCESS_JANELA_FECHADA'],
+      ['falhou', 'SUCCESS_CONFIRMACAO_FALHOU'],
+      ['texto', 'SUCCESS'],
+      ['toString', 'SUCCESS'],
+      [undefined, 'SUCCESS'],
+    ])('a visit whose confirmation is %s → %s', async (confirmacao, key) => {
+      const answered = { pedidoEnviado: false, confirmacao };
+      expect(await result('agendar', answered, { visita })).toEqual({
+        status: 'success',
+        messageKey: `ATTENDANCE.AGENDAR_MODAL.${key}`,
+      });
+      const before = makeDeps({ runAction: jest.fn().mockResolvedValue(answered) });
+      expect(await submitFlow(before, openSession('agendar'), { visita })).toEqual({
+        status: 'success',
+        messageKey: 'ATTENDANCE.AGENDAR_MODAL.SUCCESS',
+      });
+    });
+
+    it('aguardar needs the empreendimento when it is asked for, and sends it', async () => {
+      const deps = makeDeps();
+      const motivo = { aguardarMotivo: 'viu o decorado' };
+      expect(
+        await submitFlow(deps, open('aguardar'), { ...motivo, aguardarEmpreendimento: '' }),
+      ).toEqual({ status: 'invalid' });
+      expect(deps.runAction).not.toHaveBeenCalled();
+      await submitFlow(deps, open('aguardar'), { ...motivo, aguardarEmpreendimento: 'BLVD Alti' });
+      expect(deps.runAction).toHaveBeenCalledWith(7, {
+        action_type: 'aguardar_lancamento',
+        bucket: null,
+        motivo: 'viu o decorado',
+        empreendimento: 'BLVD Alti',
+      });
+    });
+  });
+
+  describe('refusals', () => {
+    const sentence = { status: 'error', message: 'Responda antes.', recusado: true } as const;
+
+    it.each(['adiar', 'aguardar'] as const)('a sentence stays in the %s modal', flow => {
+      for (const code of ['RESPONDA_ANTES', 'PENDENTE_SUPERVISAO', 'prazo_vencido', undefined]) {
+        expect(flowOutcome(flow, { ...sentence, code }, active)).toEqual({
+          close: false,
+          toast: null,
+          inlineError: null,
+          recusa: 'Responda antes.',
+        });
+      }
+    });
+
+    it('a short motivo and a conflict are treated as before', () => {
+      expect(
+        flowOutcome('adiar', { ...sentence, code: 'MOTIVO_REQUIRED', minimo: 20 }, active),
+      ).toMatchObject(inline('ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 20'));
+      expect(
+        flowOutcome('adiar', { status: 'error', message: 'Cancelado.', conflict: true }, active),
+      ).toEqual({ close: true, toast: 'Cancelado.', inlineError: null });
+    });
+
+    it('a refused empreendimento says so, and the other codes are generic', () => {
+      const refused = (reason: string) =>
+        flowOutcome('aguardar', { status: 'error', reason, message: reason }, active);
+      expect(refused('empreendimento')).toEqual(
+        inline('ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO'),
+      );
+      expect(refused('nao_aplicavel')).toEqual(inline('ATTENDANCE.ERROR'));
+    });
+
+    it('a visit only the supervision can schedule says so; not in the old interface', () => {
+      const reason = 'corretor_so_supervisao';
+      const refused = { status: 'error', reason, message: reason } as const;
+      expect(flowOutcome('agendar', refused, active)).toEqual(
+        inline('ATTENDANCE.AGENDAR_MODAL.ERRORS.CORRETOR_SO_SUPERVISAO'),
+      );
+      expect(flowOutcome('agendar', refused)).toEqual(inline('ATTENDANCE.ERROR'));
+    });
+
+    it('a bare code never reaches the screen, in any flow', () => {
+      const code = { status: 'error', reason: 'codigo_novo', message: 'codigo_novo' } as const;
+      const flows = ['adiar', 'aguardar', 'agendar', 'retomar', 'ia', 'discard', 'enviar_msg'];
+      for (const flow of flows as AttendanceFlow[]) {
+        const { toast, inlineError } = flowOutcome(flow, code, active);
+        expect(toast ?? inlineError).toBe('ATTENDANCE.ERROR');
+      }
+    });
+
+    it('the refusal is kept until the next submit', () => {
+      const refused = flowSessionReducer(flowSessionReducer(open('aguardar'), { type: 'submit' }), {
+        type: 'finish',
+        outcome: flowOutcome('aguardar', sentence, active),
+      });
+      expect(refused).toMatchObject({ submitting: false, active: { recusa: 'Responda antes.' } });
+      expect(flowSessionReducer(refused, { type: 'clearError' }).active?.recusa).toBe(
+        'Responda antes.',
+      );
+      expect(flowSessionReducer(refused, { type: 'submit' }).active?.recusa).toBeUndefined();
+    });
+  });
+
+  it.each([
+    [undefined, true, 'ADIADO'],
+    [{ parado_em: 'adiados', pedido_pendente: null }, true, 'ADIADO'],
+    [{ parado_em: null, pedido_pendente: 'adiamento' }, true, 'PEDIDO_ENVIADO'],
+    [{ parado_em: null, pedido_pendente: 'descarte' }, false, 'ADIADO'],
+    [{ parado_em: null, pedido_pendente: null }, false, 'ADIADO'],
+  ])('a kept lead listed as %j: shown %s, notice %s', (lead, shown, notice) => {
+    expect(manterNaLista(lead as Lead | undefined)).toBe(shown);
+    expect(avisoDoManter(lead as Lead | undefined)).toBe(`ARQOS_LEADS.AVISO.${notice}`);
   });
 });

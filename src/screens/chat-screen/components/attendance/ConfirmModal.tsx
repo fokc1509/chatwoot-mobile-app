@@ -1,5 +1,14 @@
-import React from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import I18n from '@/i18n';
@@ -19,6 +28,8 @@ interface AttendanceModalShellProps {
   cancelLabel?: string;
   /** iOS only: the sheet has finished closing (another one can be presented). */
   onDismiss?: () => void;
+  /** The content scrolls when it does not fit, such as with the keyboard open. */
+  scroll?: boolean;
   children?: React.ReactNode;
 }
 
@@ -33,9 +44,19 @@ export const AttendanceModalShell = ({
   onConfirm,
   cancelLabel = I18n.t('ATTENDANCE.DISCARD_MODAL.CANCEL'),
   onDismiss,
+  scroll = false,
   children,
 }: AttendanceModalShellProps) => {
   const tailwind = useTailwind();
+  const scrollRef = useRef<ScrollView>(null);
+  // The text being typed is at the end.
+  useEffect(() => {
+    if (!scroll || !visible) return undefined;
+    const subscription = Keyboard.addListener('keyboardDidShow', () =>
+      scrollRef.current?.scrollToEnd({ animated: true }),
+    );
+    return () => subscription.remove();
+  }, [scroll, visible]);
   const requestClose = () => {
     if (!submitting) onCancel();
   };
@@ -50,13 +71,24 @@ export const AttendanceModalShell = ({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={tailwind.style('flex-1 bg-blackA-A9 justify-end')}>
         <Pressable
-          style={tailwind.style('flex-1')}
+          style={tailwind.style('flex-1', scroll ? 'min-h-[48px]' : '')}
           onPress={requestClose}
           accessibilityRole="none"
         />
-        <SafeAreaView edges={['bottom']} style={tailwind.style('bg-white rounded-t-2xl px-4 pt-4')}>
+        <SafeAreaView
+          edges={['bottom']}
+          style={tailwind.style('bg-white rounded-t-2xl px-4 pt-4', scroll ? 'flex-shrink' : '')}>
           <Text style={tailwind.style('text-[17px] font-inter-580-24 text-gray-950')}>{title}</Text>
-          <View style={tailwind.style('mt-3')}>{children}</View>
+          {scroll ? (
+            <ScrollView
+              ref={scrollRef}
+              keyboardShouldPersistTaps="handled"
+              style={tailwind.style('mt-3 flex-grow-0 flex-shrink')}>
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={tailwind.style('mt-3')}>{children}</View>
+          )}
           <View style={tailwind.style('mt-4 mb-4 flex-row gap-2')}>
             <LigacaoButton grow text={cancelLabel} disabled={submitting} onPress={requestClose} />
             {confirmLabel ? (
@@ -75,7 +107,11 @@ export const AttendanceModalShell = ({
   );
 };
 
-export type ConfirmScope = 'IA_CONFIRM' | 'ENVIAR_MSG_CONFIRM' | 'RETOMAR_CONFIRM';
+export type ConfirmScope =
+  | 'IA_CONFIRM'
+  | 'ENVIAR_MSG_CONFIRM'
+  | 'RETOMAR_CONFIRM'
+  | 'ENCERRAR_VISITA_CONFIRM';
 
 interface ConfirmModalProps {
   visible: boolean;
@@ -85,7 +121,10 @@ interface ConfirmModalProps {
   onCancel: () => void;
 }
 
-/** Confirm-only flows: Mover p/ IA (`switch_to_ia`), Enviar mensagem and Retomar atendimento. */
+/**
+ * Confirm-only flows: Mover p/ IA (`switch_to_ia`), Enviar mensagem, Retomar atendimento and
+ * Voltar ao atendimento (`encerrar_visita`).
+ */
 export const ConfirmModal = ({
   visible,
   scope,

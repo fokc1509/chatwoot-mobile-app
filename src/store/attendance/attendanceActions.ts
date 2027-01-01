@@ -26,6 +26,8 @@ export interface AttendanceError {
   minimo?: number;
   /** MOTIVO_REQUIRED: the motive is also the feedback of a visit. */
   posVisita?: true;
+  /** New interface: the server refused it with a sentence, to be read with the modal open. */
+  recusado?: true;
 }
 
 export interface ClickOptionPayload {
@@ -34,18 +36,27 @@ export interface ClickOptionPayload {
   messageId: number;
   /** True when the click passed through a frame (motivo/bucket captured). */
   frameConfirmed?: boolean;
+  /** False when the conversation is no longer of this user, who cannot read it. */
+  refresh?: boolean;
 }
 
 export interface RunAttendanceActionPayload {
   conversationId: number;
   body: AttendanceActionBody;
+  novaInterface?: boolean;
 }
 
-const toAttendanceError = (error: unknown): AttendanceError => {
+const toAttendanceError = (error: unknown, novaInterface = false): AttendanceError => {
   const data = (
     error as {
       response?: {
-        data?: { code?: unknown; error?: unknown; minimo?: unknown; pos_visita?: unknown };
+        data?: {
+          code?: unknown;
+          error?: unknown;
+          message?: unknown;
+          minimo?: unknown;
+          pos_visita?: unknown;
+        };
       };
     } | null
   )?.response?.data;
@@ -56,6 +67,15 @@ const toAttendanceError = (error: unknown): AttendanceError => {
   const minimo = parseMotivoMin(data?.minimo);
   if (minimo) result.minimo = minimo;
   if (data?.pos_visita === true) result.posVisita = true;
+  if (
+    novaInterface &&
+    getHttpStatus(error) === 422 &&
+    !isMachineCode(result.message) &&
+    // The text shown is the server's own, not a fixed one of the app.
+    [data?.error, data?.message].includes(result.message)
+  ) {
+    result.recusado = true;
+  }
   return result;
 };
 
@@ -73,6 +93,7 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
     conflict?: unknown;
     minimo?: unknown;
     posVisita?: unknown;
+    recusado?: unknown;
   } | null;
   const isAttendanceError =
     !!e &&
@@ -89,6 +110,7 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
   const minimo = parseMotivoMin(e.minimo);
   if (minimo) result.minimo = minimo;
   if (e.posVisita === true) result.posVisita = true;
+  if (e.recusado === true) result.recusado = true;
   return result;
 };
 
@@ -112,7 +134,10 @@ export const attendanceActions = {
 
   clickOption: createAsyncThunk<void, ClickOptionPayload, ThunkConfig>(
     'attendance/clickOption',
-    async ({ conversationId, item, messageId, frameConfirmed }, { dispatch, rejectWithValue }) => {
+    async (
+      { conversationId, item, messageId, frameConfirmed, refresh = true },
+      { dispatch, rejectWithValue },
+    ) => {
       try {
         await AttendanceService.click(
           conversationId,
@@ -123,7 +148,7 @@ export const attendanceActions = {
         return rejectWithValue(toAttendanceError(error));
       }
       // Best-effort refresh: the click already succeeded.
-      dispatch(refreshConversation(conversationId));
+      if (refresh) dispatch(refreshConversation(conversationId));
     },
   ),
 
@@ -133,15 +158,18 @@ export const attendanceActions = {
     ThunkConfig
   >(
     'attendance/runAttendanceAction',
-    async ({ conversationId, body }, { dispatch, rejectWithValue }) => {
+    async ({ conversationId, body, novaInterface }, { dispatch, rejectWithValue }) => {
       let result: AttendanceActionResult;
       try {
         result = await AttendanceService.action(conversationId, body);
       } catch (error) {
         if (isCanceledError(error)) throw error;
-        return rejectWithValue(toAttendanceError(error));
+        return rejectWithValue(toAttendanceError(error, novaInterface));
       }
-      dispatch(refreshConversation(conversationId));
+      // The server refuses the broker a lead just handed to the IA.
+      if (!(novaInterface && body.action_type === 'switch_to_ia')) {
+        dispatch(refreshConversation(conversationId));
+      }
       return result;
     },
   ),

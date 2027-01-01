@@ -110,6 +110,18 @@ describe('attendanceActions', () => {
       expect(mockedFetchConversation).toHaveBeenCalledWith(42);
     });
 
+    it('does not read the conversation again when told so', async () => {
+      mockedService.click.mockResolvedValue(undefined);
+      const { store, dispatched } = setupStore();
+
+      await store.dispatch(
+        attendanceActions.clickOption({ conversationId: 42, item, messageId: 7, refresh: false }),
+      );
+
+      expect(mockedService.click).toHaveBeenCalledTimes(1);
+      expect(types(dispatched)).not.toContain(REFRESH);
+    });
+
     it('omits frame_confirmed when not confirmed', async () => {
       mockedService.click.mockResolvedValue(undefined);
       const { store } = setupStore();
@@ -260,6 +272,50 @@ describe('attendanceActions', () => {
         code: 'PENDENTE_SUPERVISAO',
         message: 'Aguarde a decisão da supervisão.',
       });
+    });
+
+    it('marks a 422 with a sentence as refused, only for the new interface', async () => {
+      const payload = async (status: number, data: object, novaInterface?: boolean) => {
+        mockedService.action.mockRejectedValue(httpError(status, data));
+        const action = attendanceActions.runAttendanceAction({
+          conversationId: 42,
+          body,
+          novaInterface,
+        });
+        return (await setupStore().store.dispatch(action)).payload;
+      };
+      const sentence = { error: 'O prazo já passou.', code: 'prazo_vencido' };
+      const narrowed = { message: 'O prazo já passou.', code: 'prazo_vencido' };
+
+      expect(await payload(422, sentence, true)).toStrictEqual({ ...narrowed, recusado: true });
+      expect(await payload(422, { error: 'O prazo já passou.' }, true)).toStrictEqual({
+        message: 'O prazo já passou.',
+        recusado: true,
+      });
+      expect(await payload(422, sentence)).toStrictEqual(narrowed);
+      expect(await payload(403, sentence, true)).toStrictEqual(narrowed);
+      for (const data of [{ error: 'nao_aplicavel' }, { code: 'prazo_vencido' }, {}]) {
+        expect(await payload(422, data, true)).not.toHaveProperty('recusado');
+      }
+    });
+
+    it('does not read again a lead handed to the IA in the new interface', async () => {
+      mockedService.action.mockResolvedValue({ pedidoEnviado: false });
+      const refreshed = async (payload: object) => {
+        const { store, dispatched } = setupStore();
+        await store.dispatch(
+          attendanceActions.runAttendanceAction({
+            conversationId: 42,
+            body: buildSwitchToIaBody(),
+            ...payload,
+          }),
+        );
+        return types(dispatched).includes(REFRESH);
+      };
+
+      expect(await refreshed({ novaInterface: true })).toBe(false);
+      expect(await refreshed({})).toBe(true);
+      expect(await refreshed({ novaInterface: true, body })).toBe(true);
     });
 
     it('rejects a 403 with the server message and does not log out', async () => {
@@ -421,6 +477,14 @@ describe('narrowAttendanceError', () => {
         message: 'x',
       });
     }
+  });
+
+  it('keeps the refused mark only when it is true', () => {
+    const refused = { message: 'x', recusado: true };
+    expect(narrowAttendanceError(refused)).toStrictEqual(refused);
+    expect(narrowAttendanceError({ message: 'x', recusado: 'yes' })).toStrictEqual({
+      message: 'x',
+    });
   });
 
   it('falls back to the generic error for anything else', () => {

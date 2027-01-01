@@ -7,20 +7,25 @@ import {
   buildAgendarBody,
   buildAguardarBody,
   buildDiscardBody,
+  buildEncerrarBody,
   buildRetomarBody,
   buildSwitchToIaBody,
   isMachineCode,
+  parseMotivoMin,
 } from '@/store/attendance/attendanceRules';
 import type {
   AttendanceActionBody,
   AttendanceActionResult,
+  AttendanceStatus,
   DiscardBucket,
   MessageOptionItem,
   OptionFlow,
 } from '@/store/attendance/attendanceTypes';
+import type { Lead } from '@/store/lead/leadTypes';
 import { isCanceledError } from '@/utils/httpUtils';
 import {
   EMPTY_VISITA_FORM,
+  VISITA_EMPREENDIMENTOS,
   visitaErrorKey,
   visitaValid,
   type VisitaFormState,
@@ -37,6 +42,8 @@ export interface AttendanceFlowContext {
   conversationId: number;
   /** Set when the flow came from a follow-up button: replayed after the action. */
   replayClick?: { item: MessageOptionItem; messageId: number };
+  /** Called once, when the action is accepted. */
+  onDone?: () => void;
 }
 
 // ---- Discard form (two steps: bucket, then motivo) ----
@@ -94,12 +101,22 @@ export const isDiscardRequestMode = (flow: AttendanceFlow, canDirect: boolean): 
 export const adiarValid = (motivo: string, minimo = ADIAR_MOTIVO_MIN): boolean =>
   motivo.trim().length >= minimo;
 
+/** Lines of the rule of keeping the lead; none until the server tells it. */
+export const linhasDaRegra = (regra: ActiveFlow['regra']): string[] => {
+  if (!regra) return [];
+  const { pedido } = regra;
+  const keys = pedido ? ['PEDIDO', 'PEDIDO_APROVADO'] : ['GARANTIA', 'GARANTIA_CLIENTE'];
+  return keys.map(key => I18n.t(`ATTENDANCE.MANTER_MODAL.${key}`, { pedido }));
+};
+
 // ---- Submit ----
 
 export interface FlowInput {
   discard?: DiscardFormState;
   adiarMotivo?: string;
   aguardarMotivo?: string;
+  /** Asked only in the new interface; empty while none was chosen. */
+  aguardarEmpreendimento?: string;
   visita?: VisitaFormState;
 }
 
@@ -116,7 +133,9 @@ export const flowInputValid = (
   }
   if (flow === 'adiar') return adiarValid(input.adiarMotivo ?? '', minimo);
   // Same minimum as adiar (web: one motivo modal serves both).
-  if (flow === 'aguardar') return adiarValid(input.aguardarMotivo ?? '', minimo);
+  if (flow === 'aguardar') {
+    return input.aguardarEmpreendimento !== '' && adiarValid(input.aguardarMotivo ?? '', minimo);
+  }
   if (flow === 'agendar') return !!input.visita && visitaValid(input.visita);
   return true;
 };
@@ -147,9 +166,11 @@ export const flowActionBody = (
     case 'agendar':
       return buildAgendarBody(input.visita ?? EMPTY_VISITA_FORM);
     case 'aguardar':
-      return buildAguardarBody((input.aguardarMotivo ?? '').trim());
+      return buildAguardarBody((input.aguardarMotivo ?? '').trim(), input.aguardarEmpreendimento);
     case 'retomar':
       return buildRetomarBody();
+    case 'encerrar':
+      return buildEncerrarBody();
   }
 };
 
@@ -163,6 +184,7 @@ const SUCCESS_KEYS: Record<string, string> = {
   agendar_visita: 'ATTENDANCE.AGENDAR_MODAL.SUCCESS',
   aguardar_lancamento: 'ATTENDANCE.AGUARDAR_MODAL.SUCCESS',
   retomar_atendimento: 'ATTENDANCE.RETOMAR_CONFIRM.SUCCESS',
+  encerrar_visita: 'ATTENDANCE.ENCERRAR_VISITA_CONFIRM.SUCCESS',
 };
 
 export const successMessageKey = (
@@ -175,6 +197,36 @@ export const successMessageKey = (
     ? 'ATTENDANCE.ADIAR_MODAL.PEDIDO_ENVIADO'
     : (SUCCESS_KEYS[body?.action_type ?? flow] ?? SUCCESS_KEYS.enviar_msg);
 
+// What happened to the message that confirms the visit, when the broker must know.
+const CONFIRMACAO_KEYS = new Map([
+  ['janela_fechada', 'ATTENDANCE.AGENDAR_MODAL.SUCCESS_JANELA_FECHADA'],
+  ['falhou', 'ATTENDANCE.AGENDAR_MODAL.SUCCESS_CONFIRMACAO_FALHOU'],
+]);
+
+/** Same as `successMessageKey` in the new interface; null when the list decides the notice. */
+const novaSuccessKey = (
+  flow: AttendanceFlow,
+  body: AttendanceActionBody | null,
+  { pedidoEnviado, confirmacao }: AttendanceActionResult,
+): string | null => {
+  if (flow === 'adiar') return pedidoEnviado ? AVISO_PEDIDO_ENVIADO : null;
+  return CONFIRMACAO_KEYS.get(confirmacao ?? '') ?? successMessageKey(flow, body);
+};
+
+// ---- Notice of a kept lead (new interface): the server may have made it a request ----
+
+const AVISO_PEDIDO_ENVIADO = 'ARQOS_LEADS.AVISO.PEDIDO_ENVIADO';
+
+const virouPedido = (lead: Lead | undefined): boolean => lead?.pedido_pendente === 'adiamento';
+
+/** The list already shows the action. */
+export const manterNaLista = (lead: Lead | undefined): boolean =>
+  !lead || lead.parado_em === 'adiados' || virouPedido(lead);
+
+/** Notice (i18n key) for the lead as the list shows it. */
+export const avisoDoManter = (lead: Lead | undefined): string =>
+  virouPedido(lead) ? AVISO_PEDIDO_ENVIADO : 'ARQOS_LEADS.AVISO.ADIADO';
+
 // ---- Session (which flow is open, in-flight guard, inline error) ----
 
 export interface ActiveFlow {
@@ -185,6 +237,16 @@ export interface ActiveFlow {
   minimo: number;
   /** The server wants the feedback of the visit as the motivo (learned with `minimo`). */
   posVisita: boolean;
+  /** Opened in the new interface; the fields below exist only then. */
+  nova?: boolean;
+  /** Rule of keeping the lead, once the server told it: a request (its number) or a guarantee. */
+  regra?: { pedido?: number };
+  /** Sentence of the server refusing the action. */
+  recusa?: string;
+  /** Empreendimento the server suggests to aguardar. */
+  sugestao?: string;
+  /** Text of a refused request of this lead, to start from. */
+  rascunho?: string;
 }
 
 export interface FlowSession {
@@ -203,10 +265,21 @@ export interface FlowOutcome {
   /** Learned from a refused motivo; absent keeps what the session has. */
   minimo?: number;
   posVisita?: true;
+  /** Sentence of the refusal; only in the new interface. */
+  recusa?: string;
 }
 
 export type FlowSessionAction =
-  | { type: 'open'; flow: AttendanceFlow; ctx: AttendanceFlowContext; canDirect: boolean }
+  | {
+      type: 'open';
+      flow: AttendanceFlow;
+      ctx: AttendanceFlowContext;
+      canDirect: boolean;
+      nova?: boolean;
+      rascunho?: string;
+    }
+  /** Answer of attendance_action/status to this opening. */
+  | { type: 'status'; status: AttendanceStatus }
   /** "É para marcar visita?" link of the adiar modal. */
   | { type: 'switch'; flow: AttendanceFlow }
   | { type: 'cancel' }
@@ -215,6 +288,25 @@ export type FlowSessionAction =
   | { type: 'clearError' };
 
 const USUAL_MOTIVO = { minimo: ADIAR_MOTIVO_MIN, posVisita: false };
+
+/** What the status adds to an open motivo modal. A body that is not a status adds nothing. */
+const withStatus = (active: ActiveFlow, status: AttendanceStatus): ActiveFlow => {
+  if (!active.nova || typeof status?.estado !== 'string') return active;
+  if (active.flow === 'aguardar') {
+    const sugestao = VISITA_EMPREENDIMENTOS.find(e => e === status.empreendimento_em_lancamento);
+    return sugestao ? { ...active, sugestao } : active;
+  }
+  if (active.flow !== 'adiar') return active;
+  const { pedido_a_aprovar: pedido, pedido_vencido: vencido } = status;
+  const feedbackMinimo = parseMotivoMin(status.feedback_minimo);
+  const learned = active.posVisita || active.minimo !== ADIAR_MOTIVO_MIN;
+  return {
+    ...active,
+    regra: typeof pedido === 'number' ? { pedido } : {},
+    ...(vencido && { recusa: vencido }),
+    ...(feedbackMinimo && !learned && { minimo: feedbackMinimo, posVisita: true }),
+  };
+};
 
 export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction): FlowSession => {
   switch (action.type) {
@@ -227,28 +319,44 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           ctx: action.ctx,
           requestMode: isDiscardRequestMode(action.flow, action.canDirect),
           ...USUAL_MOTIVO,
+          ...(action.nova && { nova: true }),
+          ...(action.rascunho && { rascunho: action.rascunho }),
         },
         submitting: false,
         error: null,
       };
-    case 'switch':
+    case 'status': {
+      const active = state.active && withStatus(state.active, action.status);
+      return active === state.active ? state : { ...state, active };
+    }
+    case 'switch': {
       if (state.active?.flow !== 'adiar' || state.submitting) return state;
+      const { ctx, requestMode, nova } = state.active;
       // The follow-up button asked for adiar: its click must not be replayed by another flow.
       return {
         active: {
-          ...state.active,
           flow: action.flow,
-          ctx: { conversationId: state.active.ctx.conversationId },
+          ctx: {
+            conversationId: ctx.conversationId,
+            ...(ctx.onDone && { onDone: ctx.onDone }),
+          },
+          requestMode,
           ...USUAL_MOTIVO,
+          ...(nova && { nova }),
         },
         submitting: false,
         error: null,
       };
+    }
     case 'cancel':
       return state.submitting ? state : INITIAL_FLOW_SESSION;
     case 'submit':
       if (!state.active || state.submitting) return state;
-      return { ...state, submitting: true, error: null };
+      return {
+        active: state.active.recusa ? { ...state.active, recusa: undefined } : state.active,
+        submitting: true,
+        error: null,
+      };
     case 'finish':
       if (action.outcome.close) return INITIAL_FLOW_SESSION;
       return {
@@ -256,6 +364,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           ...state.active,
           minimo: action.outcome.minimo ?? state.active.minimo,
           posVisita: action.outcome.posVisita ?? state.active.posVisita,
+          ...(action.outcome.recusa && { recusa: action.outcome.recusa }),
         },
         submitting: false,
         error: action.outcome.inlineError,
@@ -279,7 +388,8 @@ export interface FlowDeps {
 }
 
 export type FlowResult =
-  | { status: 'success'; messageKey: string }
+  /** No key: the notice waits for the list (`avisoDoManter`). */
+  | { status: 'success'; messageKey: string | null }
   | ({ status: 'error' } & AttendanceError)
   | { status: 'invalid' }
   /** The account was switched while the request was in flight. */
@@ -304,14 +414,14 @@ export const submitFlow = async (
   input: FlowInput,
 ): Promise<FlowResult | null> => {
   if (!session.active || session.submitting) return null;
-  const { flow, ctx, requestMode, minimo } = session.active;
+  const { flow, ctx, requestMode, minimo, nova } = session.active;
   if (!flowInputValid(flow, input, minimo)) return { status: 'invalid' };
   // requestMode already folds in canDirect for discard (legacy is always suggest).
   const body = flowActionBody(flow, input, !requestMode);
   if (body && ctx.replayClick) body.in_reply_to = ctx.replayClick.messageId;
-  let pedidoEnviado = false;
+  let result: AttendanceActionResult = { pedidoEnviado: false };
   try {
-    if (body) ({ pedidoEnviado } = await deps.runAction(ctx.conversationId, body));
+    if (body) result = await deps.runAction(ctx.conversationId, body);
     if (ctx.replayClick) {
       await deps.clickOption({
         conversationId: ctx.conversationId,
@@ -324,7 +434,12 @@ export const submitFlow = async (
     if (isCanceledError(error)) return { status: 'canceled' };
     return toFlowError(error);
   }
-  return { status: 'success', messageKey: successMessageKey(flow, body, pedidoEnviado) };
+  return {
+    status: 'success',
+    messageKey: nova
+      ? novaSuccessKey(flow, body, result)
+      : successMessageKey(flow, body, result.pedidoEnviado),
+  };
 };
 
 // The server refuses the new flows with bare codes too: those never reach the user.
@@ -338,14 +453,16 @@ const userText = (message: string): string =>
  * refusals show fixed copy. Aguardar closes when a supervisor decision is pending (nothing
  * to fix there). The other flows close and toast, as the web closes those dialogs before
  * the request. `active` gives the minimum in force, for a refusal that does not state it.
+ * In the new interface, a sentence of the server always stays in the motivo modals.
  */
 export const flowOutcome = (
   flow: AttendanceFlow,
   result: FlowResult,
-  active: Pick<ActiveFlow, 'minimo'> = USUAL_MOTIVO,
+  active: Pick<ActiveFlow, 'minimo' | 'nova'> = USUAL_MOTIVO,
 ): FlowOutcome => {
   if (result.status === 'success') {
-    return { close: true, toast: I18n.t(result.messageKey), inlineError: null };
+    const toast = result.messageKey && I18n.t(result.messageKey);
+    return { close: true, toast, inlineError: null };
   }
   if (result.status === 'canceled') return { close: true, toast: null, inlineError: null };
   if (result.status === 'invalid') return { close: false, toast: null, inlineError: null };
@@ -363,9 +480,18 @@ export const flowOutcome = (
       posVisita,
     };
   }
-  if (flow === 'adiar') return { close: false, toast: null, inlineError: result.message };
+  if (result.recusado && (flow === 'adiar' || flow === 'aguardar')) {
+    return { close: false, toast: null, inlineError: null, recusa: result.message };
+  }
+  if (flow === 'adiar') {
+    const inlineError = active.nova ? userText(result.message) : result.message;
+    return { close: false, toast: null, inlineError };
+  }
   if (flow === 'agendar') {
-    const key = visitaErrorKey(result.reason);
+    const key =
+      active.nova && result.reason === 'corretor_so_supervisao'
+        ? 'ATTENDANCE.AGENDAR_MODAL.ERRORS.CORRETOR_SO_SUPERVISAO'
+        : visitaErrorKey(result.reason);
     return {
       close: false,
       toast: null,
@@ -373,9 +499,14 @@ export const flowOutcome = (
     };
   }
   if (flow === 'aguardar' && result.code !== 'PENDENTE_SUPERVISAO') {
-    return { close: false, toast: null, inlineError: userText(result.message) };
+    const inlineError =
+      active.nova && result.reason === 'empreendimento'
+        ? I18n.t('ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO')
+        : userText(result.message);
+    return { close: false, toast: null, inlineError };
   }
-  const toast =
-    flow === 'aguardar' || flow === 'retomar' ? userText(result.message) : result.message;
+  const hidesCodes =
+    active.nova || flow === 'aguardar' || flow === 'retomar' || flow === 'encerrar';
+  const toast = hidesCodes ? userText(result.message) : result.message;
   return { close: true, toast, inlineError: null };
 };

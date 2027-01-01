@@ -52,6 +52,22 @@ describe('AttendanceService', () => {
     }
   });
 
+  it('action() tells what happened to the confirmation of a visit, only when the server says it', async () => {
+    const body = { action_type: 'agendar_visita' as const, bucket: null, motivo: null };
+    const result = async (data: unknown) => {
+      (apiService.post as jest.Mock).mockResolvedValueOnce({ data });
+      return AttendanceService.action(42, body);
+    };
+
+    expect(await result({ ok: true, versao: 2, confirmacao: 'janela_fechada' })).toEqual({
+      pedidoEnviado: false,
+      confirmacao: 'janela_fechada',
+    });
+    for (const data of ['', null, {}, { confirmacao: null }, { confirmacao: 3 }]) {
+      expect(await result(data)).toStrictEqual({ pedidoEnviado: false });
+    }
+  });
+
   it('status() gets attendance_action/status and returns the raw snake_case payload', async () => {
     const data = {
       estado: 'aprovacao_pendente',

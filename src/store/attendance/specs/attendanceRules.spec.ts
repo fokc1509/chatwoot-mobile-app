@@ -11,6 +11,7 @@ import {
   buildAguardarBody,
   buildClickBody,
   buildDiscardBody,
+  buildEncerrarBody,
   buildRetomarBody,
   buildSwitchToIaBody,
   canDirectDiscard,
@@ -322,6 +323,24 @@ describe('body builders', () => {
       action_type: 'aguardar_lancamento',
       bucket: null,
       motivo: 'aguarda Alameda',
+    });
+  });
+
+  it('buildAguardarBody carries the empreendimento only when it was asked for', () => {
+    expect(buildAguardarBody('aguarda a obra', 'Alameda')).toEqual({
+      action_type: 'aguardar_lancamento',
+      bucket: null,
+      motivo: 'aguarda a obra',
+      empreendimento: 'Alameda',
+    });
+    expect(buildAguardarBody('aguarda a obra')).not.toHaveProperty('empreendimento');
+  });
+
+  it('buildEncerrarBody → encerrar_visita without parameters', () => {
+    expect(buildEncerrarBody()).toEqual({
+      action_type: 'encerrar_visita',
+      bucket: null,
+      motivo: null,
     });
   });
 

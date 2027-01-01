@@ -27,12 +27,13 @@ export class AttendanceService {
     body: AttendanceActionBody,
   ): Promise<AttendanceActionResult> {
     // The body is usually an empty string, whose `pedido_enviado` is undefined too.
-    const { data } = await apiService.post<{ pedido_enviado?: unknown } | null>(
-      `conversations/${conversationId}/attendance_action`,
-      body,
-      { ...OPT_OUT },
-    );
-    return { pedidoEnviado: data?.pedido_enviado === true };
+    const { data } = await apiService.post<{
+      pedido_enviado?: unknown;
+      confirmacao?: unknown;
+    } | null>(`conversations/${conversationId}/attendance_action`, body, { ...OPT_OUT });
+    const result: AttendanceActionResult = { pedidoEnviado: data?.pedido_enviado === true };
+    if (typeof data?.confirmacao === 'string') result.confirmacao = data.confirmacao;
+    return result;
   }
 
   /** Raw snake_case payload — intentionally not camelCased. */

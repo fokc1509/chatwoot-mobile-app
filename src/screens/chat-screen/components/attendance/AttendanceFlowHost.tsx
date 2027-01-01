@@ -11,17 +11,23 @@ import React, {
 import { Platform } from 'react-native';
 import { useStore } from 'react-redux';
 
+import I18n from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { attendanceActions } from '@/store/attendance/attendanceActions';
 import { ADIAR_MOTIVO_MIN, canDirectDiscard } from '@/store/attendance/attendanceRules';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUser } from '@/store/auth/authSelectors';
+import { interfaceKey, selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
+import { leadReload } from '@/store/lead/leadReload';
+import { selectLeadByDisplayId, selectLeads, selectLeadsStatus } from '@/store/lead/leadSelectors';
 import { showToast } from '@/utils/toastUtils';
 import {
   INITIAL_FLOW_SESSION,
+  avisoDoManter,
   flowOutcome,
   flowSessionReducer,
+  manterNaLista,
   submitFlow,
   type ActiveFlow,
   type AttendanceFlow,
@@ -42,6 +48,7 @@ const CONFIRM_SCOPES: Partial<Record<AttendanceFlow, ConfirmScope>> = {
   ia: 'IA_CONFIRM',
   enviar_msg: 'ENVIAR_MSG_CONFIRM',
   retomar: 'RETOMAR_CONFIRM',
+  encerrar: 'ENCERRAR_VISITA_CONFIRM',
 };
 
 export interface AttendanceFlowApi {
@@ -82,16 +89,61 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
 
   const canDirect = canDirectDiscard(user, accountId ?? null);
 
+  // The flow stays active until its requests end, so it says how it was opened.
   const deps = useMemo<FlowDeps>(
     () => ({
-      runAction: (conversationId, body) =>
-        dispatch(attendanceActions.runAttendanceAction({ conversationId, body })).unwrap(),
-      clickOption: payload => dispatch(attendanceActions.clickOption(payload)).unwrap(),
+      runAction: (conversationId, body) => {
+        const novaInterface = sessionRef.current.active?.nova;
+        return dispatch(
+          attendanceActions.runAttendanceAction({ conversationId, body, novaInterface }),
+        ).unwrap();
+      },
+      clickOption: payload => {
+        const { active } = sessionRef.current;
+        // The server refuses the broker a lead just handed to the IA.
+        const refresh = !(active?.nova && active.flow === 'ia');
+        return dispatch(attendanceActions.clickOption({ ...payload, refresh })).unwrap();
+      },
     }),
     [dispatch],
   );
 
   const store = useStore<RootState>();
+
+  // Texts of refused requests, by user, flow and lead. In memory only.
+  const rascunhosRef = useRef(new Map<string, string>());
+  const rascunhoKey = useCallback(
+    (flow: AttendanceFlow, conversationId: number) =>
+      [interfaceKey(store.getState()), flow, conversationId].join('|'),
+    [store],
+  );
+  /** Before a motivo modal closes: the text of a refused request comes back with the lead. */
+  const guardaRascunho = useCallback(
+    (motivo: string) => {
+      const { active, submitting } = sessionRef.current;
+      if (!active?.recusa || submitting || !motivo.trim()) return;
+      rascunhosRef.current.set(rascunhoKey(active.flow, active.ctx.conversationId), motivo);
+    },
+    [rascunhoKey],
+  );
+
+  const statusGuardRef = useRef(createLatestRequestGuard());
+  const readStatus = useCallback(
+    async (conversationId: number) => {
+      const token = statusGuardRef.current.begin(conversationId);
+      try {
+        const status = await dispatch(
+          attendanceActions.fetchAttendanceStatus(conversationId),
+        ).unwrap();
+        if (!statusGuardRef.current.isCurrent(token, conversationId)) return;
+        update({ type: 'status', status });
+      } catch {
+        // Without it the modal tells no rule, and the server still answers the action.
+      }
+    },
+    [dispatch, update],
+  );
+
   const [visitaInitial, setVisitaInitial] = useState<VisitaFormState>(EMPTY_VISITA_FORM);
   const visitaGuardRef = useRef(createLatestRequestGuard());
   // Request holding the visit form; the token (not a boolean) restarts the cap per opening.
@@ -127,26 +179,35 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
 
   const open = useCallback<AttendanceFlowApi['open']>(
     (flow, ctx) => {
-      update({ type: 'open', flow, ctx, canDirect });
       // An ignored open (another flow already active) must not touch the prefill.
-      const active = sessionRef.current.active;
-      if (active?.flow === 'agendar' && active.ctx === ctx) prefillAgendar(ctx.conversationId);
+      if (sessionRef.current.active) return;
+      const nova = selectNovaInterface(store.getState());
+      const key = rascunhoKey(flow, ctx.conversationId);
+      const rascunho = nova ? rascunhosRef.current.get(key) : undefined;
+      rascunhosRef.current.delete(key);
+      update({ type: 'open', flow, ctx, canDirect, nova, rascunho });
+      if (flow === 'agendar') prefillAgendar(ctx.conversationId);
+      if (nova && (flow === 'adiar' || flow === 'aguardar')) readStatus(ctx.conversationId);
     },
-    [update, canDirect, prefillAgendar],
+    [update, canDirect, prefillAgendar, readStatus, rascunhoKey, store],
   );
 
   // iOS drops a modal presented while another is still closing, so there agendar waits
   // for the adiar modal's onDismiss (an event Android does not have, nor need).
   const [adiarClosing, setAdiarClosing] = useState(false);
-  const switchToAgendar = useCallback(() => {
-    const before = sessionRef.current;
-    update({ type: 'switch', flow: 'agendar' });
-    const { active } = sessionRef.current;
-    // Refused switch (submitting, or a second tap while adiar fades out).
-    if (!active || sessionRef.current === before) return;
-    setAdiarClosing(Platform.OS === 'ios');
-    prefillAgendar(active.ctx.conversationId);
-  }, [update, prefillAgendar]);
+  const switchToAgendar = useCallback(
+    (motivo: string) => {
+      const before = sessionRef.current;
+      guardaRascunho(motivo);
+      update({ type: 'switch', flow: 'agendar' });
+      const { active } = sessionRef.current;
+      // Refused switch (submitting, or a second tap while adiar fades out).
+      if (!active || sessionRef.current === before) return;
+      setAdiarClosing(Platform.OS === 'ios');
+      prefillAgendar(active.ctx.conversationId);
+    },
+    [update, prefillAgendar, guardaRascunho],
+  );
   const adiarDismissed = useCallback(() => setAdiarClosing(false), []);
   // Without onDismiss the session would stay open with no modal, blocking every flow.
   useEffect(() => {
@@ -160,7 +221,29 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     // Confirm is held meanwhile, so cancelling is the only way to close while prefilling.
     releasePrefill();
   }, [update, releasePrefill]);
+  const cancelMotivo = useCallback(
+    (motivo: string) => {
+      guardaRascunho(motivo);
+      cancel();
+    },
+    [guardaRascunho, cancel],
+  );
   const clearError = useCallback(() => update({ type: 'clearError' }), [update]);
+
+  /** The server may have made it a request to the supervision: the list tells which. */
+  const avisaQuandoListado = useCallback(
+    async (displayId: number) => {
+      const before = store.getState();
+      const lead = () => selectLeadByDisplayId(store.getState(), displayId);
+      await leadReload.reloadUntil(() => manterNaLista(lead()));
+      const state = store.getState();
+      const reloaded =
+        selectLeads(state) !== selectLeads(before) && selectLeadsStatus(state) === 'pronto';
+      if (!reloaded || interfaceKey(state) !== interfaceKey(before)) return;
+      showToast({ message: I18n.t(avisoDoManter(lead())) });
+    },
+    [store],
+  );
 
   const submit = useCallback(
     async (input: FlowInput) => {
@@ -169,11 +252,17 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       update({ type: 'submit' });
       const result = await submitFlow(deps, before, input);
       if (!result) return;
-      const outcome = flowOutcome(before.active.flow, result, before.active);
+      const { flow, ctx } = before.active;
+      // The status may have arrived meanwhile, with the minimum in force.
+      const outcome = flowOutcome(flow, result, sessionRef.current.active ?? before.active);
       update({ type: 'finish', outcome });
       if (outcome.toast) showToast({ message: outcome.toast });
+      if (result.status !== 'success') return;
+      ctx.onDone?.();
+      if (result.messageKey === null) avisaQuandoListado(ctx.conversationId);
+      else leadReload.request();
     },
-    [deps, update],
+    [deps, update, avisaQuandoListado],
   );
 
   const api = useMemo(() => ({ open }), [open]);
@@ -205,10 +294,14 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         submitting={session.submitting}
         minimo={adiar?.minimo ?? ADIAR_MOTIVO_MIN}
         posVisita={adiar?.posVisita}
+        nova={adiar?.nova}
+        regra={adiar?.regra}
+        recusa={adiar?.recusa}
+        rascunho={adiar?.rascunho}
         error={session.error}
         onClearError={clearError}
         onSubmit={adiarMotivo => submit({ adiarMotivo })}
-        onCancel={cancel}
+        onCancel={cancelMotivo}
         onAgendarVisita={switchToAgendar}
         onDismiss={adiarDismissed}
       />
@@ -217,10 +310,16 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         visible={flow === 'aguardar'}
         submitting={session.submitting}
         minimo={aguardar?.minimo ?? ADIAR_MOTIVO_MIN}
+        nova={aguardar?.nova}
+        recusa={aguardar?.recusa}
+        sugestao={aguardar?.sugestao}
+        rascunho={aguardar?.rascunho}
         error={session.error}
         onClearError={clearError}
-        onSubmit={aguardarMotivo => submit({ aguardarMotivo })}
-        onCancel={cancel}
+        onSubmit={(aguardarMotivo, aguardarEmpreendimento) =>
+          submit({ aguardarMotivo, aguardarEmpreendimento })
+        }
+        onCancel={cancelMotivo}
       />
       <AgendarVisitaModal
         visible={flow === 'agendar' && !adiarClosing}
