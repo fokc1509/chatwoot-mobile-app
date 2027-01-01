@@ -28,6 +28,7 @@ import {
   flowOutcome,
   flowSessionReducer,
   manterNaLista,
+  soPediuDescarte,
   submitFlow,
   type ActiveFlow,
   type AttendanceFlow,
@@ -72,6 +73,9 @@ export const useAttendanceFlow = (): AttendanceFlowApi => {
   if (!api) throw new Error('useAttendanceFlow must be used inside AttendanceFlowProvider');
   return api;
 };
+
+/** Lets a screen wrap the flows opened from inside it. */
+export const AttendanceFlowScope = AttendanceFlowContextRef.Provider;
 
 /**
  * Global host (port of cw-arqos AttendanceFlowHost.vue), mounted once around the
@@ -268,21 +272,27 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     async (input: FlowInput) => {
       const before = sessionRef.current;
       if (!before.active || before.submitting) return;
+      const { flow, ctx } = before.active;
       update({ type: 'submit' });
+      ctx.onSending?.(true);
       const trocas = trocasRef.current;
       const closed = () => trocasRef.current !== trocas;
       const clickOption: FlowDeps['clickOption'] = payload =>
         // The button is of the conversation of the previous owner.
         closed() ? Promise.reject(new Error('Flow closed')) : deps.clickOption(payload);
       const result = await submitFlow({ ...deps, clickOption }, before, input);
-      if (!result || closed()) return;
-      const { flow, ctx } = before.active;
+      if (!result || closed()) {
+        ctx.onSending?.(false);
+        return;
+      }
       // The status may have arrived meanwhile, with the minimum in force.
       const outcome = flowOutcome(flow, result, sessionRef.current.active ?? before.active);
       update({ type: 'finish', outcome });
       if (outcome.toast) showToast({ message: outcome.toast });
-      if (result.status !== 'success') return;
-      ctx.onDone?.();
+      const feito = result.status === 'success';
+      if (feito) ctx.onDone?.({ pedido: soPediuDescarte(before.active) });
+      ctx.onSending?.(false);
+      if (!feito) return;
       if (result.messageKey === null) avisaQuandoListado(ctx.conversationId);
       else leadReload.request();
     },

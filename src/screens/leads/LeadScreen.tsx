@@ -1,17 +1,31 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useKeyboardState } from 'react-native-keyboard-controller';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { SheetRef } from '@/components-next/common/sheet/Sheet';
 import { ChatRefsProvider, ChatWindowProvider, useChatWindowContext } from '@/context';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import i18n from '@/i18n';
 import type { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
 import { ChatWindow } from '@/screens/chat-screen/ChatWindow';
 import { ApprovalBanner } from '@/screens/chat-screen/components/attendance/ApprovalBanner';
-import { useAttendanceFlow } from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
+import {
+  AttendanceFlowScope,
+  useAttendanceFlow,
+  type AttendanceFlowApi,
+} from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
+import type { AttendanceFlow } from '@/screens/chat-screen/components/attendance/attendanceFlowViewModel';
 import {
   useConversationFetch,
   useConversationSetup,
@@ -36,6 +50,8 @@ import { useSideTabBarLayout } from '@/utils';
 import { showToast } from '@/utils/toastUtils';
 
 import { EtapaFaixa } from './components/EtapaFaixa';
+import { LeadAcoesSheet } from './components/LeadAcoesSheet';
+import { LeadFicha } from './components/LeadFicha';
 import { LeadHeader } from './components/LeadHeader';
 import { LeadResumoIA } from './components/LeadResumoIA';
 import { LeadTabs, type AbaDoLead } from './components/LeadTabs';
@@ -48,11 +64,37 @@ type Params = TabBarExcludedScreenParamList['ChatScreen'];
 
 const SAIU = 'ARQOS_LEADS.AVISO.SAIU_DA_CARTEIRA';
 
-/** What the screen may still receive: the sheet of actions, and the content of the Ficha. */
-interface Complementos {
-  onMaisAcoes?: () => void;
-  ficha?: React.ReactNode;
-}
+/** The flows that, once accepted, take the lead out of the broker's hands. */
+const TIRAM_O_LEAD: AttendanceFlow[] = ['ia', 'discard'];
+
+/**
+ * The flows opened from this screen, by its actions or by a button of a message. The ones that take
+ * the lead go back to the list. `tirando`: one of them is being sent, so a lead that leaves now may
+ * be leaving because of it.
+ */
+const useFluxoDoLead = (sair: () => void) => {
+  const { open } = useAttendanceFlow();
+  const [tirando, setTirando] = useState(false);
+  const fluxo = useMemo<AttendanceFlowApi>(
+    () => ({
+      open: (flow, ctx) =>
+        open(
+          flow,
+          TIRAM_O_LEAD.includes(flow)
+            ? {
+                ...ctx,
+                onSending: setTirando,
+                onDone: ({ pedido }) => {
+                  if (!pedido) sair();
+                },
+              }
+            : ctx,
+        ),
+    }),
+    [open, sair],
+  );
+  return { fluxo, tirando };
+};
 
 const Carregando = () => {
   const tailwind = useTailwind();
@@ -98,7 +140,7 @@ const NaoAbriu = ({ onTentar, onVoltar }: { onTentar: () => void; onVoltar: () =
   );
 };
 
-interface LeadAtivoProps extends Pick<Complementos, 'ficha'> {
+interface LeadAtivoProps {
   lead: Lead;
   conversa: Conversation;
   agora: number;
@@ -106,8 +148,9 @@ interface LeadAtivoProps extends Pick<Complementos, 'ficha'> {
 }
 
 /** The lead with its conversation loaded: stage, tabs, next action and the chat itself. */
-const LeadAtivo = ({ lead, conversa, agora, teclado, ficha }: LeadAtivoProps) => {
+const LeadAtivo = ({ lead, conversa, agora, teclado }: LeadAtivoProps) => {
   const tailwind = useTailwind();
+  const { bottom } = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const navigation = useNavigation<NativeStackNavigationProp<TabBarExcludedScreenParamList>>();
   const fluxo = useAttendanceFlow();
@@ -192,22 +235,26 @@ const LeadAtivo = ({ lead, conversa, agora, teclado, ficha }: LeadAtivoProps) =>
         ) : null}
         {chat}
       </View>
-      <ScrollView style={tailwind.style(aba === 'ficha' ? 'flex-1' : 'hidden')}>
-        {ficha ?? <LeadResumoIA lead={lead} agora={agora} />}
+      <ScrollView
+        style={tailwind.style(aba === 'ficha' ? 'flex-1' : 'hidden')}
+        contentContainerStyle={{ paddingBottom: bottom }}>
+        <LeadFicha lead={lead} conversa={conversa} agora={agora} aberta={aba === 'ficha'} />
       </ScrollView>
     </>
   );
 };
 
-interface LeadAbertoProps extends Complementos {
+interface LeadAbertoProps {
   lead: Lead;
   params: Params;
   agora: number;
+  /** An action that takes the lead is being sent. */
+  tirando: boolean;
   sair: (aviso?: string) => void;
 }
 
 /** Mounted only for a lead that may be opened: the server refuses the conversation of the others. */
-const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbertoProps) => {
+const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => {
   const dispatch = useAppDispatch();
   const teclado = useKeyboardState(estado => estado.isVisible);
   const userId = useAppSelector(selectUserId);
@@ -231,6 +278,9 @@ const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbert
     (donoId !== userId || (conversation.status === 'pending' && !lead.em_corrida));
   const comOutro = donoId !== undefined && donoId !== userId;
   const passou = parada && (comOutro || lead.em_corrida);
+  // The answer closes the screen without a notice; if it fails, the notice is given then.
+  const esperaResposta = passou && tirando;
+  const acoes = useRef<SheetRef>(null);
   const ativa = !!conversation && !parada;
   const ativaId = ativa ? conversationId : null;
 
@@ -242,6 +292,7 @@ const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbert
     if (ativa) foiAtiva.current = true;
     if (!parada) return;
     if (passou && foiAtiva.current) {
+      if (esperaResposta) return;
       leadReload.reloadNow();
       sair(i18n.t(SAIU));
       return;
@@ -258,7 +309,7 @@ const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbert
     return () => {
       valendo = false;
     };
-  }, [ativa, parada, passou, tentativa, conversationId, dispatch, sair]);
+  }, [ativa, parada, passou, esperaResposta, tentativa, conversationId, dispatch, sair]);
 
   // In background the socket misses what the lead wrote, and with it the new window.
   useEffect(() => {
@@ -274,6 +325,10 @@ const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbert
   }, [ativaId, dispatch]);
 
   const voltar = () => sair();
+  const abrirAcoes = () => {
+    Keyboard.dismiss();
+    acoes.current?.present();
+  };
   const falhou = semAcordo || (!conversation && !fetching && !!error);
   const tentar = () => (conversation ? setTentativa(atual => atual + 1) : retry());
 
@@ -285,17 +340,12 @@ const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbert
         agora={agora}
         compacto={teclado && ativa}
         onVoltar={voltar}
-        onMaisAcoes={onMaisAcoes}
+        onMaisAcoes={abrirAcoes}
       />
       {ativa ? (
         <ChatWindowProvider conversationId={conversationId} messageId={messageId}>
-          <LeadAtivo
-            lead={lead}
-            conversa={conversation}
-            agora={agora}
-            teclado={teclado}
-            ficha={ficha}
-          />
+          <LeadAtivo lead={lead} conversa={conversation} agora={agora} teclado={teclado} />
+          <LeadAcoesSheet ref={acoes} lead={lead} />
         </ChatWindowProvider>
       ) : falhou ? (
         <NaoAbriu onTentar={tentar} onVoltar={voltar} />
@@ -307,7 +357,7 @@ const LeadAberto = ({ lead, params, agora, sair, onMaisAcoes, ficha }: LeadAbert
 };
 
 /** With the IA: only the summary. */
-const LeadComIA = ({ lead, params, agora, sair }: LeadAbertoProps) => {
+const LeadComIA = ({ lead, params, agora, sair }: Omit<LeadAbertoProps, 'tirando'>) => {
   const tailwind = useTailwind();
   const dispatch = useAppDispatch();
   const { primaryActorId, primaryActorType } = params;
@@ -333,17 +383,18 @@ const LeadComIA = ({ lead, params, agora, sair }: LeadAbertoProps) => {
   );
 };
 
-interface LeadScreenProps extends Complementos {
+interface LeadScreenProps {
   route: { params: Params };
   situacao: 'lead' | 'saiu';
 }
 
 /** A lead of the broker. Mount it with a `key` of the user, the account and the conversation. */
-export const LeadScreen = ({ route, situacao, ...complementos }: LeadScreenProps) => {
+export const LeadScreen = ({ route, situacao }: LeadScreenProps) => {
   const tailwind = useTailwind();
   const sideTabBar = useSideTabBarLayout();
   const agora = useRelogio();
   const sair = useSairDoLead();
+  const { fluxo, tirando } = useFluxoDoLead(sair);
   const { params } = route;
   const daLista = useAppSelector(state => selectLeadByDisplayId(state, params.conversationId));
   // Out of the list, the name stays while the screen closes.
@@ -354,11 +405,14 @@ export const LeadScreen = ({ route, situacao, ...complementos }: LeadScreenProps
   const podeAbrir = lead?.pode_abrir;
   const podiaAbrir = useRef(podeAbrir);
   useEffect(() => {
+    // While an action that takes it is being sent, its answer closes the screen without a notice; if
+    // it fails, the notice is given then.
+    if (situacao === 'saiu' && tirando) return;
     if (situacao === 'saiu') sair(i18n.t(SAIU));
     // To the IA with the conversation open: it is still the broker's, so there is nothing to warn.
     else if (podiaAbrir.current && !podeAbrir) sair();
     podiaAbrir.current = podeAbrir;
-  }, [situacao, podeAbrir, sair]);
+  }, [situacao, podeAbrir, tirando, sair]);
 
   if (!lead) return null;
   const Corpo = lead.pode_abrir ? LeadAberto : LeadComIA;
@@ -369,7 +423,9 @@ export const LeadScreen = ({ route, situacao, ...complementos }: LeadScreenProps
         {situacao === 'saiu' ? (
           <LeadHeader lead={lead} agora={agora} onVoltar={() => sair()} />
         ) : (
-          <Corpo {...complementos} lead={lead} params={params} agora={agora} sair={sair} />
+          <AttendanceFlowScope value={fluxo}>
+            <Corpo lead={lead} params={params} agora={agora} tirando={tirando} sair={sair} />
+          </AttendanceFlowScope>
         )}
       </SafeAreaView>
     </ChatRefsProvider>

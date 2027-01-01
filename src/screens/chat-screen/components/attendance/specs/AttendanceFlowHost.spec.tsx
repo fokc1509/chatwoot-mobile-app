@@ -251,6 +251,63 @@ describe('AttendanceFlowProvider', () => {
   });
 });
 
+describe('what the caller is told', () => {
+  const calls: unknown[] = [];
+  const ctx: AttendanceFlowContext = {
+    conversationId: 7,
+    onSending: sending => calls.push(sending),
+    onDone: done => calls.push(done),
+  };
+  const discard = (times = 1) =>
+    act(async () => {
+      const form = { step: 2, bucket: 'descartado', motivoKey: 'OUTRO', outroText: 'sem perfil' };
+      const { onSubmit } = tree.root.findByType('DiscardModal' as never).props;
+      for (let i = 0; i < times; i += 1) onSubmit(form);
+    });
+  beforeEach(() => void calls.splice(0));
+
+  it('nothing until it is sent, nor when it is cancelled', async () => {
+    await open('ia', ctx);
+    await press('Cancelar');
+    expect(calls).toEqual([]);
+  });
+
+  it('that it is sending, and after the answer that it was done', async () => {
+    let answer!: (value: unknown) => void;
+    post.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    await open('ia', ctx);
+    await act(async () => void confirm('Devolver para IA').onPress());
+    expect(calls).toEqual([true]);
+    await act(async () => answer({ data: '' }));
+    expect(calls).toEqual([true, { pedido: false }, false]);
+  });
+
+  // This user may only ask for it.
+  it('that the discard is still a request', async () => {
+    post.mockResolvedValue({ data: '' });
+    await open('discard', ctx);
+    await discard(2);
+    expect(calls).toEqual([true, { pedido: true }, false]);
+  });
+
+  it('that a refused action is over', async () => {
+    post.mockRejectedValue(refusal(422, { error: 'x' }));
+    await open('ia', ctx);
+    await press('Devolver para IA');
+    expect(calls).toEqual([true, false]);
+  });
+
+  it('that it is over when the account changed meanwhile', async () => {
+    let answer!: (value: unknown) => void;
+    post.mockReturnValue(new Promise(resolve => (answer = resolve)));
+    await open('ia', ctx);
+    await act(async () => void confirm('Devolver para IA').onPress());
+    await act(async () => void mockStore.dispatch({ type: 'test/otherAccount' }));
+    await act(async () => answer({ data: '' }));
+    expect(calls).toEqual([true, false]);
+  });
+});
+
 describe('AttendanceFlowProvider when the account or the user changes', () => {
   const become = (user: User) =>
     act(async () => {

@@ -20,15 +20,23 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { RefsProvider } from '@/context';
 import { ConversationRoute } from '@/navigation/ConversationRoute';
+import {
+  AttendanceFlowProvider,
+  type AttendanceFlowApi,
+} from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
+import { ConfirmModal } from '@/screens/chat-screen/components/attendance/ConfirmModal';
+import { DiscardModal } from '@/screens/chat-screen/components/attendance/DiscardModal';
 import { apiService } from '@/services/APIService';
 import arqosInterfaceReducer from '@/store/arqos-interface/arqosInterfaceSlice';
 import assignableAgentReducer from '@/store/assignable-agent/assignableAgentSlice';
 import authReducer from '@/store/auth/authSlice';
+import contactReducer from '@/store/contact/contactSlice';
 import conversationReducer, {
   addConversation,
   updateConversation,
 } from '@/store/conversation/conversationSlice';
 import sendMessageReducer, { togglePrivateMessage } from '@/store/conversation/sendMessageSlice';
+import customAttributeReducer from '@/store/custom-attribute/customAttributeSlice';
 import inboxReducer from '@/store/inbox/inboxSlice';
 import { inboxActions } from '@/store/inbox/inboxActions';
 import { fetchLeads } from '@/store/lead/leadActions';
@@ -44,8 +52,7 @@ import { showToast } from '@/utils/toastUtils';
 
 import { EtapaFaixa } from '../components/EtapaFaixa';
 import { LeadHeader } from '../components/LeadHeader';
-import { LeadScreen } from '../LeadScreen';
-import { useSairDoLead } from '../useSairDoLead';
+import { LembreteProvider } from '../components/LembreteHost';
 
 // Real store, services, navigation and route: what is checked is what the broker sees, where the
 // screen goes and what reaches the server. The chat has its own specs: here it is a stand-in.
@@ -60,6 +67,24 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('@/utils', () => ({ useSideTabBarLayout: () => null }));
+jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: 'Roda' }));
+jest.mock('@/components-next/common/sheet/Sheet', () => {
+  const { forwardRef, useImperativeHandle, useState } = jest.requireActual<typeof React>('react');
+  const Sheet = forwardRef(
+    ({ children, onDismiss }: { children: React.ReactNode; onDismiss: () => void }, ref) => {
+      const [aberta, setAberta] = useState(false);
+      useImperativeHandle(ref, () => ({
+        present: () => setAberta(true),
+        dismiss: () => {
+          setAberta(false);
+          onDismiss();
+        },
+      }));
+      return aberta ? children : null;
+    },
+  );
+  return { Sheet };
+});
 jest.mock('@/screens/chat-screen/ChatScreen', () => {
   const { Text: T } = jest.requireActual('react-native');
   const ChatScreen = () => <T>tela da conversa</T>;
@@ -68,11 +93,15 @@ jest.mock('@/screens/chat-screen/ChatScreen', () => {
 
 const mockFoco = jest.fn();
 const mockMontagens: string[] = [];
+/** How a button of a message opens a flow. */
+const mockDoChat: { fluxo?: AttendanceFlowApi } = {};
 jest.mock('@/screens/chat-screen/ChatWindow', () => {
   const { Text: T } = jest.requireActual('react-native');
   const { useEffect } = jest.requireActual<typeof React>('react');
   const { useChatWindowContext, useRefsContext } = jest.requireActual('@/context');
+  const host = '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
   const ChatWindow = ({ conversationId }: { conversationId: number }) => {
+    mockDoChat.fluxo = jest.requireMock(host).useAttendanceFlow();
     const { textInputRef } = useChatWindowContext();
     useRefsContext();
     useEffect(() => {
@@ -90,9 +119,29 @@ jest.mock('@/screens/chat-screen/components/attendance/ApprovalBanner', () => {
   return { ApprovalBanner: () => <T>pedido de aprovação</T> };
 });
 const mockAbrirFluxo = jest.fn();
-jest.mock('@/screens/chat-screen/components/attendance/AttendanceFlowHost', () => ({
-  useAttendanceFlow: () => ({ open: mockAbrirFluxo }),
-}));
+jest.mock('@/screens/chat-screen/components/attendance/AttendanceFlowHost', () => {
+  const real = jest.requireActual('@/screens/chat-screen/components/attendance/AttendanceFlowHost');
+  const { useMemo } = jest.requireActual<typeof React>('react');
+  const useAttendanceFlow = () => {
+    const { open } = real.useAttendanceFlow();
+    return useMemo(
+      () => ({
+        open: (...pedido: unknown[]) => {
+          mockAbrirFluxo(...pedido);
+          open(...pedido);
+        },
+      }),
+      [open],
+    );
+  };
+  return { ...real, useAttendanceFlow };
+});
+/** The way out of the last lead screen, as an action in progress keeps it. */
+const mockGuardada: { sair?: (aviso?: string) => void } = {};
+jest.mock('../useSairDoLead', () => {
+  const real = jest.requireActual('../useSairDoLead');
+  return { useSairDoLead: () => (mockGuardada.sair = real.useSairDoLead()) };
+});
 let mockBotao = { isVisible: true, isBusy: false, isApproved: false };
 const mockLigar = jest.fn();
 jest.mock('@/screens/call/hooks/useArqosCallButton', () => ({
@@ -126,8 +175,12 @@ const teclado = (aberto: boolean) =>
   });
 
 const SERVIDOR = 'https://atendimento.arqos.online/';
+const comConta: typeof authReducer = (state, action) =>
+  action.type === 'test/conta' && state?.user
+    ? { ...state, user: { ...state.user, account_id: 2 } }
+    : authReducer(state, action);
 const reducer = combineReducers({
-  auth: authReducer,
+  auth: comConta,
   settings: (state = { installationUrl: SERVIDOR }) => state,
   arqosInterface: arqosInterfaceReducer,
   leads: leadReducer,
@@ -138,20 +191,23 @@ const reducer = combineReducers({
   macros: macroReducer,
   notifications: notificationReducer,
   metaTemplates: metaTemplateReducer,
+  contacts: contactReducer,
+  customAttributes: customAttributeReducer,
 });
-const criarStore = () => {
+const criarStore = (conta: object) => {
   const inicial = reducer(undefined, { type: 'init' });
   const acesso = { [`${SERVIDOR}|7|1`]: true };
   return configureStore({
     reducer,
     preloadedState: {
       ...inicial,
-      auth: { ...inicial.auth, user: { id: 7, account_id: 1 } },
+      auth: { ...inicial.auth, user: { id: 7, account_id: 1, accounts: [conta] } },
       arqosInterface: { access: acesso, preference: acesso },
     } as unknown as ReturnType<typeof reducer>,
   });
 };
 let mockStore: ReturnType<typeof criarStore>;
+jest.mock('react-redux', () => ({ useStore: () => mockStore }));
 jest.mock('@/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { useSyncExternalStore } = require('react');
@@ -198,7 +254,11 @@ const conversa = (extra: object = {}) => ({
   inbox_id: 5,
   status: 'open',
   can_reply: true,
-  meta: { sender: { id: 1, name: 'Marina' }, assignee: { id: 7 }, assignee_type: 'User' },
+  meta: {
+    sender: { id: 1, email: 'marina@exemplo.com' },
+    assignee: { id: 7 },
+    assignee_type: 'User',
+  },
   messages: [{ id: 1, message_type: 0, created_at: segundos(-22) }],
   last_activity_at: segundos(-22),
   ...extra,
@@ -265,13 +325,13 @@ const abrir = async (
     inbox = WHATSAPP as object,
     pelaPush = false,
     embaixo = (pelaPush ? [] : ['Tab']) as (keyof Telas)[],
-    tela = ConversationRoute as React.ComponentType<object>,
+    conta = { id: 1, role: 'agent' } as object,
   } = {},
 ) => {
   if (respostas['conversations/20'] === A_DA_LOJA) {
     respostas['conversations/20'] = naLoja ?? conversa();
   }
-  mockStore = criarStore();
+  mockStore = criarStore(conta);
   mockStore.dispatch({ type: fetchLeads.pending.type, meta: { accountId: 1 } });
   chegarLeads(oLead);
   if (naLoja) mockStore.dispatch(addConversation(transformConversation(naLoja)));
@@ -285,17 +345,21 @@ const abrir = async (
   await act(async () => {
     tree = create(
       <RefsProvider>
-        <NavigationContainer
-          ref={navegacao}
-          initialState={{ routes: [...embaixo.map(name => ({ name })), aberta] }}>
-          <Raiz.Navigator screenOptions={{ headerShown: false }}>
-            <Raiz.Screen name="Tab" component={Inicio} />
-            <Raiz.Screen name="ChatScreen" component={tela as never} />
-            <Raiz.Screen name="ContactDetails" component={Outra} />
-            <Raiz.Screen name="MetaTemplatePicker" component={Outra} />
-            <Raiz.Screen name="MetaTemplateFill" component={Envio} />
-          </Raiz.Navigator>
-        </NavigationContainer>
+        <AttendanceFlowProvider>
+          <LembreteProvider>
+            <NavigationContainer
+              ref={navegacao}
+              initialState={{ routes: [...embaixo.map(name => ({ name })), aberta] }}>
+              <Raiz.Navigator screenOptions={{ headerShown: false }}>
+                <Raiz.Screen name="Tab" component={Inicio} />
+                <Raiz.Screen name="ChatScreen" component={ConversationRoute as never} />
+                <Raiz.Screen name="ContactDetails" component={Outra} />
+                <Raiz.Screen name="MetaTemplatePicker" component={Outra} />
+                <Raiz.Screen name="MetaTemplateFill" component={Envio} />
+              </Raiz.Navigator>
+            </NavigationContainer>
+          </LembreteProvider>
+        </AttendanceFlowProvider>
       </RefsProvider>,
     );
   });
@@ -419,27 +483,23 @@ describe('topo', () => {
     expect(rotulos()).toContain('Ligar (autorizado)');
   });
 
-  it('"Mais ações" só existe quando há o que abrir', async () => {
+  it('"Mais ações" abre as ações do lead, das duas abas', async () => {
     await abrir(lead());
-    expect(rotulos()).not.toContain('Mais ações');
-    act(() => tree.unmount());
-
-    const onMaisAcoes = jest.fn();
-    const Tela = (props: object) => (
-      <LeadScreen
-        {...(props as React.ComponentProps<typeof LeadScreen>)}
-        situacao="lead"
-        onMaisAcoes={onMaisAcoes}
-      />
-    );
-    await abrir(lead(), { tela: Tela });
     await tocar('Mais ações');
-    expect(onMaisAcoes).toHaveBeenCalledTimes(1);
-    act(() => tree.unmount());
+    expect(rotulos()).toEqual(expect.arrayContaining(['Lembrar depois', 'Descartar']));
+    await tocar('Lembrar depois');
+    expect(rotulos()).not.toContain('Descartar');
+    expect(pedidos).toContain('conversations/20/lembrete');
 
-    // The actions are on the conversation: before it arrives there is none to take.
+    await tocar('Ficha');
+    await tocar('Mais ações');
+    expect(rotulos()).toContain('Descartar');
+  });
+
+  // The actions are on the conversation: before it arrives there is none to take.
+  it('sem a conversa não há "Mais ações"', async () => {
     respostas['conversations/20'] = new Promise(() => {});
-    await abrir(lead(), { tela: Tela, naLoja: null });
+    await abrir(lead(), { naLoja: null });
     expect(rotulos()).toEqual(['Voltar']);
   });
 
@@ -589,12 +649,22 @@ describe('abas', () => {
       ['Ficha', true],
     ]);
     expect(textos()).not.toContain('mensagens');
-    expect(textos()).toContain('Para morar. Queria com vaga coberta');
+    expect(textos()).toContain('marina@exemplo.com');
 
     await tocar('Conversa');
     expect(textos()).toContain('mensagens');
-    expect(textos()).not.toContain('Para morar. Queria com vaga coberta');
+    expect(textos()).not.toContain('marina@exemplo.com');
     expect(mockMontagens).toEqual(['chat 20']);
+  });
+
+  it('o prazo só é pedido com a Ficha aberta', async () => {
+    const LEMBRETE = 'conversations/20/lembrete';
+    respostas[LEMBRETE] = { prazo: { tipo: 'prazo', em: '2026-12-30T17:00:00Z' }, lembrete: null };
+    await abrir(lead());
+    expect(pedidos).not.toContain(LEMBRETE);
+    await tocar('Ficha');
+    expect(pedidos.filter(url => url === LEMBRETE)).toHaveLength(1);
+    expect(textos()).toContain('Fale com o lead até quarta, 14h');
   });
 
   it('mostra o pedido de aprovação só na caixa comercial', async () => {
@@ -607,12 +677,12 @@ describe('abas', () => {
 });
 
 describe('com o teclado aberto', () => {
-  it('ficam só nome, ligação e a conversa, sem desmontar nada', async () => {
+  it('ficam só nome, ligação, mais ações e a conversa, sem desmontar nada', async () => {
     await abrir(lead(), { inbox: COMERCIAL });
     await teclado(true);
 
     expect(textos()).toEqual(['Marina Duarte', 'mensagens']);
-    expect(rotulos()).toEqual(['Voltar', 'Ligar']);
+    expect(rotulos()).toEqual(['Voltar', 'Ligar', 'Mais ações']);
     expect(faixa()).toEqual([]);
 
     await teclado(false);
@@ -724,22 +794,10 @@ describe('sair da carteira', () => {
 
   // Passing to the IA and discarding close the screen themselves, before the list knows.
   it('fechada por uma ação, não avisa nem volta duas vezes', async () => {
-    let sair!: ReturnType<typeof useSairDoLead>;
-    const Botao = () => {
-      sair = useSairDoLead();
-      return null;
-    };
-    const Tela = (props: object) => (
-      <LeadScreen
-        {...(props as React.ComponentProps<typeof LeadScreen>)}
-        situacao="lead"
-        ficha={<Botao />}
-      />
-    );
-    await abrir(lead(), { tela: Tela, embaixo: ['Tab', 'ContactDetails'] });
+    await abrir(lead(), { embaixo: ['Tab', 'ContactDetails'] });
     await fazer(() => {
-      sair();
-      sair(SAIU);
+      mockGuardada.sair!();
+      mockGuardada.sair!(SAIU);
       chegarLeads(COM_IA);
     });
     expect(rotas()).toEqual(['Tab', 'ContactDetails']);
@@ -756,6 +814,210 @@ describe('sair da carteira', () => {
     await tocar('Voltar');
     expect(rotas()).toEqual(['Tab']);
     expect(avisos()).toEqual([]);
+  });
+});
+
+// The modal of an action is above the navigator, and may call it when the lead is no longer there.
+describe('a saída guardada de uma tela que já não está', () => {
+  it('não fecha o lead que um push abriu na mesma rota', async () => {
+    await abrir(lead());
+    const { sair } = mockGuardada;
+    await fazer(() => chegarLeads(lead(), lead({ id: 21, display_id: 21, nome: 'Rui Prado' })));
+    await fazer(() => navegacao.navigate('ChatScreen', { conversationId: 21 }));
+    expect(rotas()).toEqual(['Tab', 'ChatScreen']);
+    await fazer(() => sair!(SAIU));
+
+    expect(rotas()).toEqual(['Tab', 'ChatScreen']);
+    expect(navegacao.getCurrentRoute()?.params).toEqual({ conversationId: 21 });
+    expect(textos()).toContain('Rui Prado');
+    expect(avisos()).toEqual([]);
+  });
+
+  it('nem entre a troca da rota e o desenho da tela nova', async () => {
+    await abrir(lead());
+    const { sair } = mockGuardada;
+    await fazer(() => {
+      navegacao.navigate('ChatScreen', { conversationId: 21 });
+      sair!(SAIU);
+    });
+    expect(rotas()).toEqual(['Tab', 'ChatScreen']);
+    expect(avisos()).toEqual([]);
+  });
+
+  it('não tira as telas de outros assuntos quando a rota já saiu', async () => {
+    await abrir(lead(), { embaixo: ['Tab', 'ContactDetails'] });
+    const { sair } = mockGuardada;
+    await fazer(() => {
+      navegacao.goBack();
+      // Not drawn yet.
+      sair!(SAIU);
+    });
+    await fazer(() => sair!(SAIU));
+    expect(rotas()).toEqual(['Tab', 'ContactDetails']);
+    expect(avisos()).toEqual([]);
+  });
+
+  it('não fecha a conversa de mesmo número em outra conta', async () => {
+    await abrir(lead());
+    const { sair } = mockGuardada;
+    await fazer(() => void mockStore.dispatch({ type: 'test/conta' }));
+    await fazer(() => sair!(SAIU));
+    expect(rotas()).toEqual(['Tab', 'ChatScreen']);
+    expect(avisos()).toEqual([]);
+  });
+});
+
+describe('ações que tiram o lead', () => {
+  const DEVOLVIDO = 'Lead devolvido para a IA';
+  const DESCARTADO = 'Lead descartado';
+  const PEDIDO = 'Descarte solicitado — aguardando aprovação';
+  const ERRO = 'Não foi possível executar a ação. Tente novamente.';
+  const SO_PEDE = { id: 1, role: 'agent', custom_role_id: 3, permissions: [] };
+
+  const confirmar = {
+    ia: () => tree.root.findByType(ConfirmModal).props.onConfirm(),
+    discard: () =>
+      tree.root.findByType(DiscardModal).props.onSubmit({
+        step: 2,
+        bucket: 'descartado',
+        motivoKey: 'OUTRO',
+        outroText: 'sem perfil',
+      }),
+  };
+  const escolher = async (rotulo: string) => {
+    await tocar('Mais ações');
+    await tocar(rotulo);
+  };
+  let aceitar: () => Promise<void>;
+  let recusar: () => Promise<void>;
+  const enviar = async (qual: keyof typeof confirmar) => {
+    const resposta = new Promise((sim, nao) => {
+      aceitar = () => fazer(() => sim({ data: '' }));
+      recusar = () =>
+        fazer(() => nao(Object.assign(new Error('500'), { response: { status: 500, data: {} } })));
+    });
+    (apiService.post as jest.Mock).mockReturnValueOnce(resposta);
+    await fazer(() => void confirmar[qual]());
+  };
+  const naTela = () => expect(rotas()).toEqual(['Tab', 'ChatScreen']);
+  const naLista = () => expect(rotas()).toEqual(['Tab']);
+
+  it.each([
+    ['Passar à IA', 'ia', DEVOLVIDO, [COM_IA]],
+    ['Descartar', 'discard', DESCARTADO, []],
+  ] as const)('%s volta para a lista, e a lista que chega depois não avisa', async (...caso) => {
+    const [rotulo, qual, aviso, depois] = caso;
+    await abrir(lead());
+    await escolher(rotulo);
+    await enviar(qual);
+    naTela();
+    await aceitar();
+    naLista();
+    await lista(...depois);
+    expect(avisos()).toEqual([aviso]);
+  });
+
+  it.each([
+    ['a lista', () => lista()],
+    ['a conversa', () => mudar(de(8))],
+  ])('%s que chega antes da resposta não avisa', async (_, chegar) => {
+    await abrir(lead());
+    await escolher('Descartar');
+    await enviar('discard');
+    await chegar();
+    naTela();
+    expect(avisos()).toEqual([]);
+
+    await aceitar();
+    naLista();
+    expect(avisos()).toEqual([DESCARTADO]);
+  });
+
+  it.each([
+    ['a lista', () => lista()],
+    ['a conversa', () => mudar(de(8))],
+  ])('se a ação falha, o aviso d%s que ficou esperando aparece', async (_, chegar) => {
+    await abrir(lead());
+    await escolher('Descartar');
+    await enviar('discard');
+    await chegar();
+    await recusar();
+    naLista();
+    expect(avisos()).toEqual([ERRO, SAIU]);
+  });
+
+  it('com a IA antes da resposta, fecha sem aviso e uma vez só', async () => {
+    await abrir(lead(), { embaixo: ['Tab', 'ContactDetails'] });
+    await escolher('Passar à IA');
+    await enviar('ia');
+    await lista(COM_IA);
+    expect(rotas()).toEqual(['Tab', 'ContactDetails']);
+    await aceitar();
+    expect(rotas()).toEqual(['Tab', 'ContactDetails']);
+    expect(avisos()).toEqual([DEVOLVIDO]);
+  });
+
+  it('a que só foi aberta não cala o aviso', async () => {
+    await abrir(lead());
+    await escolher('Descartar');
+    await lista();
+    naLista();
+    expect(avisos()).toEqual([SAIU]);
+  });
+
+  it('a que falhou também não', async () => {
+    await abrir(lead());
+    await escolher('Descartar');
+    await enviar('discard');
+    await recusar();
+    naTela();
+    await lista();
+    expect(avisos()).toEqual([ERRO, SAIU]);
+  });
+
+  it('o descarte que virou pedido fica na tela, e a saída de depois avisa', async () => {
+    await abrir(lead(), { conta: SO_PEDE });
+    await escolher('Descartar');
+    await enviar('discard');
+    await aceitar();
+    naTela();
+    expect(textos()).toContain('mensagens');
+    await lista();
+    naLista();
+    expect(avisos()).toEqual([PEDIDO, SAIU]);
+  });
+
+  it('o botão de uma mensagem que descarta também volta para a lista sem aviso', async () => {
+    await abrir(lead());
+    const replayClick = { item: { title: 'Descartar', value: 'x', frame: 'y' }, messageId: 1 };
+    await fazer(() => mockDoChat.fluxo!.open('discard', { conversationId: 20, replayClick }));
+    await enviar('discard');
+    await lista();
+    expect(avisos()).toEqual([]);
+    await aceitar();
+    naLista();
+    expect(avisos()).toEqual([DESCARTADO]);
+  });
+
+  it('as outras ações não fecham a tela', async () => {
+    await abrir(lead({ motivo: 'visita_sem_data' }));
+    await escolher('Voltar ao atendimento');
+    await enviar('ia');
+    await aceitar();
+    naTela();
+    expect(avisos()).toEqual(['Acompanhamento da visita encerrado.']);
+  });
+
+  it('a resposta que chega com outro lead na mesma rota não o fecha', async () => {
+    await abrir(lead());
+    await fazer(() => chegarLeads(lead(), lead({ id: 21, display_id: 21, nome: 'Rui Prado' })));
+    await escolher('Passar à IA');
+    await enviar('ia');
+    await fazer(() => navegacao.navigate('ChatScreen', { conversationId: 21 }));
+    await aceitar();
+    naTela();
+    expect(textos()).toContain('Rui Prado');
+    expect(avisos()).toEqual([DEVOLVIDO]);
   });
 });
 

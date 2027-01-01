@@ -15,6 +15,7 @@ import {
   isDiscardRequestMode,
   manterNaLista,
   resolveDiscardMotivo,
+  soPediuDescarte,
   submitFlow,
   successMessageKey,
   type AttendanceFlow,
@@ -901,6 +902,15 @@ describe('new interface', () => {
     });
   });
 
+  it('switch keeps telling the same caller that it is sending', () => {
+    const onSending = jest.fn();
+    const session = open('adiar', { ctx: { conversationId: 7, onSending } });
+    expect(flowSessionReducer(session, { type: 'switch', flow: 'agendar' }).active?.ctx).toEqual({
+      conversationId: 7,
+      onSending,
+    });
+  });
+
   it('switch forgets what the status said, keeping the interface and onDone', () => {
     const onDone = jest.fn();
     const session = answer(
@@ -915,6 +925,15 @@ describe('new interface', () => {
       posVisita: false,
       nova: true,
     });
+  });
+
+  it.each<[AttendanceFlow, boolean, boolean]>([
+    ['discard', true, false],
+    ['discard', false, true],
+    ['discard_request_legacy', true, true],
+    ['ia', false, false],
+  ])('%s, allowed to discard: %s, only asks for the discard: %s', (flow, canDirect, pedido) => {
+    expect(soPediuDescarte(open(flow, { canDirect }).active!)).toBe(pedido);
   });
 
   describe('what was sent', () => {

@@ -1231,7 +1231,14 @@
       "CONFIRMAR_VISITA": "Confirmar visita",
       "REMARCAR_VISITA": "Remarcar visita",
       "LEMBRAR": "Lembrar depois",
-      "ADIAR": "Manter lead"
+      "MUDAR_LEMBRETE": "Mudar lembrete",
+      "ADIAR": "Manter lead",
+      "AGUARDAR_LANCAMENTO": "Aguardar lançamento",
+      "RETOMAR": "Retomar",
+      "REABRIR": "Reabrir",
+      "PASSAR_IA": "Passar à IA",
+      "VOLTAR_ATENDIMENTO": "Voltar ao atendimento",
+      "DESCARTAR": "Descartar"
     },
     "LEMBRAR": {
       "TITULO": "Quando devemos lembrar você deste lead?",
@@ -1270,6 +1277,32 @@
         "COBRANCA": "Cobrança aberta. Responda até %{quando}",
         "COBRANCA_VENCIDA": "O prazo para falar com o lead venceu %{quando}",
         "VENCIDO": "O prazo para falar com o lead venceu"
+      },
+      "VISITA": "Visita",
+      "VISITA_A_CONFIRMAR": "Ainda não confirmada",
+      "NAO_CONFIRMADA": "Não foi confirmada",
+      "NAO_COMPARECEU": "Não compareceu",
+      "VENCIDA": "Vencida",
+      "CONFIRMACAO_NAO_ENVIADA": "Confirmação não enviada ao lead",
+      "CONFIRMADA_LEAD": "Confirmada pelo lead",
+      "CONFIRMADA_CORRETOR": "Confirmada pelo corretor",
+      "CONFIRMADA_POR": "Confirmada por %{nome}",
+      "TELEFONE": "Telefone",
+      "EMAIL": "E-mail",
+      "SIM": "Sim",
+      "NAO": "Não",
+      "ETAPAS": "Etapas já vividas",
+      "ETAPA": {
+        "PRECO": "Preço",
+        "IMAGENS": "Imagens",
+        "PLANTAS": "Plantas",
+        "LOCALIZACAO": "Localização",
+        "VISITAR": "Quer visitar",
+        "VISITAAGENDADA": "Visita agendada",
+        "VISITAREALIZADA": "Visita realizada",
+        "SIMULACAO": "Simulação",
+        "PRECADASTRO": "Pré-cadastro",
+        "RESERVA": "Reserva"
       }
     },
     "PAINEL": {
@@ -1289,7 +1322,9 @@
       "ADIADO": "Lead mantido por 15 dias",
       "PEDIDO_ENVIADO": "Pedido enviado à supervisão",
       "SAIU_DA_CARTEIRA": "Este lead não está mais com você",
-      "JANELA_FECHADA": "A janela de 24 h do WhatsApp fechou. Envie um template para retomar o contato."
+      "JANELA_FECHADA": "A janela de 24 h do WhatsApp fechou. Envie um template para retomar o contato.",
+      "REABERTO": "Atendimento reaberto",
+      "NAO_REABRIU": "Não foi possível confirmar a reabertura. Tente de novo."
     },
     "VENDIDOS": {
       "TITULO": "Vendidos"

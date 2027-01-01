@@ -1231,7 +1231,14 @@
       "CONFIRMAR_VISITA": "Confirm visit",
       "REMARCAR_VISITA": "Reschedule visit",
       "LEMBRAR": "Remind me later",
-      "ADIAR": "Keep lead"
+      "MUDAR_LEMBRETE": "Change reminder",
+      "ADIAR": "Keep lead",
+      "AGUARDAR_LANCAMENTO": "Wait for launch",
+      "RETOMAR": "Resume",
+      "REABRIR": "Reopen",
+      "PASSAR_IA": "Hand over to AI",
+      "VOLTAR_ATENDIMENTO": "Back to attendance",
+      "DESCARTAR": "Discard"
     },
     "LEMBRAR": {
       "TITULO": "When should we remind you about this lead?",
@@ -1270,6 +1277,32 @@
         "COBRANCA": "Open check. Answer by %{quando}",
         "COBRANCA_VENCIDA": "The deadline to talk to the lead passed: %{quando}",
         "VENCIDO": "The deadline to talk to the lead has passed"
+      },
+      "VISITA": "Visit",
+      "VISITA_A_CONFIRMAR": "Not confirmed yet",
+      "NAO_CONFIRMADA": "Was not confirmed",
+      "NAO_COMPARECEU": "Did not show up",
+      "VENCIDA": "Overdue",
+      "CONFIRMACAO_NAO_ENVIADA": "Confirmation not sent to the lead",
+      "CONFIRMADA_LEAD": "Confirmed by the lead",
+      "CONFIRMADA_CORRETOR": "Confirmed by the agent",
+      "CONFIRMADA_POR": "Confirmed by %{nome}",
+      "TELEFONE": "Phone",
+      "EMAIL": "Email",
+      "SIM": "Yes",
+      "NAO": "No",
+      "ETAPAS": "Stages so far",
+      "ETAPA": {
+        "PRECO": "Price",
+        "IMAGENS": "Images",
+        "PLANTAS": "Floor plans",
+        "LOCALIZACAO": "Location",
+        "VISITAR": "Wants to visit",
+        "VISITAAGENDADA": "Visit scheduled",
+        "VISITAREALIZADA": "Visit completed",
+        "SIMULACAO": "Simulation",
+        "PRECADASTRO": "Pre-registration",
+        "RESERVA": "Reservation"
       }
     },
     "PAINEL": {
@@ -1289,7 +1322,9 @@
       "ADIADO": "Lead kept for 15 days",
       "PEDIDO_ENVIADO": "Request sent to the supervisors",
       "SAIU_DA_CARTEIRA": "This lead is no longer with you",
-      "JANELA_FECHADA": "The WhatsApp 24-hour window has closed. Send a template to follow up with the lead."
+      "JANELA_FECHADA": "The WhatsApp 24-hour window has closed. Send a template to follow up with the lead.",
+      "REABERTO": "Conversation reopened",
+      "NAO_REABRIU": "We could not confirm the reopening. Try again."
     },
     "VENDIDOS": {
       "TITULO": "Sold"

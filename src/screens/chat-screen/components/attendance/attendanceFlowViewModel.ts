@@ -42,8 +42,10 @@ export interface AttendanceFlowContext {
   conversationId: number;
   /** Set when the flow came from a follow-up button: replayed after the action. */
   replayClick?: { item: MessageOptionItem; messageId: number };
-  /** Called once, when the action is accepted. */
-  onDone?: () => void;
+  /** Called once, when the action is accepted. `pedido`: the discard was only asked for. */
+  onDone?: (feito: { pedido: boolean }) => void;
+  /** True while the action is being sent; false once it is over, after `onDone`. */
+  onSending?: (sending: boolean) => void;
 }
 
 // ---- Discard form (two steps: bucket, then motivo) ----
@@ -251,6 +253,10 @@ export interface ActiveFlow {
   rascunho?: string;
 }
 
+/** The discard waits for the supervision: the lead stays where it is. */
+export const soPediuDescarte = ({ flow, requestMode }: ActiveFlow): boolean =>
+  isDiscardFlow(flow) && requestMode;
+
 export interface FlowSession {
   active: ActiveFlow | null;
   submitting: boolean;
@@ -349,6 +355,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           ctx: {
             conversationId: ctx.conversationId,
             ...(ctx.onDone && { onDone: ctx.onDone }),
+            ...(ctx.onSending && { onSending: ctx.onSending }),
           },
           requestMode,
           ...USUAL_MOTIVO,
