@@ -2,6 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 
 import I18n from '@/i18n';
 
+import type { InterfaceKeyState } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { ConversationService } from '@/store/conversation/conversationService';
 import { updateConversation } from '@/store/conversation/conversationSlice';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
@@ -38,6 +39,7 @@ export interface ClickOptionPayload {
   frameConfirmed?: boolean;
   /** False when the conversation is no longer of this user, who cannot read it. */
   refresh?: boolean;
+  novaInterface?: boolean;
 }
 
 export interface RunAttendanceActionPayload {
@@ -60,7 +62,7 @@ const toAttendanceError = (error: unknown, novaInterface = false): AttendanceErr
       };
     } | null
   )?.response?.data;
-  const result: AttendanceError = { message: getAttendanceErrorMessage(error) };
+  const result: AttendanceError = { message: getAttendanceErrorMessage(error, novaInterface) };
   if (typeof data?.code === 'string' && data.code) result.code = data.code;
   if (getHttpStatus(error) === 422 && isMachineCode(data?.error)) result.reason = data.error;
   if (getHttpStatus(error) === 409) result.conflict = true;
@@ -116,6 +118,13 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
 
 type ThunkConfig = { rejectValue: AttendanceError };
 
+// User and account of a request: answered after either changes, the conversation is not read
+// again, as its number is another one there.
+const signedInUser = (state: unknown): string => {
+  const user = (state as Partial<InterfaceKeyState>).auth?.user;
+  return `${user?.id}|${user?.account_id}`;
+};
+
 /**
  * Re-reads the conversation (status, labels, custom attributes) keeping its loaded
  * messages: the server sends only the last one, and `fetchConversation` would replace the
@@ -135,9 +144,10 @@ export const attendanceActions = {
   clickOption: createAsyncThunk<void, ClickOptionPayload, ThunkConfig>(
     'attendance/clickOption',
     async (
-      { conversationId, item, messageId, frameConfirmed, refresh = true },
-      { dispatch, rejectWithValue },
+      { conversationId, item, messageId, frameConfirmed, refresh = true, novaInterface },
+      { dispatch, getState, rejectWithValue },
     ) => {
+      const user = signedInUser(getState());
       try {
         await AttendanceService.click(
           conversationId,
@@ -145,10 +155,12 @@ export const attendanceActions = {
         );
       } catch (error) {
         if (isCanceledError(error)) throw error;
-        return rejectWithValue(toAttendanceError(error));
+        return rejectWithValue(toAttendanceError(error, novaInterface));
       }
       // Best-effort refresh: the click already succeeded.
-      if (refresh) dispatch(refreshConversation(conversationId));
+      if (refresh && signedInUser(getState()) === user) {
+        dispatch(refreshConversation(conversationId));
+      }
     },
   ),
 
@@ -158,7 +170,8 @@ export const attendanceActions = {
     ThunkConfig
   >(
     'attendance/runAttendanceAction',
-    async ({ conversationId, body, novaInterface }, { dispatch, rejectWithValue }) => {
+    async ({ conversationId, body, novaInterface }, { dispatch, getState, rejectWithValue }) => {
+      const user = signedInUser(getState());
       let result: AttendanceActionResult;
       try {
         result = await AttendanceService.action(conversationId, body);
@@ -167,7 +180,8 @@ export const attendanceActions = {
         return rejectWithValue(toAttendanceError(error, novaInterface));
       }
       // The server refuses the broker a lead just handed to the IA.
-      if (!(novaInterface && body.action_type === 'switch_to_ia')) {
+      const unreadable = novaInterface && body.action_type === 'switch_to_ia';
+      if (!unreadable && signedInUser(getState()) === user) {
         dispatch(refreshConversation(conversationId));
       }
       return result;

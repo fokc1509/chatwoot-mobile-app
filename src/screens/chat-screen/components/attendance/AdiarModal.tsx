@@ -22,7 +22,8 @@ interface AdiarModalProps
   posVisita?: boolean;
   /** Server error shown inline; the modal stays open so the text is kept. */
   error: string | null;
-  onClearError: () => void;
+  /** The agent changed the motivo, or the field in `changed`. */
+  onClearError: (changed?: 'empreendimento') => void;
   /** `empreendimento`: aguardar in the new interface only. */
   onSubmit: (motivo: string, empreendimento?: string) => void;
   /** Both ways out give the text, which a refused request keeps. */
@@ -68,7 +69,7 @@ export const AdiarModal = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  // The sentence must be read, and the keyboard may be over it.
+  // The sentence must be read: without the keyboard there is room for it.
   useEffect(() => {
     if (recusa) Keyboard.dismiss();
   }, [recusa]);
@@ -82,19 +83,15 @@ export const AdiarModal = ({
   const pedeEmpreendimento = nova && scope === 'AGUARDAR_MODAL';
   const empreendimento = pedeEmpreendimento ? (escolhido ?? sugestao ?? '') : undefined;
   const handleEmpreendimento = (value: string) => {
+    if (value === empreendimento) return;
     setEscolhido(value);
-    if (error) onClearError();
+    if (error) onClearError('empreendimento');
   };
 
   // Keeping the lead was refused as a whole: another text does not change the answer.
   const travado = !!manter && !!recusa;
   const valid = adiarValid(motivo, minimo) && empreendimento !== '' && !travado;
   const textScope = manter ? 'MANTER_MODAL' : scope;
-  const refusal = (style: string) => (
-    <Text accessibilityRole="alert" style={tailwind.style('text-sm text-ruby-900', style)}>
-      {recusa}
-    </Text>
-  );
 
   return (
     <AttendanceModalShell
@@ -107,8 +104,8 @@ export const AdiarModal = ({
       onConfirm={() => onSubmit(motivo, empreendimento)}
       onCancel={() => onCancel(motivo)}
       onDismiss={onDismiss}
-      scroll={nova}>
-      {manter && recusa ? refusal('mb-3') : null}
+      scroll={nova}
+      error={nova ? (error ?? recusa) : null}>
       {manter && !recusa && regra ? (
         <View accessibilityLiveRegion="polite" style={tailwind.style('mb-3 gap-1')}>
           {linhasDaRegra(regra).map(linha => (
@@ -150,6 +147,7 @@ export const AdiarModal = ({
             options={EMPREENDIMENTO_OPTIONS}
             disabled={submitting}
             wrap
+            onOpen={() => Keyboard.dismiss()}
             onChange={handleEmpreendimento}
           />
         </View>
@@ -176,14 +174,11 @@ export const AdiarModal = ({
       <Text style={tailwind.style('mt-1 text-xs text-right text-gray-800')}>
         {I18n.t(`ATTENDANCE.${scope}.COUNTER`, { count: motivo.trim().length, minimo })}
       </Text>
-      {error ? (
-        <Text
-          accessibilityRole="alert"
-          style={tailwind.style('mt-2 text-sm', nova ? 'text-ruby-900' : 'text-ruby-800')}>
+      {error && !nova ? (
+        <Text accessibilityRole="alert" style={tailwind.style('mt-2 text-sm text-ruby-800')}>
           {error}
         </Text>
       ) : null}
-      {pedeEmpreendimento && recusa ? refusal('mt-2') : null}
     </AttendanceModalShell>
   );
 };

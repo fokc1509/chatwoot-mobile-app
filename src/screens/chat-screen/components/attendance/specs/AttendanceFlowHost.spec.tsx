@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
 import React from 'react';
-import { Modal, Text, TextInput } from 'react-native';
+import { Modal, ScrollView, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { OptionSheet } from '@/screens/meta-templates/components/OptionSheet';
@@ -57,8 +57,12 @@ jest.mock('@/store/auth/authSelectors', () => ({
 }));
 
 const SERVER = 'https://atendimento.arqos.online/';
-const auth = (state = { user: { id: 7, account_id: 1 } }, action: { type: string }) =>
-  action.type === 'test/otherAccount' ? { user: { id: 7, account_id: 2 } } : state;
+type User = { id: number; account_id: number; name?: string } | null;
+const signedIn: { user: User } = { user: { id: 7, account_id: 1 } };
+const auth = (state = signedIn, action: { type: string; user?: User }) => {
+  if (action.type === 'test/otherAccount') return { user: { id: 7, account_id: 2 } };
+  return action.type === 'test/user' ? { user: action.user ?? null } : state;
+};
 const settings = (state = { installationUrl: SERVER }) => state;
 // The server lets the user in; the new interface stays off until the preference is set.
 const makeStore = () =>
@@ -244,6 +248,108 @@ describe('AttendanceFlowProvider', () => {
       ]),
     );
     expect(confirm('Confirmar').disabled).toBe(true);
+  });
+});
+
+describe('AttendanceFlowProvider when the account or the user changes', () => {
+  const become = (user: User) =>
+    act(async () => {
+      mockStore.dispatch({ type: 'test/user', user });
+    });
+  const answerLater = () => {
+    let settle!: (answer: () => unknown) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          settle = answer => {
+            try {
+              resolve(answer());
+            } catch (error) {
+              reject(error);
+            }
+          };
+        }),
+    );
+    return (answer: () => unknown) => act(async () => settle(answer));
+  };
+  const sendWithoutWaiting = (label: string) =>
+    act(async () => {
+      confirm(label).onPress();
+    });
+  const setNova = (on: boolean) => {
+    for (const account of [1, 2]) {
+      mockStore.dispatch(setPreference({ key: `${SERVER}|7|${account}`, on }));
+    }
+  };
+
+  describe.each([
+    ['today', false, ADIAR],
+    ['new', true, 'Manter lead'],
+  ])('%s interface', (_, nova, label) => {
+    beforeEach(() => {
+      setNova(nova);
+      get.mockResolvedValue({ data: { estado: 'aguardando_acao' } });
+    });
+
+    it.each([
+      ['another account', { id: 7, account_id: 2 }],
+      ['another user', { id: 8, account_id: 1 }],
+      ['a sign-out', null],
+    ])('%s closes the flow without a word', async (_case, user) => {
+      const onDone = jest.fn();
+      await open('adiar', { conversationId: 7, onDone });
+      await type('lead viajando');
+      await become(user);
+
+      expect(modal()).toBeUndefined();
+      expect(post).not.toHaveBeenCalled();
+      expect(showToast).not.toHaveBeenCalled();
+      expect(onDone).not.toHaveBeenCalled();
+      await open('ia', { conversationId: 7 });
+      expect(modal()).toBeDefined();
+    });
+
+    it('the profile loading or coming again keeps it', async () => {
+      await become(null);
+      await open('adiar', { conversationId: 7 });
+      await type('lead viajando');
+      await become({ id: 7, account_id: 1 });
+      await become({ id: 7, account_id: 1, name: 'Outro nome' });
+      expect(modal()!.findByType(TextInput).props.value).toBe('lead viajando');
+      await become({ id: 7, account_id: 2 });
+      expect(modal()).toBeUndefined();
+    });
+
+    it.each([
+      ['accepted', () => ({ data: { pedido_enviado: true } })],
+      [
+        'refused',
+        () => {
+          throw refusal(422, { error: 'Responda antes.', code: 'RESPONDA_ANTES' });
+        },
+      ],
+    ])('an answer that arrives later, %s, does nothing', async (_case, answer) => {
+      const settle = answerLater();
+      const request = jest.spyOn(leadReload, 'request');
+      const reloadUntil = jest.spyOn(leadReload, 'reloadUntil');
+      const onDone = jest.fn();
+      await open('adiar', { ...button, onDone });
+      await type('lead viajando');
+      await sendWithoutWaiting(label);
+      await become({ id: 7, account_id: 2 });
+      expect(modal()).toBeUndefined();
+      // A flow of the new account, which the answer must not touch.
+      await open('ia', { conversationId: 9 });
+      await settle(answer);
+
+      expect(modal()).toBeDefined();
+      expect(post).toHaveBeenCalledTimes(1); // not the click of the button
+      for (const spy of [showToast, onDone, request, reloadUntil]) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+      request.mockRestore();
+      reloadUntil.mockRestore();
+    });
   });
 });
 
@@ -565,6 +671,30 @@ describe('AttendanceFlowProvider in the new interface', () => {
       expect(inputText()).toBe('');
     });
 
+    it('does not leave the text to the account that took the place', async () => {
+      await keep();
+      const { onCancel } = tree.root
+        .findAllByType(AdiarModal)
+        .find(({ props }) => props.scope !== 'AGUARDAR_MODAL')!.props;
+      // The tap of a modal not rendered again yet.
+      await act(async () => {
+        mockStore.dispatch({ type: 'test/otherAccount' });
+        onCancel('lead viajando');
+      });
+      turnOn();
+      await open('adiar', lead7);
+      expect(inputText()).toBe('');
+    });
+
+    it('says the sentence next to the buttons, out of the scroll', async () => {
+      await keep();
+      const alert = modal()!.findByProps({ accessibilityRole: 'alert', children: SENTENCE });
+      expect(alert.props.accessibilityLiveRegion).toBe('polite');
+      const scrolled = modal()!.findByType(ScrollView).findAllByType(Text);
+      expect(scrolled.map(({ props }) => props.children)).not.toContain(SENTENCE);
+      expect(texts().filter(text => text === SENTENCE)).toHaveLength(1);
+    });
+
     it('a text that was not refused is not kept', async () => {
       await open('adiar', lead7);
       await type('lead viajando');
@@ -625,8 +755,38 @@ describe('AttendanceFlowProvider in the new interface', () => {
       expect(modal()!.findByType(OptionSheet).props.selected).toBeNull();
     });
 
+    it('a refused one is said until it changes', async () => {
+      const RECUSADO = 'Este empreendimento não foi aceito. Escolha outro.';
+      post.mockRejectedValue(refusal(422, { error: 'empreendimento' }));
+      await open('aguardar', lead7);
+      await pick('Alameda');
+      await type('aguarda a obra');
+      await press('Confirmar');
+      await type('aguarda a obra nova');
+      expect(texts()).toContain(RECUSADO);
+      await pick('Alameda');
+      expect(texts()).toContain(RECUSADO);
+      await pick('Vista Alta');
+      expect(texts()).not.toContain(RECUSADO);
+      expect(inputText()).toBe('aguarda a obra nova');
+    });
+
+    it('any error is said out of the scroll', async () => {
+      post.mockRejectedValue(refusal(422, { error: 'nao_aplicavel' }));
+      await open('aguardar', lead7);
+      await pick('Alameda');
+      await type('aguarda a obra');
+      await press('Confirmar');
+      const scrolled = modal()!.findByType(ScrollView).findAllByType(Text);
+      expect(scrolled.map(({ props }) => props.children)).not.toContain(ERRO);
+      expect(texts().filter(text => text === ERRO)).toHaveLength(1);
+      await type('aguarda a obra nova');
+      expect(texts()).not.toContain(ERRO);
+    });
+
     it.each([
       [{ error: 'empreendimento' }, 'Este empreendimento não foi aceito. Escolha outro.'],
+      [{ error: 'prazo_vencido', message: 'O prazo já passou.' }, 'O prazo já passou.'],
       [{ error: 'nao_aplicavel' }, ERRO],
       [{ error: 'O prazo já passou.', code: 'prazo_vencido' }, 'O prazo já passou.'],
       [{ code: 'prazo_vencido' }, ERRO],

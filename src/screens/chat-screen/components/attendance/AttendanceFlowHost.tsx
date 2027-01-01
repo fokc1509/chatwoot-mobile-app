@@ -62,6 +62,9 @@ const ADIAR_DISMISS_TIMEOUT_MS = 1000;
 /** Longest the visit form is held for the refetch; then the store copy can be confirmed. */
 const PREFILL_TIMEOUT_MS = 4000;
 
+const rascunhoKey = ({ dono, flow, ctx }: Pick<ActiveFlow, 'dono' | 'flow' | 'ctx'>): string =>
+  [dono, flow, ctx.conversationId].join('|');
+
 const AttendanceFlowContextRef = createContext<AttendanceFlowApi | null>(null);
 
 export const useAttendanceFlow = (): AttendanceFlowApi => {
@@ -102,7 +105,9 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         const { active } = sessionRef.current;
         // The server refuses the broker a lead just handed to the IA.
         const refresh = !(active?.nova && active.flow === 'ia');
-        return dispatch(attendanceActions.clickOption({ ...payload, refresh })).unwrap();
+        return dispatch(
+          attendanceActions.clickOption({ ...payload, refresh, novaInterface: active?.nova }),
+        ).unwrap();
       },
     }),
     [dispatch],
@@ -110,22 +115,14 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
 
   const store = useStore<RootState>();
 
-  // Texts of refused requests, by user, flow and lead. In memory only.
+  // Texts of refused requests (`rascunhoKey`). In memory only.
   const rascunhosRef = useRef(new Map<string, string>());
-  const rascunhoKey = useCallback(
-    (flow: AttendanceFlow, conversationId: number) =>
-      [interfaceKey(store.getState()), flow, conversationId].join('|'),
-    [store],
-  );
   /** Before a motivo modal closes: the text of a refused request comes back with the lead. */
-  const guardaRascunho = useCallback(
-    (motivo: string) => {
-      const { active, submitting } = sessionRef.current;
-      if (!active?.recusa || submitting || !motivo.trim()) return;
-      rascunhosRef.current.set(rascunhoKey(active.flow, active.ctx.conversationId), motivo);
-    },
-    [rascunhoKey],
-  );
+  const guardaRascunho = useCallback((motivo: string) => {
+    const { active, submitting } = sessionRef.current;
+    if (!active?.recusa || submitting || !motivo.trim()) return;
+    rascunhosRef.current.set(rascunhoKey(active), motivo);
+  }, []);
 
   const statusGuardRef = useRef(createLatestRequestGuard());
   const readStatus = useCallback(
@@ -177,19 +174,38 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     [dispatch, store, releasePrefill],
   );
 
+  // A push link may change the account with a modal open. The store tells it at once, before a tap
+  // or an answer can find the flow under another owner.
+  const trocasRef = useRef(0);
+  useEffect(
+    () =>
+      store.subscribe(() => {
+        const { active } = sessionRef.current;
+        if (!active) return;
+        const dono = interfaceKey(store.getState());
+        if (active.dono === dono) return;
+        update({ type: 'dono', dono });
+        if (sessionRef.current.active) return;
+        trocasRef.current += 1;
+        releasePrefill();
+      }),
+    [store, update, releasePrefill],
+  );
+
   const open = useCallback<AttendanceFlowApi['open']>(
     (flow, ctx) => {
       // An ignored open (another flow already active) must not touch the prefill.
       if (sessionRef.current.active) return;
       const nova = selectNovaInterface(store.getState());
-      const key = rascunhoKey(flow, ctx.conversationId);
+      const dono = interfaceKey(store.getState());
+      const key = rascunhoKey({ dono, flow, ctx });
       const rascunho = nova ? rascunhosRef.current.get(key) : undefined;
       rascunhosRef.current.delete(key);
-      update({ type: 'open', flow, ctx, canDirect, nova, rascunho });
+      update({ type: 'open', flow, ctx, canDirect, dono, nova, rascunho });
       if (flow === 'agendar') prefillAgendar(ctx.conversationId);
       if (nova && (flow === 'adiar' || flow === 'aguardar')) readStatus(ctx.conversationId);
     },
-    [update, canDirect, prefillAgendar, readStatus, rascunhoKey, store],
+    [update, canDirect, prefillAgendar, readStatus, store],
   );
 
   // iOS drops a modal presented while another is still closing, so there agendar waits
@@ -228,7 +244,10 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     },
     [guardaRascunho, cancel],
   );
-  const clearError = useCallback(() => update({ type: 'clearError' }), [update]);
+  const clearError = useCallback(
+    (changed?: 'empreendimento') => update({ type: 'clearError', changed }),
+    [update],
+  );
 
   /** The server may have made it a request to the supervision: the list tells which. */
   const avisaQuandoListado = useCallback(
@@ -250,8 +269,13 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       const before = sessionRef.current;
       if (!before.active || before.submitting) return;
       update({ type: 'submit' });
-      const result = await submitFlow(deps, before, input);
-      if (!result) return;
+      const trocas = trocasRef.current;
+      const closed = () => trocasRef.current !== trocas;
+      const clickOption: FlowDeps['clickOption'] = payload =>
+        // The button is of the conversation of the previous owner.
+        closed() ? Promise.reject(new Error('Flow closed')) : deps.clickOption(payload);
+      const result = await submitFlow({ ...deps, clickOption }, before, input);
+      if (!result || closed()) return;
       const { flow, ctx } = before.active;
       // The status may have arrived meanwhile, with the minimum in force.
       const outcome = flowOutcome(flow, result, sessionRef.current.active ?? before.active);
@@ -324,6 +348,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       <AgendarVisitaModal
         visible={flow === 'agendar' && !adiarClosing}
         submitting={session.submitting}
+        nova={shown?.nova}
         error={session.error}
         initial={visitaInitial}
         prefilling={prefillToken !== null}

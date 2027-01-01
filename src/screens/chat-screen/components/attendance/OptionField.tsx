@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Keyboard, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { OptionSheet, type SheetOption } from '@/screens/meta-templates/components/OptionSheet';
 import { useTailwind } from '@/theme/useTailwind';
@@ -14,6 +14,8 @@ interface OptionFieldProps {
   disabled: boolean;
   /** Long text takes more lines instead of being cut, in a colour that reads well. */
   wrap?: boolean;
+  /** Before the list opens. */
+  onOpen?: () => void;
   onChange: (value: string) => void;
 }
 
@@ -29,6 +31,7 @@ export const OptionField = ({
   options,
   disabled,
   wrap = false,
+  onOpen,
   onChange,
 }: OptionFieldProps) => {
   const tailwind = useTailwind();
@@ -44,7 +47,7 @@ export const OptionField = ({
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={() => {
-          Keyboard.dismiss();
+          onOpen?.();
           setOpen(true);
         }}
         style={({ pressed }) =>

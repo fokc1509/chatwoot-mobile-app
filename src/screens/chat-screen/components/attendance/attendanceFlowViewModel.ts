@@ -237,6 +237,8 @@ export interface ActiveFlow {
   minimo: number;
   /** The server wants the feedback of the visit as the motivo (learned with `minimo`). */
   posVisita: boolean;
+  /** User and account that opened it (`interfaceKey`); null before the profile loads. */
+  dono?: string | null;
   /** Opened in the new interface; the fields below exist only then. */
   nova?: boolean;
   /** Rule of keeping the lead, once the server told it: a request (its number) or a guarantee. */
@@ -254,6 +256,8 @@ export interface FlowSession {
   submitting: boolean;
   /** Inline error (adiar, aguardar and agendar modals); other flows report through a toast. */
   error: string | null;
+  /** The error is about this field, and goes only when it changes. */
+  errorOn?: 'empreendimento';
 }
 
 export const INITIAL_FLOW_SESSION: FlowSession = { active: null, submitting: false, error: null };
@@ -262,6 +266,7 @@ export interface FlowOutcome {
   close: boolean;
   toast: string | null;
   inlineError: string | null;
+  errorOn?: FlowSession['errorOn'];
   /** Learned from a refused motivo; absent keeps what the session has. */
   minimo?: number;
   posVisita?: true;
@@ -275,6 +280,7 @@ export type FlowSessionAction =
       flow: AttendanceFlow;
       ctx: AttendanceFlowContext;
       canDirect: boolean;
+      dono?: string | null;
       nova?: boolean;
       rascunho?: string;
     }
@@ -285,7 +291,10 @@ export type FlowSessionAction =
   | { type: 'cancel' }
   | { type: 'submit' }
   | { type: 'finish'; outcome: FlowOutcome }
-  | { type: 'clearError' };
+  /** The agent changed the form: the motivo, or the field in `changed`. */
+  | { type: 'clearError'; changed?: FlowSession['errorOn'] }
+  /** User and account signed in now. */
+  | { type: 'dono'; dono: string | null };
 
 const USUAL_MOTIVO = { minimo: ADIAR_MOTIVO_MIN, posVisita: false };
 
@@ -319,6 +328,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           ctx: action.ctx,
           requestMode: isDiscardRequestMode(action.flow, action.canDirect),
           ...USUAL_MOTIVO,
+          ...(action.dono !== undefined && { dono: action.dono }),
           ...(action.nova && { nova: true }),
           ...(action.rascunho && { rascunho: action.rascunho }),
         },
@@ -331,7 +341,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
     }
     case 'switch': {
       if (state.active?.flow !== 'adiar' || state.submitting) return state;
-      const { ctx, requestMode, nova } = state.active;
+      const { ctx, requestMode, dono, nova } = state.active;
       // The follow-up button asked for adiar: its click must not be replayed by another flow.
       return {
         active: {
@@ -342,6 +352,7 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
           },
           requestMode,
           ...USUAL_MOTIVO,
+          ...(dono !== undefined && { dono }),
           ...(nova && { nova }),
         },
         submitting: false,
@@ -368,9 +379,19 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
         },
         submitting: false,
         error: action.outcome.inlineError,
+        ...(action.outcome.errorOn && { errorOn: action.outcome.errorOn }),
       };
     case 'clearError':
-      return state.error ? { ...state, error: null } : state;
+      if (!state.error || (state.errorOn && state.errorOn !== action.changed)) return state;
+      return { active: state.active, submitting: state.submitting, error: null };
+    case 'dono':
+      if (!state.active || state.active.dono === action.dono) return state;
+      // The profile loaded after the opening: nobody else came in.
+      if (state.active.dono === null) {
+        return { ...state, active: { ...state.active, dono: action.dono } };
+      }
+      // The same number is another conversation there.
+      return INITIAL_FLOW_SESSION;
   }
 };
 
@@ -480,6 +501,14 @@ export const flowOutcome = (
       posVisita,
     };
   }
+  if (flow === 'aguardar' && active.nova && result.reason === 'empreendimento') {
+    return {
+      close: false,
+      toast: null,
+      inlineError: I18n.t('ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO'),
+      errorOn: 'empreendimento',
+    };
+  }
   if (result.recusado && (flow === 'adiar' || flow === 'aguardar')) {
     return { close: false, toast: null, inlineError: null, recusa: result.message };
   }
@@ -499,11 +528,7 @@ export const flowOutcome = (
     };
   }
   if (flow === 'aguardar' && result.code !== 'PENDENTE_SUPERVISAO') {
-    const inlineError =
-      active.nova && result.reason === 'empreendimento'
-        ? I18n.t('ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO')
-        : userText(result.message);
-    return { close: false, toast: null, inlineError };
+    return { close: false, toast: null, inlineError: userText(result.message) };
   }
   const hidesCodes =
     active.nova || flow === 'aguardar' || flow === 'retomar' || flow === 'encerrar';

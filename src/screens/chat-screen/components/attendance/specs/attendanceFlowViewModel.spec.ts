@@ -758,6 +758,45 @@ describe('flowOutcome', () => {
   });
 });
 
+describe('owner of the flow (user and account)', () => {
+  const open = (dono: string | null): FlowSession =>
+    flowSessionReducer(INITIAL_FLOW_SESSION, {
+      type: 'open',
+      flow: 'adiar',
+      ctx: { conversationId: 7 },
+      canDirect: true,
+      dono,
+    });
+  const now = (session: FlowSession, dono: string | null) =>
+    flowSessionReducer(session, { type: 'dono', dono });
+
+  it('closes when it changes, even while submitting', () => {
+    const session = open('7|1');
+    for (const dono of ['7|2', '8|1', null]) {
+      expect(now(session, dono)).toBe(INITIAL_FLOW_SESSION);
+      expect(now(flowSessionReducer(session, { type: 'submit' }), dono)).toBe(INITIAL_FLOW_SESSION);
+    }
+  });
+
+  it('stays while it is the same, and through the first load of the profile', () => {
+    const session = open('7|1');
+    expect(now(session, '7|1')).toBe(session);
+    const loaded = now(open(null), '7|1');
+    expect(loaded.active).toMatchObject({ flow: 'adiar', dono: '7|1' });
+    expect(now(loaded, '7|2')).toBe(INITIAL_FLOW_SESSION);
+  });
+
+  it('is kept on the way to the visit', () => {
+    const visit = flowSessionReducer(open('7|1'), { type: 'switch', flow: 'agendar' });
+    expect(now(visit, '7|1')).toBe(visit);
+    expect(now(visit, '7|2')).toBe(INITIAL_FLOW_SESSION);
+  });
+
+  it('does nothing with no flow open', () => {
+    expect(now(INITIAL_FLOW_SESSION, '7|1')).toBe(INITIAL_FLOW_SESSION);
+  });
+});
+
 describe('encerrar (Voltar ao atendimento)', () => {
   it('sends encerrar_visita without input and has its own success copy', async () => {
     const deps = makeDeps();
@@ -961,10 +1000,43 @@ describe('new interface', () => {
     it('a refused empreendimento says so, and the other codes are generic', () => {
       const refused = (reason: string) =>
         flowOutcome('aguardar', { status: 'error', reason, message: reason }, active);
-      expect(refused('empreendimento')).toEqual(
-        inline('ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO'),
-      );
+      expect(refused('empreendimento')).toEqual({
+        ...inline('ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO'),
+        errorOn: 'empreendimento',
+      });
       expect(refused('nao_aplicavel')).toEqual(inline('ATTENDANCE.ERROR'));
+    });
+
+    it('a known code keeps its own text even with a sentence', () => {
+      const text = (flow: AttendanceFlow, reason: string) => {
+        const outcome = flowOutcome(flow, { ...sentence, reason }, active);
+        return outcome.recusa ?? outcome.inlineError;
+      };
+      expect(text('aguardar', 'empreendimento')).toBe(
+        'ATTENDANCE.AGUARDAR_MODAL.EMPREENDIMENTO_RECUSADO',
+      );
+      expect(text('agendar', 'data_passada')).toBe('ATTENDANCE.AGENDAR_MODAL.ERRORS.DATA_PASSADA');
+      for (const flow of ['adiar', 'aguardar', 'agendar'] as const) {
+        expect(text(flow, 'prazo_vencido')).toBe('Responda antes.');
+      }
+    });
+
+    it('the error of the empreendimento goes only when it changes', () => {
+      const refused = flowSessionReducer(flowSessionReducer(open('aguardar'), { type: 'submit' }), {
+        type: 'finish',
+        outcome: { ...inline('recusado'), errorOn: 'empreendimento' },
+      });
+      expect(flowSessionReducer(refused, { type: 'clearError' })).toBe(refused);
+      const changed = flowSessionReducer(refused, {
+        type: 'clearError',
+        changed: 'empreendimento',
+      });
+      expect(changed.error).toBeNull();
+      const other = flowSessionReducer(flowSessionReducer(changed, { type: 'submit' }), {
+        type: 'finish',
+        outcome: inline('outro'),
+      });
+      expect(flowSessionReducer(other, { type: 'clearError' }).error).toBeNull();
     });
 
     it('a visit only the supervision can schedule says so; not in the old interface', () => {

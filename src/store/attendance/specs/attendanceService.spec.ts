@@ -127,6 +127,23 @@ describe('getAttendanceErrorMessage', () => {
     expect(getAttendanceErrorMessage(error)).toBe('Algo deu errado');
   });
 
+  it('in the new interface, prefers the sentence to the code that comes with it', () => {
+    const data = { error: 'prazo_vencido', message: 'O prazo já passou.' };
+    for (const status of [403, 409, 422]) {
+      expect(getAttendanceErrorMessage({ response: { status, data } }, true)).toBe(data.message);
+    }
+    const reversed = { error: data.message, message: data.error };
+    expect(getAttendanceErrorMessage({ response: { status: 422, data: reversed } }, true)).toBe(
+      data.message,
+    );
+    const known = { ...data, code: 'MOTIVO_REQUIRED', minimo: 20 };
+    expect(getAttendanceErrorMessage({ response: { status: 422, data: known } }, true)).toBe(
+      'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 20',
+    );
+    expect(getAttendanceErrorMessage({ response: { status: 422, data } })).toBe('prazo_vencido');
+    expect(getAttendanceErrorMessage({ response: { status: 409, data } })).toBe('ATTENDANCE.ERROR');
+  });
+
   it('returns the server sentence for a 409, with or without a code', () => {
     const error = 'Este pedido de descarte foi cancelado porque a visita foi agendada.';
     for (const data of [

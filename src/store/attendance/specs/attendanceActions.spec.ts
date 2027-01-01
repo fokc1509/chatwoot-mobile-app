@@ -62,6 +62,44 @@ describe('attendanceActions', () => {
   });
 
   it.each([
+    ['another account', { id: 1, account_id: 2 }, false],
+    ['another user', { id: 2, account_id: 1 }, false],
+    ['nobody', null, false],
+    ['the same user, read again', { id: 1, account_id: 1, name: 'x' }, true],
+  ])('an answer that arrives with %s signed in', async (_, user, refreshes) => {
+    const dispatched: AnyAction[] = [];
+    const recorder: Middleware = () => next => action => {
+      dispatched.push(action as AnyAction);
+      return next(action);
+    };
+    const initial: { user: object | null } = { user: { id: 1, account_id: 1 } };
+    const store = configureStore({
+      reducer: {
+        auth: (state = initial, action: AnyAction) =>
+          action.type === 'test/user' ? { user: action.payload } : state,
+      },
+      middleware: getDefault => getDefault().concat(recorder),
+    });
+    const signIn = async () => {
+      store.dispatch({ type: 'test/user', payload: user });
+    };
+    mockedService.action.mockImplementation(async () => {
+      await signIn();
+      return { pedidoEnviado: false };
+    });
+    mockedService.click.mockImplementation(signIn);
+    const back = () => store.dispatch({ type: 'test/user', payload: initial.user });
+
+    const body = buildSwitchToIaBody();
+    await store.dispatch(attendanceActions.runAttendanceAction({ conversationId: 42, body }));
+    expect(types(dispatched).includes(REFRESH)).toBe(refreshes);
+    dispatched.length = 0;
+    back();
+    await store.dispatch(attendanceActions.clickOption({ conversationId: 42, item, messageId: 7 }));
+    expect(types(dispatched).includes(REFRESH)).toBe(refreshes);
+  });
+
+  it.each([
     ['click', () => attendanceActions.clickOption({ conversationId: 42, item, messageId: 7 })],
     [
       'action',
@@ -297,6 +335,26 @@ describe('attendanceActions', () => {
       for (const data of [{ error: 'nao_aplicavel' }, { code: 'prazo_vencido' }, {}]) {
         expect(await payload(422, data, true)).not.toHaveProperty('recusado');
       }
+    });
+
+    it('takes the sentence that comes with a code, only for the new interface', async () => {
+      const data = { error: 'prazo_vencido', message: 'O prazo já passou.' };
+      mockedService.action.mockRejectedValue(httpError(422, data));
+      mockedService.click.mockRejectedValue(httpError(422, data));
+      const refused = async (novaInterface?: boolean) => {
+        const { store } = setupStore();
+        const { runAttendanceAction, clickOption } = attendanceActions;
+        const click = { conversationId: 42, item, messageId: 7, novaInterface };
+        return [
+          (await store.dispatch(runAttendanceAction({ conversationId: 42, body, novaInterface })))
+            .payload,
+          (await store.dispatch(clickOption(click))).payload,
+        ];
+      };
+      const nova = { message: data.message, reason: 'prazo_vencido', recusado: true };
+      const today = { message: 'prazo_vencido', reason: 'prazo_vencido' };
+      expect(await refused(true)).toStrictEqual([nova, nova]);
+      expect(await refused()).toStrictEqual([today, today]);
     });
 
     it('does not read again a lead handed to the IA in the new interface', async () => {

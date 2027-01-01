@@ -30,6 +30,8 @@ interface AttendanceModalShellProps {
   onDismiss?: () => void;
   /** The content scrolls when it does not fit, such as with the keyboard open. */
   scroll?: boolean;
+  /** Sentence said just above the buttons, always in sight. */
+  error?: string | null;
   children?: React.ReactNode;
 }
 
@@ -45,6 +47,7 @@ export const AttendanceModalShell = ({
   cancelLabel = I18n.t('ATTENDANCE.DISCARD_MODAL.CANCEL'),
   onDismiss,
   scroll = false,
+  error,
   children,
 }: AttendanceModalShellProps) => {
   const tailwind = useTailwind();
@@ -89,6 +92,14 @@ export const AttendanceModalShell = ({
           ) : (
             <View style={tailwind.style('mt-3')}>{children}</View>
           )}
+          {error ? (
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              style={tailwind.style('mt-3 text-sm text-ruby-900')}>
+              {error}
+            </Text>
+          ) : null}
           <View style={tailwind.style('mt-4 mb-4 flex-row gap-2')}>
             <LigacaoButton grow text={cancelLabel} disabled={submitting} onPress={requestClose} />
             {confirmLabel ? (

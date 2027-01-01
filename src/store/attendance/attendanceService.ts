@@ -58,7 +58,8 @@ const nonEmpty = (value: unknown): value is string => typeof value === 'string' 
 
 // MOTIVO_REQUIRED → the adiar modal text; 401 role refusal → ERRORS.NOT_ALLOWED; other 403/409/422 → the server's
 // `error` (or `message`), except a bare code in a 409; anything else → the generic attendance error.
-export const getAttendanceErrorMessage = (error: unknown): string => {
+// In the new interface a sentence in either field wins over a code in the other.
+export const getAttendanceErrorMessage = (error: unknown, novaInterface = false): string => {
   const status = getHttpStatus(error);
   const data = getErrorData(error);
   if (data?.code === 'MOTIVO_REQUIRED') {
@@ -70,7 +71,9 @@ export const getAttendanceErrorMessage = (error: unknown): string => {
     return I18n.t('ERRORS.NOT_ALLOWED');
   }
   if (status === 403 || status === 409 || status === 422) {
-    const text = [data?.error, data?.message].find(nonEmpty);
+    const texts = [data?.error, data?.message].filter(nonEmpty);
+    const sentence = novaInterface ? texts.find(text => !isMachineCode(text)) : undefined;
+    const text = sentence ?? texts[0];
     if (text && !(status === 409 && isMachineCode(text))) return text;
   }
   return I18n.t('ATTENDANCE.ERROR');

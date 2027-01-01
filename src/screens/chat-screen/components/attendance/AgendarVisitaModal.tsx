@@ -24,6 +24,7 @@ const EMPREENDIMENTO_OPTIONS = VISITA_EMPREENDIMENTOS.map(toOption);
 interface AgendarVisitaModalProps {
   visible: boolean;
   submitting: boolean;
+  nova?: boolean;
   /** Server refusal shown inline; the modal stays open so the choices are kept. */
   error: string | null;
   /** Prefill; a new value after opening only replaces a form the agent has not touched. */
@@ -39,6 +40,7 @@ interface AgendarVisitaModalProps {
 export const AgendarVisitaModal = ({
   visible,
   submitting,
+  nova,
   error,
   initial,
   prefilling,
@@ -87,7 +89,9 @@ export const AgendarVisitaModal = ({
       confirmLabel={I18n.t('ATTENDANCE.AGENDAR_MODAL.CONFIRM')}
       confirmDisabled={!visitaCanConfirm(form, prefilling)}
       onConfirm={handleConfirm}
-      onCancel={onCancel}>
+      onCancel={onCancel}
+      scroll={nova}
+      error={nova ? error : null}>
       <Text style={tailwind.style('text-sm text-gray-800')}>
         {I18n.t('ATTENDANCE.AGENDAR_MODAL.DESC')}
       </Text>
@@ -126,7 +130,7 @@ export const AgendarVisitaModal = ({
           onChange={change('empreendimento')}
         />
       </View>
-      {error ? (
+      {error && !nova ? (
         <Text accessibilityRole="alert" style={tailwind.style('mt-2 text-sm text-ruby-800')}>
           {error}
         </Text>
