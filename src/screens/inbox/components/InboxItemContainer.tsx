@@ -13,6 +13,7 @@ import { InboxItem } from './InboxItem';
 import { formatRelativeTime } from '@/utils/dateTimeUtils';
 import { formatTimeToShortForm } from '@/utils/dateTimeUtils';
 import { Icon, Swipeable } from '@/components-next';
+import { selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import i18n from '@/i18n';
 import { showToast } from '@/utils/toastUtils';
@@ -64,6 +65,7 @@ export const InboxItemContainerComponent = (props: InboxItemContainerProps) => {
 
   const navigation = useNavigation();
   const splitView = useSplitView();
+  const novaInterface = useAppSelector(selectNovaInterface);
   const meta = item.primaryActor?.meta;
   const inboxId = item.primaryActor?.inboxId;
   const isRead = !!item.readAt;
@@ -78,7 +80,11 @@ export const InboxItemContainerComponent = (props: InboxItemContainerProps) => {
         splitView.openConversation(item.primaryActor.id);
         return;
       }
-      await dispatch(conversationActions.fetchConversation(item.primaryActor.id));
+      // In the new interface the route asks for what may be opened: the server refuses the
+      // conversation of a lead with the IA.
+      if (!novaInterface) {
+        await dispatch(conversationActions.fetchConversation(item.primaryActor.id));
+      }
       const pushToChatScreen = StackActions.push('ChatScreen', {
         conversationId: item.primaryActor?.id,
         isConversationOpenedExternally: false,

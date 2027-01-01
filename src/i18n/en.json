@@ -1272,9 +1272,24 @@
         "VENCIDO": "The deadline to talk to the lead has passed"
       }
     },
+    "PAINEL": {
+      "TITULO": "Lead panel",
+      "ABAS": "Panel content",
+      "CONVERSA": "Conversation",
+      "FICHA": "Details",
+      "ETAPA": "Lead stage",
+      "DEPOIS": "next, %{etapa}",
+      "MAIS_ACOES": "More actions",
+      "CARREGANDO": "Opening the lead",
+      "NAO_ABRIU": "Could not open",
+      "VOLTAR": "Back to the board",
+      "COM_IA_RESUMO": "The AI is nurturing this lead. If they reply, they come back to you."
+    },
     "AVISO": {
       "ADIADO": "Lead kept for 15 days",
-      "PEDIDO_ENVIADO": "Request sent to the supervisors"
+      "PEDIDO_ENVIADO": "Request sent to the supervisors",
+      "SAIU_DA_CARTEIRA": "This lead is no longer with you",
+      "JANELA_FECHADA": "The WhatsApp 24-hour window has closed. Send a template to follow up with the lead."
     },
     "VENDIDOS": {
       "TITULO": "Sold"

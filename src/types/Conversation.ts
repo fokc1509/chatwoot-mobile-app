@@ -27,6 +27,9 @@ export interface Conversation {
   unreadCount: number;
   uuid: string;
   waitingSince: UnixTimestamp;
+  // Arqos: the 24-hour reply window as the server marks it (`janela_24h`, with the name the
+  // transform gives it). `ate` in seconds; `lida` when the server itself goes by it.
+  janela24H?: { ate: number | null; lida: boolean } | null;
 
   channel?: Channel;
 

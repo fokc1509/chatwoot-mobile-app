@@ -12,6 +12,8 @@ export type Inbox = {
   medium: string;
   additionalAttributes?: {
     agentReplyTimeWindowMessage?: string;
+    // Hours to reply in an API inbox.
+    agentReplyTimeWindow?: string | number;
   };
   provider?: string;
   voiceEnabled?: boolean;

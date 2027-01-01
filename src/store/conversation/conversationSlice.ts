@@ -162,6 +162,9 @@ const conversationSlice = createSlice({
       if (message.messageType === MESSAGE_TYPES.INCOMING) {
         conversation.canReply = true;
       }
+      // Arqos: the lead's reply, or Meta's refusal, moves the window with no notice of the conversation.
+      const janela24H = (message as Message).conversation?.janela24H;
+      if (janela24H) conversation.janela24H = janela24H;
       // Check message is already present in the conversation
       const pendingMessageIndex = findPendingMessageIndex(conversation, message);
       if (pendingMessageIndex !== -1) {

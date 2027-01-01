@@ -6,8 +6,8 @@ import { selectLoggedIn } from '@/store/auth/authSelectors';
 
 import { IOS_DESIGN } from '@/utils';
 
+import { ConversationRoute } from '../ConversationRoute';
 import { AuthStack } from '../stack';
-import ChatScreen from '@/screens/chat-screen/ChatScreen';
 import ComposeScreen from '@/screens/chat-screen/ComposeScreen';
 import MacrosScreen from '@/screens/chat-screen/MacrosScreen';
 import BulkPickerScreen from '@/screens/conversations/BulkPickerScreen';
@@ -86,7 +86,7 @@ export const AppTabs = () => {
               animation: route.params?.instant ? 'none' : 'slide_from_right',
             })}
             name="ChatScreen"
-            component={ChatScreen}
+            component={ConversationRoute}
           />
           <Stack.Screen
             options={sidePageOptions}

@@ -1272,9 +1272,24 @@
         "VENCIDO": "O prazo para falar com o lead venceu"
       }
     },
+    "PAINEL": {
+      "TITULO": "Painel do lead",
+      "ABAS": "Conteúdo do painel",
+      "CONVERSA": "Conversa",
+      "FICHA": "Ficha",
+      "ETAPA": "Etapa do lead",
+      "DEPOIS": "depois, %{etapa}",
+      "MAIS_ACOES": "Mais ações",
+      "CARREGANDO": "Abrindo o lead",
+      "NAO_ABRIU": "Não foi possível abrir",
+      "VOLTAR": "Voltar ao quadro",
+      "COM_IA_RESUMO": "A IA está aquecendo este lead. Se ele responder, volta para você."
+    },
     "AVISO": {
       "ADIADO": "Lead mantido por 15 dias",
-      "PEDIDO_ENVIADO": "Pedido enviado à supervisão"
+      "PEDIDO_ENVIADO": "Pedido enviado à supervisão",
+      "SAIU_DA_CARTEIRA": "Este lead não está mais com você",
+      "JANELA_FECHADA": "A janela de 24 h do WhatsApp fechou. Envie um template para retomar o contato."
     },
     "VENDIDOS": {
       "TITULO": "Vendidos"
