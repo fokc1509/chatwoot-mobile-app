@@ -1,4 +1,3 @@
-import { NavigationContainerRefContext } from '@react-navigation/native';
 import React, {
   createContext,
   useContext,
@@ -15,6 +14,7 @@ import { useStore } from 'react-redux';
 import { Sheet, type SheetRef } from '@/components-next/common/sheet/Sheet';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import i18n from '@/i18n';
+import { useOutroNaTela } from '@/navigation/useOutroNaTela';
 import type { AttendanceFlowApi } from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
 import type { RootState } from '@/store';
 import { interfaceKey } from '@/store/arqos-interface/arqosInterfaceSelectors';
@@ -52,17 +52,6 @@ export const useLeadAcoes = (): LeadAcoesApi => {
   const api = useContext(LeadAcoesContext);
   if (!api) throw new Error('useLeadAcoes must be used inside LeadAcoesProvider');
   return api;
-};
-
-/** Tells whether the lead screen in sight, if any, is of another lead. */
-const useOutroNaTela = () => {
-  const navigation = useContext(NavigationContainerRefContext);
-  return (displayId: number): boolean => {
-    const rotas = navigation?.getRootState()?.routes ?? [];
-    const conversa = rotas.filter(({ name }) => name === 'ChatScreen').pop();
-    const params = conversa?.params as { conversationId?: number | string } | undefined;
-    return !!conversa && Number(params?.conversationId) !== displayId;
-  };
 };
 
 /** Reopens a parked lead. The request may fail without a word: the list says whether it reopened. */

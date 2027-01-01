@@ -58,6 +58,9 @@ const lead = (extra: Partial<Lead> = {}) =>
     atualizada_em: 10,
     ...extra,
   }) as Lead;
+/** The same lead after something happened to it. */
+let mudancas = 10;
+const mexido = () => lead({ atualizada_em: (mudancas += 1) });
 const conversa = (extra: object = {}, contato: object = {}) =>
   transformConversation({
     id: 20,
@@ -138,10 +141,50 @@ describe('até quando falar com o lead', () => {
 
     await mostrar({ agora: AGORA + 60_000 });
     expect(consultas()).toHaveLength(1);
-    await mostrar({ lead: lead() });
+    await mostrar({ lead: mexido() });
     expect(consultas()).toHaveLength(2);
 
     await mostrar({ aberta: false });
+    await mostrar({ lead: lead() });
+    expect(consultas()).toHaveLength(2);
+  });
+
+  it('a lista que recarrega sem nada novo do lead não pergunta outra vez', async () => {
+    comPrazo(ATE_SEGUNDA);
+    await mostrar();
+    await mostrar({ lead: lead() });
+    await mostrar({ lead: lead({ nome: 'Outro nome' }) });
+    expect(consultas()).toHaveLength(1);
+    expect(textos()).toContain(FALE_ATE_SEGUNDA);
+  });
+
+  it.each<[string, Partial<Lead>]>([
+    ['a conversa', { atualizada_em: 11.5 }],
+    ['o lembrete', { lembrete: { quando: '2026-12-30T12:00:00Z', nota: null, prazo: null } }],
+    ['a espera do cliente', { espera_desde: '2026-12-26T14:00:00Z' }],
+    ['a última fala', { ultima_fala: { de: 'lead', texto: 'oi', em: '2026-12-26T14:00:00Z' } }],
+    ['a cobrança', { retomar: { desde: null, devolve_em: '2026-12-27T14:00:00Z', destino: 'ia' } }],
+    ['o adiamento', { adiado_ate: '2027-01-10T14:00:00Z' }],
+    ['a visita', { visita: { quando: '2026-12-29T14:00:00Z', status: null, pre_reserva: false } }],
+    ['o pedido à supervisão', { pedido_pendente: 'descarte' }],
+  ])('pergunta outra vez quando muda %s', async (_, parte) => {
+    comPrazo(ATE_SEGUNDA);
+    await mostrar();
+    await mostrar({ lead: lead(parte) });
+    expect(consultas()).toHaveLength(2);
+    await mostrar({ lead: lead(parte) });
+    expect(consultas()).toHaveLength(2);
+  });
+
+  it('sem resposta, pergunta na recarga seguinte; recusado, não', async () => {
+    get.mockRejectedValue(new Error('rede'));
+    await mostrar();
+    expect(consultas()).toHaveLength(1);
+    get.mockRejectedValue(
+      Object.assign(new Error('422'), { response: { status: 422, data: { code: 'X' } } }),
+    );
+    await mostrar({ lead: lead() });
+    expect(consultas()).toHaveLength(2);
     await mostrar({ lead: lead() });
     expect(consultas()).toHaveLength(2);
   });
@@ -164,14 +207,14 @@ describe('até quando falar com o lead', () => {
     expect(urgente()).toEqual(['O prazo para falar com o lead venceu hoje, 16h']);
 
     comPrazo({ tipo: 'mantido', em: '2027-01-10T15:00:00Z' });
-    await mostrar({ lead: lead() });
+    await mostrar({ lead: mexido() });
     expect(urgente()).toEqual([]);
     expect(textos()).toContain(
       'Este lead está com você, sem cobrança, até 10/01, enquanto o cliente não escrever.',
     );
 
     comPrazo(null);
-    await mostrar({ lead: lead() });
+    await mostrar({ lead: mexido() });
     expect(textos()).toEqual([]);
   });
 
@@ -180,7 +223,7 @@ describe('até quando falar com o lead', () => {
     await mostrar();
     let recusar!: (erro: Error) => void;
     get.mockReturnValue(new Promise((_, rejeitar) => (recusar = rejeitar)));
-    await mostrar({ lead: lead() });
+    await mostrar({ lead: mexido() });
     expect(textos()).toContain(FALE_ATE_SEGUNDA);
     await act(async () => recusar(new Error('rede')));
     expect(textos()).toEqual([]);
@@ -206,7 +249,7 @@ describe('até quando falar com o lead', () => {
 
     it('não toma o lugar da mais nova', async () => {
       comPrazo(ATE_SEGUNDA);
-      await mostrar({ lead: lead() });
+      await mostrar({ lead: mexido() });
       await chegar();
       expect(textos()).toEqual([FALE_ATE_SEGUNDA]);
     });

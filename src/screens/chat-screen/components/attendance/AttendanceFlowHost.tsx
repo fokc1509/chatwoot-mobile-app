@@ -13,6 +13,7 @@ import { useStore } from 'react-redux';
 
 import I18n from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks';
+import { useAoMudarDeTela } from '@/navigation/useOutroNaTela';
 import { attendanceActions } from '@/store/attendance/attendanceActions';
 import { ADIAR_MOTIVO_MIN, canDirectDiscard } from '@/store/attendance/attendanceRules';
 import type { RootState } from '@/store';
@@ -97,22 +98,25 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
 
   const canDirect = canDirectDiscard(user, accountId ?? null);
 
-  // The flow stays active until its requests end, so it says how it was opened.
-  const deps = useMemo<FlowDeps>(
-    () => ({
-      runAction: (conversationId, body) => {
-        const novaInterface = sessionRef.current.active?.nova;
-        return dispatch(
-          attendanceActions.runAttendanceAction({ conversationId, body, novaInterface }),
-        ).unwrap();
-      },
-      clickOption: payload => {
-        const { active } = sessionRef.current;
-        const refresh = !(active?.nova && tiraOLead(active));
-        return dispatch(
-          attendanceActions.clickOption({ ...payload, refresh, novaInterface: active?.nova }),
-        ).unwrap();
-      },
+  /** The requests of a flow, which says how it was opened. */
+  const depsDe = useCallback(
+    (active: ActiveFlow): FlowDeps => ({
+      runAction: (conversationId, body) =>
+        dispatch(
+          attendanceActions.runAttendanceAction({
+            conversationId,
+            body,
+            novaInterface: active.nova,
+          }),
+        ).unwrap(),
+      clickOption: payload =>
+        dispatch(
+          attendanceActions.clickOption({
+            ...payload,
+            refresh: !(active.nova && tiraOLead(active)),
+            novaInterface: active.nova,
+          }),
+        ).unwrap(),
     }),
     [dispatch],
   );
@@ -196,10 +200,17 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     [store, update, releasePrefill],
   );
 
+  /**
+   * The last request of the open flow. `largado`: its modal closed before the answer, which is
+   * still told.
+   */
+  const envioRef = useRef({ motivo: '', largado: false });
+
   const open = useCallback<AttendanceFlowApi['open']>(
     (flow, ctx) => {
       // An ignored open (another flow already active) must not touch the prefill.
       if (sessionRef.current.active) return;
+      envioRef.current = { motivo: '', largado: false };
       const nova = selectNovaInterface(store.getState());
       const dono = interfaceKey(store.getState());
       const key = rascunhoKey({ dono, flow, ctx });
@@ -268,15 +279,30 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     [store],
   );
 
+  useAoMudarDeTela(outroNaTela => {
+    const { active, submitting } = sessionRef.current;
+    if (!active?.nova || !outroNaTela(active.ctx.conversationId)) return;
+    if (submitting) envioRef.current.largado = true;
+    else guardaRascunho(envioRef.current.motivo);
+    update({ type: 'larga' });
+    releasePrefill();
+    setAdiarClosing(false);
+  });
+
   const submit = useCallback(
     async (input: FlowInput) => {
       const before = sessionRef.current;
       if (!before.active || before.submitting) return;
       const { flow, ctx } = before.active;
+      const envio = { motivo: input.adiarMotivo ?? input.aguardarMotivo ?? '', largado: false };
+      envioRef.current = envio;
       update({ type: 'submit' });
       ctx.onSending?.(true);
       const trocas = trocasRef.current;
-      const closed = () => trocasRef.current !== trocas;
+      const closed = () =>
+        trocasRef.current !== trocas ||
+        (envio.largado && interfaceKey(store.getState()) !== before.active?.dono);
+      const deps = depsDe(before.active);
       const clickOption: FlowDeps['clickOption'] = payload =>
         // The button is of the conversation of the previous owner.
         closed() ? Promise.reject(new Error('Flow closed')) : deps.clickOption(payload);
@@ -286,9 +312,16 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         return;
       }
       // The status may have arrived meanwhile, with the minimum in force.
-      const outcome = flowOutcome(flow, result, sessionRef.current.active ?? before.active);
-      update({ type: 'finish', outcome });
-      if (outcome.toast) showToast({ message: outcome.toast });
+      const active = envio.largado ? null : sessionRef.current.active;
+      const outcome = flowOutcome(flow, result, active ?? before.active);
+      if (!envio.largado) update({ type: 'finish', outcome });
+      // Without its modal, what it would say there goes to the notice, and the text to the draft.
+      else if (!outcome.close && envio.motivo) {
+        rascunhosRef.current.set(rascunhoKey(before.active), envio.motivo);
+      }
+      const naJanela = outcome.inlineError ?? outcome.recusa;
+      const aviso = outcome.toast ?? (envio.largado ? naJanela : null);
+      if (aviso) showToast({ message: aviso });
       const feito = result.status === 'success';
       if (feito) ctx.onDone?.({ pedido: soPediuDescarte(before.active) });
       ctx.onSending?.(false);
@@ -296,7 +329,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       if (result.messageKey === null) avisaQuandoListado(ctx.conversationId);
       else leadReload.request();
     },
-    [deps, update, avisaQuandoListado],
+    [depsDe, update, avisaQuandoListado, store],
   );
 
   const api = useMemo(() => ({ open }), [open]);

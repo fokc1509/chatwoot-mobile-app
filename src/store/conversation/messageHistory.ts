@@ -28,7 +28,7 @@ export const interrupted = ({ mark }: Continuity, held: Message[]): Continuity =
 /** The newest page was asked for. Until it arrives, and if it fails, the mark stays. */
 export const asked = ({ mark }: Continuity): Continuity => ({ mark, interrupted: false });
 
-/** The newest page arrived. What came after it is missing if the socket was not there to bring it. */
+/** The page arrived. What came after it is missing if the socket was not there to bring it. */
 export const answered = (
   { interrupted: again }: Continuity,
   page: Message[],

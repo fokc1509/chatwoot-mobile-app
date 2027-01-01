@@ -11,8 +11,11 @@ import React from 'react';
 import {
   ActivityIndicator,
   AppState,
+  Modal,
+  Platform,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type AppStateStatus,
 } from 'react-native';
@@ -29,7 +32,7 @@ import {
 import { ConfirmModal } from '@/screens/chat-screen/components/attendance/ConfirmModal';
 import { DiscardModal } from '@/screens/chat-screen/components/attendance/DiscardModal';
 import { apiService } from '@/services/APIService';
-import arqosInterfaceReducer from '@/store/arqos-interface/arqosInterfaceSlice';
+import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
 import assignableAgentReducer from '@/store/assignable-agent/assignableAgentSlice';
 import authReducer from '@/store/auth/authSlice';
 import contactReducer, { updateContact } from '@/store/contact/contactSlice';
@@ -951,6 +954,230 @@ describe('"Mais ações" aberta quando a tela muda', () => {
     expect(rotulos()).toContain('Descartar');
     await fazer(() => mockFolha.chegou!());
     expect(rotulos()).not.toContain('Descartar');
+  });
+});
+
+describe('uma janela aberta quando a notificação abre outro lead', () => {
+  const ERRO = 'Não foi possível executar a ação. Tente novamente.';
+  const MOTIVO = 'o cliente viaja e volta em janeiro';
+  const noTopo = (conversationId: number) =>
+    fazer(() => navegacao.navigate('ChatScreen', { conversationId }));
+  const janela = () => tree.root.findAllByType(Modal).find(({ props }) => props.visible);
+  const titulo = () => janela() && textos(janela()!)[0];
+  const naJanela = (rotulo: string) =>
+    janela()!.find(no => no.props.text === rotulo && typeof no.type !== 'string').props;
+  const apertar = (rotulo: string) => fazer(() => void naJanela(rotulo).onPress());
+  const campo = () => janela()!.findByType(TextInput).props;
+  const escrever = (texto: string) => fazer(() => void campo().onChangeText(texto));
+  const comDois = async (extra: Partial<Lead> = {}) => {
+    respostas['conversations/21'] = conversa({ id: 21 });
+    await abrir(lead(extra));
+    await fazer(() =>
+      chegarLeads(lead(extra), lead({ id: 21, display_id: 21, nome: 'Rui Prado' })),
+    );
+  };
+  const escolher = async (rotulo: string) => {
+    await tocar('Mais ações');
+    await tocar(rotulo);
+    await fazer(() => void janela()!.props.onShow?.());
+  };
+  /** The next request waits for what is called with it. */
+  const segurar = () => {
+    let responder!: {
+      sim: () => Promise<void>;
+      nao: (status: number, data: object) => Promise<void>;
+    };
+    const envio = new Promise((sim, nao) => {
+      responder = {
+        sim: () => fazer(() => sim({ data: '' })),
+        nao: (status, data) =>
+          fazer(() => nao(Object.assign(new Error('HTTP'), { response: { status, data } }))),
+      };
+    });
+    (apiService.post as jest.Mock).mockReturnValueOnce(envio);
+    return responder;
+  };
+  const enviarManter = async () => {
+    await comDois();
+    await escolher('Manter lead');
+    await escrever(MOTIVO);
+    const resposta = segurar();
+    await apertar('Manter lead');
+    await noTopo(21);
+    return resposta;
+  };
+  const enviarLembrete = async () => {
+    await comDois();
+    await escolher('Lembrar depois');
+    await fazer(
+      () =>
+        void janela()!
+          .findAll(no => no.props.accessibilityRole === 'radio' && !!no.props.onPress)[1]
+          .props.onPress(),
+    );
+    const resposta = segurar();
+    await apertar('Lembrar');
+    await noTopo(21);
+    return resposta;
+  };
+
+  it.each([
+    'Lembrar depois',
+    'Manter lead',
+    'Aguardar lançamento',
+    'Agendar visita',
+    'Passar à IA',
+  ])('%s fecha, sem enviar nada, e não com a notificação do próprio lead', async rotulo => {
+    await comDois();
+    await escolher(rotulo);
+    const aberta = titulo();
+    expect(aberta).toBeTruthy();
+    await noTopo(20);
+    await fazer(() => navegacao.dispatch(StackActions.push('ContactDetails')));
+    expect(titulo()).toBe(aberta);
+
+    await noTopo(21);
+    expect(janela()).toBeUndefined();
+    expect(pedidos.filter(pedido => pedido.startsWith('POST'))).toEqual([]);
+    expect(avisos()).toEqual([]);
+
+    // And the lead now on the screen has its own.
+    await escolher(rotulo);
+    expect(titulo()).toBe(aberta);
+  });
+
+  it('fecha também com a conversa por cima, em outra rota', async () => {
+    await comDois();
+    await escolher('Manter lead');
+    await fazer(() => navegacao.dispatch(StackActions.push('ChatScreen', { conversationId: 21 })));
+    expect(janela()).toBeUndefined();
+  });
+
+  it('aberta pela lista, só fecha se abrir uma conversa que não é a dela', async () => {
+    await comDois();
+    const { fluxo } = mockDoChat;
+    await fazer(() => navegacao.goBack());
+    expect(rotas()).toEqual(['Tab']);
+    await fazer(() => fluxo!.open('ia', { conversationId: 20 }));
+    await fazer(() => navegacao.navigate('ContactDetails'));
+    await noTopo(20);
+    expect(janela()).toBeDefined();
+    await noTopo(21);
+    expect(janela()).toBeUndefined();
+  });
+
+  it('na interface antiga, fica como sempre ficou', async () => {
+    await comDois();
+    await fazer(
+      () => void mockStore.dispatch(setPreference({ key: `${SERVIDOR}|7|1`, on: false })),
+    );
+    await fazer(() => mockDoChat.fluxo!.open('ia', { conversationId: 20 }));
+    await noTopo(21);
+    expect(janela()).toBeDefined();
+  });
+
+  it('a ação já enviada é avisada, e não mexe na que se abriu depois', async () => {
+    await comDois();
+    await escolher('Passar à IA');
+    const resposta = segurar();
+    await fazer(() => void tree.root.findByType(ConfirmModal).props.onConfirm());
+    await noTopo(21);
+    expect(janela()).toBeUndefined();
+    await escolher('Manter lead');
+    await escrever(MOTIVO);
+
+    await resposta.sim();
+    expect(avisos()).toEqual(['Lead devolvido para a IA']);
+    expect(campo()).toMatchObject({ value: MOTIVO, editable: true });
+  });
+
+  it.each([
+    ['com a frase do servidor', 422, { error: 'Já há um pedido deste lead.' }],
+    ['sem frase', 500, {}],
+  ])('a recusa dela também é avisada, %s, e o motivo volta com o lead', async (...caso) => {
+    const [, status, data] = caso;
+    const resposta = await enviarManter();
+    await resposta.nao(status, data);
+    expect(avisos()).toEqual([(data as { error?: string }).error ?? ERRO]);
+    expect(janela()).toBeUndefined();
+
+    await escolher('Manter lead');
+    expect(campo().value).toBe('');
+    await noTopo(20);
+    await escolher('Manter lead');
+    expect(campo().value).toBe(MOTIVO);
+  });
+
+  it('o motivo já recusado volta com o lead', async () => {
+    await comDois();
+    await escolher('Manter lead');
+    await escrever(MOTIVO);
+    const resposta = segurar();
+    await apertar('Manter lead');
+    await resposta.nao(422, { error: 'Já há um pedido deste lead.' });
+    await noTopo(21);
+    await noTopo(20);
+    await escolher('Manter lead');
+    expect(campo().value).toBe(MOTIVO);
+  });
+
+  it('o motivo de um lead não aparece em outro', async () => {
+    respostas['conversations/21/attendance_action/status'] = {
+      estado: 'x',
+      pedido_vencido: 'O pedido deste lead venceu.',
+    };
+    const resposta = await enviarManter();
+    await resposta.nao(500, {});
+    await escolher('Manter lead');
+    expect(textos(janela()!)).toContain('O pedido deste lead venceu.');
+    await noTopo(20);
+    await noTopo(21);
+    await escolher('Manter lead');
+    expect(campo().value).toBe('');
+  });
+
+  it('o lembrete já enviado é avisado e recarrega a lista', async () => {
+    const resposta = await enviarLembrete();
+    expect(janela()).toBeUndefined();
+    reloadNow.mockClear();
+    await resposta.sim();
+    expect(avisos()).toEqual(['Lembrete marcado']);
+    expect(reloadNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('a recusa do lembrete também, sem mexer no que se abriu depois', async () => {
+    const resposta = await enviarLembrete();
+    await escolher('Lembrar depois');
+    await resposta.nao(500, {});
+    expect(avisos()).toEqual(['Não foi possível salvar o lembrete. Tente de novo.']);
+    expect(titulo()).toBe('Quando devemos lembrar você deste lead?');
+    expect(textos(janela()!)).not.toContain(avisos()[0]);
+  });
+
+  it.each([
+    ['ação', enviarManter],
+    ['o lembrete', enviarLembrete],
+  ])('%s de outra conta não avisa', async (_, enviar) => {
+    const resposta = await enviar();
+    await fazer(() => mockStore.dispatch({ type: 'test/conta' }));
+    await resposta.nao(500, {});
+    expect(avisos()).toEqual([]);
+  });
+
+  it('"Manter lead" do lembrete não se abre sobre outro lead', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    respostas['conversations/20/lembrete'] = { prazo: { tipo: 'prazo', em: daqui(3) } };
+    await comDois();
+    await escolher('Lembrar depois');
+    await fazer(
+      () =>
+        void janela()!
+          .find(no => no.props.accessibilityRole === 'link' && !!no.props.onPress)
+          .props.onPress(),
+    );
+    await noTopo(21);
+    await act(async () => void (await jest.advanceTimersByTimeAsync(5000)));
+    expect(janela()).toBeUndefined();
   });
 });
 

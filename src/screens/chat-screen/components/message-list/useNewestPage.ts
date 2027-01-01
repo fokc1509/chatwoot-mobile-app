@@ -103,7 +103,8 @@ export const useNewestPage = ({
         continuity.current = asked(OPENED);
       },
       windowOpened: (page: Message[]) => {
-        continuity.current = answered(continuity.current, page, socketConnection.isUp());
+        // It may end before the newest messages, and the socket brings only those after them.
+        continuity.current = answered(continuity.current, page, false);
       },
       cancel,
     }),

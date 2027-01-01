@@ -12,6 +12,7 @@ import { Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-nati
 import { useStore } from 'react-redux';
 
 import i18n from '@/i18n';
+import { useAoMudarDeTela } from '@/navigation/useOutroNaTela';
 import { useAttendanceFlow } from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
 import { AttendanceModalShell } from '@/screens/chat-screen/components/attendance/ConfirmModal';
 import type { RootState } from '@/store';
@@ -63,6 +64,8 @@ interface Pedido {
   abertoEm: number;
   apareceu: boolean;
   enviando: boolean;
+  /** Closed while it sent, because another lead came to the screen: the answer is still told. */
+  largado: boolean;
 }
 
 type Escolha = OpcaoDeLembrete | 'ESCOLHER';
@@ -303,6 +306,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
         abertoEm: Date.now(),
         apareceu: false,
         enviando: false,
+        largado: false,
       };
       pedidoRef.current = pedido;
       ultimoRef.current = pedido;
@@ -325,21 +329,24 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
     // Synchronous, so a double tap in the same frame cannot send twice.
     pedido.enviando = true;
     muda({ enviando: true, erro: null });
+    const vale = () => pedidoRef.current === pedido || (pedido.largado && aindaDoDono(pedido));
     try {
       await chamada(pedido);
     } catch (error) {
-      if (pedidoRef.current !== pedido) return;
+      if (!vale()) return;
+      const frase = recusaDoLembrete(error)?.frase ?? i18n.t('ARQOS_LEADS.LEMBRAR.ERRO');
+      if (pedido.largado) {
+        showToast({ message: frase });
+        return;
+      }
       pedido.enviando = false;
       // The keyboard would leave little room for the sentence.
       Keyboard.dismiss();
-      muda({
-        enviando: false,
-        erro: recusaDoLembrete(error)?.frase ?? i18n.t('ARQOS_LEADS.LEMBRAR.ERRO'),
-      });
+      muda({ enviando: false, erro: frase });
       return;
     }
-    if (pedidoRef.current !== pedido) return;
-    fechar();
+    if (!vale()) return;
+    if (!pedido.largado) fechar();
     showToast({ message: i18n.t(avisoKey) });
     leadReload.reloadNow();
   };
@@ -426,6 +433,15 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
     const timer = setTimeout(aoTerminarDeFechar, FADE_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [manterDepois, visible, aoTerminarDeFechar]);
+
+  useAoMudarDeTela(outroNaTela => {
+    const pedido = pedidoRef.current;
+    if (pedido && outroNaTela(pedido.displayId)) {
+      pedido.largado = pedido.enviando;
+      fechar();
+    }
+    if (manterDepois && outroNaTela(manterDepois.displayId)) setManterDepois(null);
+  });
 
   const api = useMemo(() => ({ open }), [open]);
 

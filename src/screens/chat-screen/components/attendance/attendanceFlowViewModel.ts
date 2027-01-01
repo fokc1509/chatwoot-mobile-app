@@ -299,6 +299,8 @@ export type FlowSessionAction =
   /** "É para marcar visita?" link of the adiar modal. */
   | { type: 'switch'; flow: AttendanceFlow }
   | { type: 'cancel' }
+  /** Another lead came to the screen. What was already sent goes on by itself. */
+  | { type: 'larga' }
   | { type: 'submit' }
   | { type: 'finish'; outcome: FlowOutcome }
   /** The agent changed the form: the motivo, or the field in `changed`. */
@@ -372,6 +374,8 @@ export const flowSessionReducer = (state: FlowSession, action: FlowSessionAction
     }
     case 'cancel':
       return state.submitting ? state : INITIAL_FLOW_SESSION;
+    case 'larga':
+      return INITIAL_FLOW_SESSION;
     case 'submit':
       if (!state.active || state.submitting) return state;
       return {

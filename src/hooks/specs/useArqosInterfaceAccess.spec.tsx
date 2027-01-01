@@ -71,12 +71,49 @@ it('checks again when the account changes', async () => {
   expect(mockStore.getState().arqosInterface.access).toHaveProperty([`${SERVER}|7|2`], true);
 });
 
+const MINUTE = 60_000;
+/** Leaves and comes back, `ms` after the last time. */
+const returnAfter = async (ms: number) => {
+  const now = Date.now() + ms;
+  jest.spyOn(Date, 'now').mockReturnValue(now);
+  await act(async () => onAppState?.('background'));
+  await act(async () => onAppState?.('inactive'));
+  const before = acesso.mock.calls.length;
+  await act(async () => onAppState?.('active'));
+  return acesso.mock.calls.length - before;
+};
+
 it('checks again only when the app returns to the foreground', async () => {
   await act(async () => onAppState?.('background'));
   await act(async () => onAppState?.('inactive'));
   expect(acesso).toHaveBeenCalledTimes(1);
-  await act(async () => onAppState?.('active'));
-  expect(acesso).toHaveBeenCalledTimes(2);
+  expect(await returnAfter(MINUTE)).toBe(1);
+});
+
+it('at most once a minute, however often the app returns', async () => {
+  expect(await returnAfter(0)).toBe(0);
+  expect(await returnAfter(MINUTE / 2)).toBe(0);
+  expect(await returnAfter(MINUTE / 2)).toBe(1);
+  expect(await returnAfter(MINUTE - 1)).toBe(0);
+  // The clock was set back: how long it was is not known.
+  expect(await returnAfter(-MINUTE * 60)).toBe(1);
+});
+
+it('the minute of one account does not hold another', async () => {
+  await returnAfter(MINUTE);
+  await act(async () => void mockStore.dispatch({ type: 'test/switchAccount' }));
+  expect(acesso).toHaveBeenCalledTimes(3);
+  expect(await returnAfter(MINUTE / 2)).toBe(0);
+});
+
+it('a request that failed does not count, and a refusal does', async () => {
+  acesso.mockRejectedValueOnce(new Error('Network Error'));
+  expect(await returnAfter(MINUTE)).toBe(1);
+  acesso.mockRejectedValueOnce(
+    Object.assign(new Error('HTTP 404'), { response: { status: 404, data: {} } }),
+  );
+  expect(await returnAfter(1000)).toBe(1);
+  expect(await returnAfter(1000)).toBe(0);
 });
 
 it('stops listening on unmount', () => {

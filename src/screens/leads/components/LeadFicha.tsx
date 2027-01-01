@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
@@ -17,7 +17,7 @@ import {
   selectAllCustomAttributes,
 } from '@/store/custom-attribute/customAttributeSlice';
 import type { Lead, Prazo } from '@/store/lead/leadTypes';
-import { LembreteService } from '@/store/lead/lembreteService';
+import { LembreteService, recusaDoLembrete } from '@/store/lead/lembreteService';
 import { useTailwind } from '@/theme/useTailwind';
 import type { Conversation } from '@/types/Conversation';
 import { openURL } from '@/utils/urlUtils';
@@ -73,6 +73,19 @@ const LinkDaWeb = ({ url }: { url: string }) => {
   );
 };
 
+/** What the server goes by to tell the deadline. A message may change it without `atualizada_em`. */
+const oQueMudaOPrazo = (lead: Lead): unknown[] => [
+  lead.atualizada_em,
+  lead.lembrete?.quando,
+  lead.espera_desde,
+  lead.ultima_fala?.em,
+  lead.retomar?.devolve_em,
+  lead.adiado_ate,
+  lead.visita?.quando,
+  lead.visita?.status,
+  lead.pedido_pendente,
+];
+
 /** The deadline of the "Lembrar depois" sheet. Each reload of the list brings a new `lead`. */
 const usePrazo = (lead: Lead, aberta: boolean) => {
   const accountId = useAppSelector(selectCurrentUserAccountId);
@@ -83,21 +96,31 @@ const usePrazo = (lead: Lead, aberta: boolean) => {
     prazo: Prazo | null;
     recebidaEm: number;
   } | null>(null);
+  /** The last request: the answer to any other is ignored. */
+  const consultaRef = useRef<{ sobre: string; falhou: boolean } | null>(null);
 
   useEffect(() => {
-    if (!aberta || !accountId) return undefined;
-    let valendo = true;
+    if (!aberta || !accountId) {
+      consultaRef.current = null;
+      return;
+    }
+    const sobre = JSON.stringify([chave, accountId, ...oQueMudaOPrazo(lead)]);
+    const ultima = consultaRef.current;
+    if (ultima?.sobre === sobre && !ultima.falhou) return;
+    const consulta = { sobre, falhou: false };
+    consultaRef.current = consulta;
     const guardar = (prazo: Prazo | null) => {
-      if (valendo) setResposta({ chave, prazo, recebidaEm: Date.now() });
+      if (consultaRef.current === consulta) setResposta({ chave, prazo, recebidaEm: Date.now() });
     };
     LembreteService.get(lead.display_id, accountId).then(
       ({ prazo }) => guardar(prazo),
       // Refused, as in the first contact of the race, or with no answer: no line.
-      () => guardar(null),
+      erro => {
+        // With no answer, the next reload of the list asks again.
+        consulta.falhou = !recusaDoLembrete(erro);
+        guardar(null);
+      },
     );
-    return () => {
-      valendo = false;
-    };
   }, [aberta, lead, chave, accountId]);
 
   return resposta?.chave === chave ? resposta : null;

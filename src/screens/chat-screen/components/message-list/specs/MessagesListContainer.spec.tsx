@@ -459,6 +459,19 @@ describe('interface nova, quando as mensagens podem ter faltado', () => {
     expect(naTela()).toEqual(entre(31, 101));
   });
 
+  it('a janela que não chega às últimas não esconde o que falta depois dela', async () => {
+    noServidor = entre(1, 300);
+    await abrir(true, [], 50);
+    expect(naTela()).toEqual(entre(31, 150));
+    await aoVivo(301, 301);
+    // At the newest edge, the chat takes itself as complete.
+    await act(async () => void tree.root.findByType(MessagesList).props.onStartReached());
+    await voltarAoApp();
+    expect(naTela()).toEqual(entre(282, 301));
+    await subirTudo();
+    expect(naTela()).toEqual(entre(122, 301));
+  });
+
   it('a conexão que volta durante a busca não toma o lugar da janela', async () => {
     presas = [];
     await abrirSemEsperar(true, copia(...entre(1, 5)), 50);
