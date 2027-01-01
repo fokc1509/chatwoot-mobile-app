@@ -177,16 +177,18 @@ export const successMessageKey = (
 
 // ---- Session (which flow is open, in-flight guard, inline error) ----
 
+export interface ActiveFlow {
+  flow: AttendanceFlow;
+  ctx: AttendanceFlowContext;
+  requestMode: boolean;
+  /** Minimum length of the motivo: the usual one until the server refuses it with another. */
+  minimo: number;
+  /** The server wants the feedback of the visit as the motivo (learned with `minimo`). */
+  posVisita: boolean;
+}
+
 export interface FlowSession {
-  active: {
-    flow: AttendanceFlow;
-    ctx: AttendanceFlowContext;
-    requestMode: boolean;
-    /** Minimum length of the motivo: the usual one until the server refuses it with another. */
-    minimo: number;
-    /** The server wants the feedback of the visit as the motivo (learned with `minimo`). */
-    posVisita: boolean;
-  } | null;
+  active: ActiveFlow | null;
   submitting: boolean;
   /** Inline error (adiar, aguardar and agendar modals); other flows report through a toast. */
   error: string | null;
@@ -335,9 +337,13 @@ const userText = (message: string): string =>
  * keep the modal open on errors so the agent keeps the input; MOTIVO_REQUIRED and the visit
  * refusals show fixed copy. Aguardar closes when a supervisor decision is pending (nothing
  * to fix there). The other flows close and toast, as the web closes those dialogs before
- * the request.
+ * the request. `active` gives the minimum in force, for a refusal that does not state it.
  */
-export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutcome => {
+export const flowOutcome = (
+  flow: AttendanceFlow,
+  result: FlowResult,
+  active: Pick<ActiveFlow, 'minimo'> = USUAL_MOTIVO,
+): FlowOutcome => {
   if (result.status === 'success') {
     return { close: true, toast: I18n.t(result.messageKey), inlineError: null };
   }
@@ -351,7 +357,7 @@ export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutco
       close: false,
       toast: null,
       inlineError: I18n.t(`ATTENDANCE.${scope}.MOTIVO_REQUIRED`, {
-        minimo: minimo ?? ADIAR_MOTIVO_MIN,
+        minimo: minimo ?? active.minimo,
       }),
       minimo,
       posVisita,

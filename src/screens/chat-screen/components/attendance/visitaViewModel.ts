@@ -2,6 +2,8 @@
 // AttendanceAgendarVisitaModal.vue). The backend (Followups::VisitaAgendada) is the
 // source of truth for the validation; this only narrows the choices to what it accepts.
 
+import { spParts } from '@/utils/saoPaulo';
+
 const HORA_INICIO = 9 * 60;
 const HORA_FIM = 19 * 60;
 const PASSO = 30;
@@ -36,20 +38,8 @@ const isDataReal = (data: string): boolean => {
 
 /** Today (YYYY-MM-DD) in America/Sao_Paulo, where every visit rule runs. */
 export const hojeSP = (now: Date): string => {
-  try {
-    const hoje = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Sao_Paulo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now);
-    // The en-CA shape comes from the device's locale data, so it is not guaranteed.
-    if (DATA_ISO.test(hoje)) return hoje;
-  } catch {
-    // Runtime without the zone.
-  }
-  // São Paulo is a fixed UTC-3 (no DST).
-  return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const { year, month, day } = spParts(now.getTime());
+  return `${year}-${pad(month)}-${pad(day)}`;
 };
 
 /** "sex, 25/12/2026" for a YYYY-MM-DD date; empty stays empty. */

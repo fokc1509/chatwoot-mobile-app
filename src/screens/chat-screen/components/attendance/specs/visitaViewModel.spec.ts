@@ -54,6 +54,16 @@ describe('hojeSP', () => {
     expect(visitaDatas(NIGHT_SP)[0].value).toBe('2026-12-25');
     expect(prefillVisita({ visitaPreReserva: { data: '2026-12-01' } }, NIGHT_SP).data).toBe('');
   });
+
+  it('ignores the zone table of the device, which may still have the DST abolished in 2019', () => {
+    // 23:30 of the 25th in São Paulo; with DST it would be 00:30 of the 26th.
+    const lastHour = new Date('2026-12-26T02:30:00Z');
+    jest
+      .spyOn(Intl, 'DateTimeFormat')
+      .mockImplementation(() => ({ format: () => '2026-12-26' }) as unknown as Intl.DateTimeFormat);
+    expect(hojeSP(lastHour)).toBe('2026-12-25');
+    expect(visitaDatas(lastHour)[0].value).toBe('2026-12-25');
+  });
 });
 
 describe('visitaDatas', () => {

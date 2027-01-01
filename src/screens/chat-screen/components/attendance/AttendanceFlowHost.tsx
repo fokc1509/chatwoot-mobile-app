@@ -23,6 +23,7 @@ import {
   flowOutcome,
   flowSessionReducer,
   submitFlow,
+  type ActiveFlow,
   type AttendanceFlow,
   type AttendanceFlowContext,
   type FlowDeps,
@@ -168,7 +169,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       update({ type: 'submit' });
       const result = await submitFlow(deps, before, input);
       if (!result) return;
-      const outcome = flowOutcome(before.active.flow, result);
+      const outcome = flowOutcome(before.active.flow, result, before.active);
       update({ type: 'finish', outcome });
       if (outcome.toast) showToast({ message: outcome.toast });
     },
@@ -177,11 +178,17 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
 
   const api = useMemo(() => ({ open }), [open]);
   // While a modal fades out after reset, keep rendering the last flow's copy
-  // (title, request mode, minimum) instead of falling back to the defaults.
+  // (title, request mode) instead of falling back to the defaults.
   const lastActiveRef = useRef<FlowSession['active']>(null);
   if (session.active) lastActiveRef.current = session.active;
   const flow = session.active?.flow;
   const shown = session.active ?? lastActiveRef.current;
+  // The motivo modals keep their own: adiar fades out with the visit flow already active.
+  const lastMotivoRef = useRef<{ adiar?: ActiveFlow; aguardar?: ActiveFlow }>({});
+  if (session.active && (flow === 'adiar' || flow === 'aguardar')) {
+    lastMotivoRef.current[flow] = session.active;
+  }
+  const { adiar, aguardar } = lastMotivoRef.current;
 
   return (
     <AttendanceFlowContextRef.Provider value={api}>
@@ -196,8 +203,8 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       <AdiarModal
         visible={flow === 'adiar'}
         submitting={session.submitting}
-        minimo={shown?.minimo ?? ADIAR_MOTIVO_MIN}
-        posVisita={shown?.posVisita}
+        minimo={adiar?.minimo ?? ADIAR_MOTIVO_MIN}
+        posVisita={adiar?.posVisita}
         error={session.error}
         onClearError={clearError}
         onSubmit={adiarMotivo => submit({ adiarMotivo })}
@@ -209,7 +216,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         scope="AGUARDAR_MODAL"
         visible={flow === 'aguardar'}
         submitting={session.submitting}
-        minimo={shown?.minimo ?? ADIAR_MOTIVO_MIN}
+        minimo={aguardar?.minimo ?? ADIAR_MOTIVO_MIN}
         error={session.error}
         onClearError={clearError}
         onSubmit={aguardarMotivo => submit({ aguardarMotivo })}

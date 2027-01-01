@@ -4,7 +4,9 @@ import { Modal, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { apiService } from '@/services/APIService';
+import conversationReducer from '@/store/conversation/conversationSlice';
 import { showToast } from '@/utils/toastUtils';
+import { AdiarModal } from '../AdiarModal';
 import { AttendanceFlowProvider, useAttendanceFlow } from '../AttendanceFlowHost';
 import type { AttendanceFlowContext } from '../attendanceFlowViewModel';
 
@@ -47,7 +49,7 @@ jest.mock('@/store/auth/authSelectors', () => ({
   selectCurrentUserAccountId: () => 1,
 }));
 
-const makeStore = () => configureStore({ reducer: { noop: (state: null = null) => state } });
+const makeStore = () => configureStore({ reducer: { conversations: conversationReducer } });
 const post = apiService.post as jest.Mock;
 const refusal = (status: number, data: unknown) =>
   Object.assign(new Error(`HTTP ${status}`), { response: { status, data } });
@@ -79,9 +81,7 @@ const press = (label: string) => act(async () => confirm(label).onPress());
 
 const ADIAR = 'Confirmar adiamento';
 
-beforeEach(async () => {
-  post.mockReset();
-  (showToast as jest.Mock).mockClear();
+const mount = async () => {
   mockStore = makeStore();
   await act(async () => {
     tree = create(
@@ -90,6 +90,18 @@ beforeEach(async () => {
       </AttendanceFlowProvider>,
     );
   });
+};
+
+// React Native loads its components on first use: on a cold cache that alone may take seconds.
+beforeAll(async () => {
+  await mount();
+  await open('adiar');
+  await act(async () => tree.unmount());
+}, 60_000);
+beforeEach(async () => {
+  post.mockReset();
+  (showToast as jest.Mock).mockClear();
+  await mount();
 });
 afterEach(() => act(async () => tree.unmount()));
 
@@ -154,6 +166,35 @@ describe('AttendanceFlowProvider', () => {
     await type('lead viajando');
     expect(texts()).toEqual(expect.arrayContaining([LABEL, '13 caracteres (mínimo 5)']));
     expect(confirm(ADIAR).disabled).toBe(false);
+  });
+
+  it('a later refusal without a minimum repeats the one already learned', async () => {
+    post.mockRejectedValueOnce(
+      refusal(422, { code: 'MOTIVO_REQUIRED', error: 'x', minimo: 20, pos_visita: true }),
+    );
+    post.mockRejectedValueOnce(refusal(422, { code: 'MOTIVO_REQUIRED', error: 'x' }));
+    await open('adiar');
+    await type('lead viajando');
+    await press(ADIAR);
+    await type('lead viajando ate dia 15');
+    await press(ADIAR);
+
+    expect(texts()).toContain('Informe um motivo com pelo menos 20 caracteres.');
+  });
+
+  it('the adiar modal keeps its minimum and its question while it fades to the visit modal', async () => {
+    post.mockRejectedValue(
+      refusal(422, { code: 'MOTIVO_REQUIRED', error: 'x', minimo: 20, pos_visita: true }),
+    );
+    await open('adiar');
+    await type('lead viajando');
+    await press(ADIAR);
+    await act(async () => modal()!.findByProps({ accessibilityRole: 'link' }).props.onPress());
+
+    const adiar = tree.root
+      .findAllByType(AdiarModal)
+      .find(({ props }) => props.scope !== 'AGUARDAR_MODAL');
+    expect(adiar!.props).toMatchObject({ visible: false, minimo: 20, posVisita: true });
   });
 
   it('the aguardar modal uses the same minimum', async () => {

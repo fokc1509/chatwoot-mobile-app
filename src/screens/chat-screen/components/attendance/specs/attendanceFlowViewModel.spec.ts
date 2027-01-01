@@ -657,6 +657,16 @@ describe('flowOutcome', () => {
     expect(flowOutcome('aguardar', refused)).toEqual(outcome('AGUARDAR_MODAL'));
   });
 
+  it('without a minimum of the server, a refused motive shows the one in force', () => {
+    const refused = { status: 'error', code: 'MOTIVO_REQUIRED', message: 'server' } as const;
+    expect(flowOutcome('adiar', refused, { minimo: 20 }).inlineError).toBe(
+      'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 20',
+    );
+    expect(flowOutcome('aguardar', refused, { minimo: 12 }).inlineError).toBe(
+      'ATTENDANCE.AGUARDAR_MODAL.MOTIVO_REQUIRED 12',
+    );
+  });
+
   it('other flows close and toast the error', () => {
     for (const flow of ['discard', 'ia', 'enviar_msg', 'discard_request_legacy'] as const) {
       expect(flowOutcome(flow, { status: 'error', message: 'Sem permissão' })).toEqual({
