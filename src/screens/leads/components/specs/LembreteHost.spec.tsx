@@ -727,15 +727,62 @@ describe('enquanto a folha aparece', () => {
     expect(get).toHaveBeenCalledTimes(1);
   });
 
-  it('a que o iOS recusou mostrar dá lugar a outra, em um modal novo', async () => {
+  it('no iOS, a folha já recusada não dá lugar a outra enquanto aparece', async () => {
+    recusar();
     await pedirParaAbrir();
-    const recusado = modal();
-    await act(async () => jest.advanceTimersByTime(1000));
+    const primeiro = modal();
+    responder();
     await pedirParaAbrir(7);
-    expect(modal()).not.toBe(recusado);
+    expect(modal()).toBe(primeiro);
+    expect(get).toHaveBeenCalledTimes(1);
+
     await apareceu();
+    expect(folha()).toBeUndefined();
+    await abrir(7);
+    expect(folha()).toBeDefined();
+    expect(modal()).not.toBe(primeiro);
+    expect(get).toHaveBeenLastCalledWith('conversations/7/lembrete', expect.anything());
+  });
+
+  it.each([
+    ['aberta', () => responder()],
+    ['já recusada pelo servidor', recusar],
+  ])('no iOS, a que não aparece em 3 s, %s, dá lugar a outra', async (_, servidor) => {
+    servidor();
+    await pedirParaAbrir();
+    const primeiro = modal();
+    responder();
+    await act(async () => jest.advanceTimersByTime(2999));
+    await pedirParaAbrir(7);
+    expect(modal()).toBe(primeiro);
+
+    await act(async () => jest.advanceTimersByTime(1));
+    await abrir(7);
+    expect(modal()).not.toBe(primeiro);
     expect(get).toHaveBeenLastCalledWith('conversations/7/lembrete', expect.anything());
     expect(folha()).toBeDefined();
+  });
+
+  it('no iOS, o aviso atrasado do modal anterior não vale para o seguinte', async () => {
+    await pedirParaAbrir();
+    const { onShow } = modal().props;
+    await act(async () => jest.advanceTimersByTime(3000));
+    recusar();
+    await pedirParaAbrir(7);
+    await act(async () => onShow());
+    expect(folha()).toBeDefined();
+    await apareceu();
+    expect(folha()).toBeUndefined();
+  });
+
+  it('no Android, a recusada dá lugar a outra na hora', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    recusar();
+    await pedirParaAbrir();
+    responder();
+    await pedirParaAbrir(7);
+    expect(folha()).toBeDefined();
+    expect(get).toHaveBeenLastCalledWith('conversations/7/lembrete', expect.anything());
   });
 
   it('cada abertura tem um modal novo, e fechar não o troca', async () => {

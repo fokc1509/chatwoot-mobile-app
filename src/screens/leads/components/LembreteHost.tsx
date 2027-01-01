@@ -49,6 +49,8 @@ const FUSO = 'Etc/GMT+3';
 
 /** Longest wait for the sheet to finish appearing or closing (its fade takes well under this). */
 const FADE_TIMEOUT_MS = 1000;
+/** From when a sheet that has not appeared counts as refused by iOS, and not as slow. */
+const REFUSED_AFTER_MS = 3000;
 
 /** An opening of the sheet. It belongs to one user, in one account of one server. */
 interface Pedido {
@@ -196,7 +198,8 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
   }));
   /** The opening in progress: an answer to any other one is ignored. */
   const pedidoRef = useRef<Pedido | null>(null);
-  const ultimoIdRef = useRef(0);
+  /** The last opening, also after it closes: its modal may still be appearing. */
+  const ultimoRef = useRef<Pedido | null>(null);
   /** iOS: the opening whose "Manter lead" waits for the sheet to finish closing. */
   const [manterDepois, setManterDepois] = useState<Pedido | null>(null);
 
@@ -220,7 +223,10 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
   // stay with dead buttons. A refusal or an account change may come that early.
   const visible = !sessao.fechada || (Platform.OS === 'ios' && !sessao.apareceu);
   const aoAparecer = () => {
-    if (pedidoRef.current) pedidoRef.current.apareceu = true;
+    const ultimo = ultimoRef.current;
+    // Of a modal already replaced.
+    if (ultimo?.id !== sessao.pedidoId) return;
+    ultimo.apareceu = true;
     muda({ apareceu: true });
   };
   const esperaAparecer = sessao.fechada && visible;
@@ -271,17 +277,23 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
 
   const open = useCallback<LembreteApi['open']>(
     displayId => {
-      const aberto = pedidoRef.current;
-      // One at a time. One that iOS refused to present gives way to the next tap.
-      if (aberto && (aberto.apareceu || Date.now() - aberto.abertoEm < FADE_TIMEOUT_MS)) return;
+      const ultimo = ultimoRef.current;
+      if (ultimo) {
+        const aberto = pedidoRef.current === ultimo;
+        const aparecendo = !ultimo.apareceu && Date.now() - ultimo.abertoEm < REFUSED_AFTER_MS;
+        // One at a time, unless iOS refused to present it.
+        if (aberto && (ultimo.apareceu || aparecendo)) return;
+        // Replacing a modal that is still appearing, even one already asked to close, would leave
+        // an empty screen over the app, taking every touch.
+        if (aparecendo && Platform.OS === 'ios') return;
+      }
       const state = store.getState();
       const dono = interfaceKey(state);
       const accountId = selectCurrentUserAccountId(state);
       if (!dono || !accountId) return;
 
-      ultimoIdRef.current += 1;
       const pedido: Pedido = {
-        id: ultimoIdRef.current,
+        id: (ultimo?.id ?? 0) + 1,
         displayId,
         dono,
         accountId,
@@ -290,6 +302,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
         enviando: false,
       };
       pedidoRef.current = pedido;
+      ultimoRef.current = pedido;
       setManterDepois(null);
       setSessao(novaSessao(pedido.id));
       consultar(pedido);
