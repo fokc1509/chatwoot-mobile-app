@@ -8,6 +8,7 @@ import type { Message } from '@/types/Message';
 import { MESSAGE_STATUS, MESSAGE_TYPES } from '@/constants';
 import { Agent, ConversationPriority, Team } from '@/types';
 import type { TemplateSendParams } from '@/types/MessageTemplate';
+import type { NewestPageRequest } from './messageHistory';
 
 export interface ConversationListAPIResponse {
   data: {
@@ -91,12 +92,10 @@ export interface MessagesPayload {
   // Replace the stored messages with this response (search navigation) instead
   // of merging, so the target's window has no gap with previously loaded messages.
   resetMessages?: boolean;
-  /**
-   * Arqos, new interface: keeps the loaded messages without a hole. 'replace': the newest page takes
-   * the place of what is loaded, a copy that may be old. 'join': the page is merged when it touches
-   * what is loaded, and takes its place when it does not. Without it, it is merged wherever it falls.
-   */
-  history?: 'replace' | 'join';
+  /** Arqos, new interface: the newest page, joined so that no message is missing in the middle. */
+  newest?: NewestPageRequest;
+  /** Arqos, new interface: an older page counts only while the message of `beforeId` is loaded. */
+  onlyIfHeld?: boolean;
   /** Arqos: a failure shows no general error toast. */
   silent?: boolean;
 }

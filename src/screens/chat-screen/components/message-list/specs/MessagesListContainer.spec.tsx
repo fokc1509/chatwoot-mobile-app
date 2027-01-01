@@ -16,6 +16,7 @@ import sendMessageReducer from '@/store/conversation/sendMessageSlice';
 import inboxReducer from '@/store/inbox/inboxSlice';
 import type { Message } from '@/types';
 import { transformConversation, transformMessage } from '@/utils/camelCaseKeys';
+import { socketConnection } from '@/utils/socketConnection';
 
 import { MessagesList } from '../MessagesList';
 import { MessagesListContainer } from '../MessagesListContainer';
@@ -105,26 +106,32 @@ const responder = async (
   const params = (config.params ?? {}) as { before?: number; after?: number };
   pedidos.push({ params, silencioso: !!config.skipGlobalErrorHandler });
   if (foraDoAr) throw new Error('offline');
-  const antes = noServidor.filter(id => params.before === undefined || id < params.before);
-  const resposta = { data: { meta: {}, payload: antes.slice(-20).map(id => fala(id)) } };
+  const pagina =
+    params.after === undefined
+      ? noServidor.filter(id => params.before === undefined || id < params.before).slice(-20)
+      : noServidor.filter(id => id > params.after!).slice(0, 100);
+  const resposta = { data: { meta: {}, payload: pagina.map(id => fala(id)) } };
   if (presas) await new Promise<void>(resolve => presas!.push(resolve));
   return resposta;
 };
 
 let tree: ReactTestRenderer;
-const abrir = async (nova: boolean, naMemoria: Message[]) => {
+const abrirSemEsperar = async (nova: boolean, naMemoria: Message[], messageId?: number) => {
   mockStore = criarStore(nova);
   const conversa = transformConversation({ id: 20, inbox_id: 5, meta: {}, messages: [] } as never);
   mockStore.dispatch(addConversation({ ...conversa, messages: naMemoria }));
   await act(async () => {
     tree = create(
       <RefsProvider>
-        <ChatWindowProvider conversationId={20}>
+        <ChatWindowProvider conversationId={20} messageId={messageId}>
           <MessagesListContainer />
         </ChatWindowProvider>
       </RefsProvider>,
     );
   });
+};
+const abrir = async (...de: Parameters<typeof abrirSemEsperar>) => {
+  await abrirSemEsperar(...de);
   await act(async () => void tree.root.findByType(MessagesList).props.setFlashListReady(true));
 };
 const copia = (...ids: number[]) => ids.map(id => transformMessage(fala(id) as never));
@@ -132,8 +139,17 @@ const subir = () => act(async () => void tree.root.findByType(MessagesList).prop
 const subirTudo = async () => {
   for (let vez = 0; vez < 8; vez += 1) await subir();
 };
-const chegar = (id: number) =>
-  act(async () => void mockStore.dispatch(addOrUpdateMessage(copia(id)[0])));
+const chegar = (id: number, extra: object = {}) =>
+  act(async () => void mockStore.dispatch(addOrUpdateMessage({ ...copia(id)[0], ...extra })));
+/** The server has up to `ultima`, and the socket brings the ones from `primeira` on. */
+const aoVivo = async (primeira: number, ultima: number) => {
+  for (const id of entre(primeira, ultima)) {
+    noServidor = entre(1, id);
+    await chegar(id);
+  }
+};
+const conectar = () => act(async () => socketConnection.set(true));
+const cair = () => act(async () => socketConnection.set(false));
 /** What the chat draws, from the oldest to the newest. */
 const naTela = () =>
   (tree.root.findByType(MessagesList).props.messages as (Message | { date: string })[])
@@ -143,8 +159,10 @@ const naTela = () =>
 
 let ouvintes: ((estado: AppStateStatus) => void)[];
 const ir = async (...estados: AppStateStatus[]) => {
-  for (const estado of estados)
+  for (const estado of estados) {
+    AppState.currentState = estado;
     await act(async () => [...ouvintes].forEach(ouvir => ouvir(estado)));
+  }
 };
 const voltarAoApp = () => ir('background', 'active');
 
@@ -157,6 +175,7 @@ beforeEach(() => {
   presas = null;
   ouvintes = [];
   AppState.currentState = 'active';
+  socketConnection.set(true);
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_, ouvir) => {
     ouvintes.push(ouvir as (estado: AppStateStatus) => void);
     return { remove: () => void (ouvintes = ouvintes.filter(outro => outro !== ouvir)) } as never;
@@ -264,6 +283,7 @@ describe('interface nova, de volta ao app', () => {
     await soltar(1);
     await soltar(0);
     presas = null;
+    expect(naTela()).toEqual(entre(131, 150));
     await subirTudo();
     expect(naTela()).toEqual(entre(1, 150));
   });
@@ -275,6 +295,235 @@ describe('interface nova, de volta ao app', () => {
     await voltarAoApp();
     expect(pedidos).toEqual([{ params: {}, silencioso: true }]);
     expect(naTela()).toEqual(entre(131, 150));
+  });
+});
+
+describe('interface nova, quando as mensagens podem ter faltado', () => {
+  /** Each is the newest page: the number of them asked for. */
+  const paginasNovas = () => pedidos.filter(({ params }) => !('before' in params)).length;
+
+  it('a volta que falha é pedida de novo quando a conexão volta', async () => {
+    await abrir(true, []);
+    noServidor = entre(1, 110);
+    await ir('background');
+    await cair();
+    foraDoAr = true;
+    await ir('active');
+    foraDoAr = false;
+    await conectar();
+    await aoVivo(111, 111);
+    expect(naTela()).toEqual(entre(81, 111));
+  });
+
+  it('e, sem aviso de conexão, a próxima volta ainda sabe desde onde faltou', async () => {
+    await abrir(true, []);
+    noServidor = entre(1, 110);
+    foraDoAr = true;
+    await voltarAoApp();
+    foraDoAr = false;
+    await aoVivo(111, 135);
+    await voltarAoApp();
+    expect(naTela()).toEqual(entre(116, 135));
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 135));
+  });
+
+  it('o socket que volta em segundo plano não esconde o que faltou', async () => {
+    await abrir(true, []);
+    await ir('background');
+    await cair();
+    await conectar();
+    await aoVivo(121, 150);
+    expect(paginasNovas()).toBe(1);
+    await ir('active');
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 150));
+  });
+
+  it('aberta sem rede, se completa quando a conexão volta', async () => {
+    await cair();
+    foraDoAr = true;
+    await abrir(true, copia(...entre(61, 70)));
+    foraDoAr = false;
+    await conectar();
+    await aoVivo(101, 101);
+    expect(naTela()).toEqual(entre(81, 101));
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 101));
+  });
+
+  it('a queda com o app na frente também', async () => {
+    await abrir(true, []);
+    await cair();
+    noServidor = entre(1, 103);
+    await conectar();
+    expect(naTela()).toEqual(entre(81, 103));
+
+    await cair();
+    noServidor = entre(1, 150);
+    await conectar();
+    expect(naTela()).toEqual(entre(131, 150));
+  });
+
+  it('a conexão que cai sem aviso conta quando volta', async () => {
+    await abrir(true, []);
+    noServidor = entre(1, 150);
+    await conectar();
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 150));
+  });
+
+  it('a resposta que chega depois de sair de novo não dá a falta por resolvida', async () => {
+    await abrir(true, []);
+    presas = [];
+    noServidor = entre(1, 110);
+    await voltarAoApp();
+    await ir('background');
+    await cair();
+    await soltar(0);
+    presas = null;
+    await conectar();
+    await aoVivo(131, 155);
+    await ir('active');
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 155));
+  });
+
+  it('a página que chega com o socket fora ainda espera por ele', async () => {
+    await cair();
+    await abrir(true, []);
+    // The answer of a message sent: it comes without the socket, after others that it did not bring.
+    noServidor = entre(1, 150);
+    await chegar(150);
+    await conectar();
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 150));
+  });
+
+  it('pede uma por vez: a resposta da que foi trocada não entra', async () => {
+    presas = [];
+    await abrir(true, copia(...entre(1, 5)));
+    noServidor = entre(1, 150);
+    await voltarAoApp();
+    await soltar(1);
+    expect(naTela()).toEqual(entre(131, 150));
+    await soltar(0);
+    presas = null;
+    expect(naTela()).toEqual(entre(131, 150));
+    await subirTudo();
+    expect(naTela()).toEqual(entre(1, 150));
+  });
+
+  it('e vale para a terceira, com a segunda ainda a caminho', async () => {
+    presas = [];
+    await abrir(true, []);
+    await voltarAoApp();
+    noServidor = entre(1, 150);
+    await conectar();
+    await soltar(2);
+    await soltar(1);
+    await soltar(0);
+    expect(naTela()).toEqual(entre(131, 150));
+  });
+
+  it('a resposta que chega depois de fechar a conversa não entra', async () => {
+    presas = [];
+    noServidor = entre(1, 150);
+    await abrir(true, copia(...entre(81, 100)));
+    act(() => tree.unmount());
+    await soltar(0);
+    const guardadas = mockStore.getState().conversations.entities[20]!.messages;
+    expect(guardadas.map(({ id }) => id)).toEqual(entre(81, 100));
+  });
+
+  it('a página não desfaz o que o socket mudou depois do pedido, e traz o que mudou antes', async () => {
+    presas = [];
+    const naMemoria = copia(...entre(81, 100));
+    naMemoria[2] = { ...naMemoria[2], content: 'antiga' };
+    await abrir(true, naMemoria);
+    await chegar(95, { content: 'apagada' });
+    await soltar(0);
+    const conteudo = (id: number) =>
+      mockStore.getState().conversations.entities[20]!.messages.find(m => m.id === id)?.content;
+    expect(conteudo(95)).toBe('apagada');
+    expect(conteudo(83)).toBe('fala 83');
+  });
+
+  it('a janela aberta pela busca continua na volta', async () => {
+    await abrir(true, copia(...entre(1, 5)), 90);
+    await subir();
+    await subir();
+    expect(naTela()).toEqual(entre(31, 100));
+    noServidor = entre(1, 101);
+    await voltarAoApp();
+    expect(naTela()).toEqual(entre(31, 101));
+  });
+
+  it('a conexão que volta durante a busca não toma o lugar da janela', async () => {
+    presas = [];
+    await abrirSemEsperar(true, copia(...entre(1, 5)), 50);
+    await conectar();
+    expect(paginasNovas()).toBe(0);
+    await soltar(0);
+    presas = null;
+  });
+
+  it('a conversa curta fica inteira', async () => {
+    noServidor = entre(1, 3);
+    await abrir(true, copia(1));
+    noServidor = entre(1, 12);
+    await voltarAoApp();
+    expect(naTela()).toEqual(entre(1, 12));
+  });
+
+  // Anything in any order: once all is back and the top is reached, nothing may be missing.
+  it.each(entre(1, 40))('ao acaso (%i), no fim nada falta', async semente => {
+    let passo = semente * 7919;
+    const sorte = (ate: number) => {
+      passo = (passo * 1103515245 + 12345) % 2147483648;
+      return Math.floor((passo / 2147483648) * ate);
+    };
+    let ligado = true;
+    await abrir(true, sorte(2) ? copia(...entre(1, 5), 90) : []);
+    for (let vez = 0; vez < 30; vez += 1) {
+      const novas = 1 + sorte(30);
+      const ultima = noServidor.length;
+      const acoes = [
+        async () => {
+          for (const id of entre(ultima + 1, ultima + novas)) {
+            noServidor = entre(1, id);
+            if (ligado) await chegar(id);
+          }
+        },
+        async () => {
+          ligado = false;
+          await cair();
+        },
+        async () => {
+          ligado = true;
+          await conectar();
+        },
+        () => ir('background'),
+        () => ir('active'),
+        () => subir(),
+        async () => void (foraDoAr = !foraDoAr),
+        async () => void (presas = presas ?? []),
+        async () => {
+          const soltas = presas ?? [];
+          presas = null;
+          await act(async () => soltas.sort(() => sorte(3) - 1).forEach(soltarUma => soltarUma()));
+        },
+      ];
+      await acoes[sorte(acoes.length)]();
+    }
+    const soltas = presas ?? [];
+    presas = null;
+    foraDoAr = false;
+    await act(async () => soltas.forEach(soltarUma => soltarUma()));
+    await ir('active');
+    await conectar();
+    for (let vez = 0; vez < 40; vez += 1) await subir();
+    expect(naTela()).toEqual(entre(1, noServidor.length));
   });
 });
 
@@ -290,6 +539,8 @@ describe('interface antiga', () => {
     await voltarAoApp();
     mockRota = 'ChatScreen';
     await voltarAoApp();
+    await cair();
+    await conectar();
     await subir();
     expect(naTela()).toEqual([...inicio, ...entre(81, 100), ...entre(131, 150)]);
     expect(pedidos).toEqual([

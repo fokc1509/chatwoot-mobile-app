@@ -1,11 +1,11 @@
-import { createSlice, createEntityAdapter } from '@reduxjs/toolkit';
+import { createSlice, createEntityAdapter, original } from '@reduxjs/toolkit';
 import { Conversation } from '@/types/Conversation';
 import { conversationActions } from './conversationActions';
 import { findPendingMessageIndex } from '@/utils/conversationUtils';
 
 import { CONTENT_TYPES, MESSAGE_TYPES } from '@/constants';
 import { Message } from '@/types/Message';
-import { heldBesideNewestPage } from './messageHistory';
+import { joinNewestPage } from './messageHistory';
 import { PendingMessage } from './conversationTypes';
 
 export interface ConversationState {
@@ -247,17 +247,21 @@ const conversationSlice = createSlice({
           return;
         }
         const conversation = state.entities[conversationId];
-        const { afterId, beforeId, resetMessages, history } = action.meta.arg;
+        const { afterId, beforeId, resetMessages, newest, onlyIfHeld } = action.meta.arg;
 
-        if (history && beforeId == null) {
-          conversation.messages = heldBesideNewestPage(conversation.messages, messages, history);
-        } else if (history && !conversation.messages.some(({ id }) => id === beforeId)) {
+        if (onlyIfHeld && !conversation.messages.some(({ id }) => id === beforeId)) {
           // Older than messages replaced while it was on its way.
           state.isLoadingMessages = false;
           return;
         }
 
-        if (resetMessages) {
+        if (newest) {
+          // The messages themselves, and not drafts: whether each changed is told by identity.
+          const held = original(conversation.messages) ?? conversation.messages;
+          conversation.messages = joinNewestPage(held, messages, newest);
+          state.isAllMessagesFetched = messages.length < 20;
+          state.isAllNewerMessagesFetched = true;
+        } else if (resetMessages) {
           // Search navigation: replace the list with the target + older window so
           // there is no gap with previously loaded messages. Newer messages are
           // fetched separately and paged in on scroll-down.

@@ -14,12 +14,12 @@ import {
 } from '@/store/conversation/conversationSelectors';
 import { selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { conversationActions } from '@/store/conversation/conversationActions';
-import type { MessagesPayload } from '@/store/conversation/conversationTypes';
 import { isOnServer } from '@/store/conversation/messageHistory';
 import { selectAttachments } from '@/store/conversation/sendMessageSlice';
 import { Animated } from 'react-native';
 import { getGroupedMessages, isAnEmailChannel } from '@/utils';
 import { MessagesList } from './MessagesList';
+import { useNewestPage } from './useNewestPage';
 import { useScrollToMessage } from './useScrollToMessage';
 import { useTailwind } from '@/theme/useTailwind';
 import { conversationParticipantActions } from '@/store/conversation-participant/conversationParticipantActions';
@@ -110,8 +110,12 @@ export const MessagesListContainer = () => {
   const messages = useAppSelector(state => getMessagesByConversationId(state, { conversationId }));
   const attachments = useAppSelector(selectAttachments);
   const novaInterface = useAppSelector(selectNovaInterface);
-  // Until the first page arrives, what is loaded is a copy from before, maybe with a hole in it.
-  const hasFirstPage = useRef(false);
+  const newestPage = useNewestPage({
+    enabled: novaInterface,
+    conversationId,
+    messages,
+    inSearchWindow: !!messageId && (isSearchLoading || !isAllNewerMessagesFetched),
+  });
 
   const { setAddMenuOptionSheetState } = useChatWindowContext();
   const { messageListRef } = useRefsContext();
@@ -147,24 +151,6 @@ export const MessagesListContainer = () => {
     return null;
   }, [messages]);
 
-  const loadNewestPage = useCallback(
-    async (payload: MessagesPayload) => {
-      if (!novaInterface) {
-        dispatch(conversationActions.fetchPreviousMessages(payload));
-        return;
-      }
-      // No list of conversations refreshes the copies in this interface.
-      const history = hasFirstPage.current ? 'join' : 'replace';
-      const result = await dispatch(
-        conversationActions.fetchPreviousMessages({ ...payload, history }),
-      );
-      if (conversationActions.fetchPreviousMessages.fulfilled.match(result)) {
-        hasFirstPage.current = true;
-      }
-    },
-    [dispatch, novaInterface],
-  );
-
   const loadMessages = useCallback(
     async ({
       loadingMessagesForFirstTime = false,
@@ -180,6 +166,7 @@ export const MessagesListContainer = () => {
         // spans are unreliable because message ids are global across all
         // conversations). First the target + older messages (resets the list),
         // then a page of newer messages so the target has context on both sides.
+        newestPage.openWindow();
         const resetRequest = dispatch(
           conversationActions.fetchPreviousMessages({
             conversationId,
@@ -197,6 +184,9 @@ export const MessagesListContainer = () => {
         ) {
           return;
         }
+        if (conversationActions.fetchPreviousMessages.fulfilled.match(resetResult)) {
+          newestPage.windowOpened(resetResult.payload.messages);
+        }
         const newerRequest = dispatch(
           conversationActions.fetchPreviousMessages({
             conversationId,
@@ -206,8 +196,16 @@ export const MessagesListContainer = () => {
         inFlightSearchFetchesRef.current.push(newerRequest);
         await newerRequest;
       } else if (loadingMessagesForFirstTime) {
-        hasFirstPage.current = false;
-        loadNewestPage({ conversationId, beforeId: null });
+        if (novaInterface) {
+          newestPage.open();
+          return;
+        }
+        dispatch(
+          conversationActions.fetchPreviousMessages({
+            conversationId,
+            beforeId: null,
+          }),
+        );
       } else if (loadOlder) {
         // Load older messages (before the oldest message we have)
         const beforeId = lastMessageId();
@@ -216,7 +214,7 @@ export const MessagesListContainer = () => {
             conversationActions.fetchPreviousMessages({
               conversationId,
               beforeId,
-              ...(novaInterface && { history: 'join' as const }),
+              ...(novaInterface && { onlyIfHeld: true }),
             }),
           );
         }
@@ -234,7 +232,7 @@ export const MessagesListContainer = () => {
         }
       }
     },
-    [conversationId, dispatch, lastMessageId, firstMessageId, loadNewestPage, novaInterface],
+    [conversationId, dispatch, lastMessageId, firstMessageId, newestPage, novaInterface],
   );
 
   // Update messages when app comes to foreground from background
@@ -245,10 +243,13 @@ export const MessagesListContainer = () => {
         // Only refresh to the latest page when already at the newest edge. While a
         // search window (older messages) is showing, refreshing would prepend the
         // latest page with a gap and disable newer pagination.
-        if (novaInterface) {
-          // Also with a screen of the lead on top: the socket would join the next message to a hole.
-          if (isAllNewerMessagesFetched) loadNewestPage({ conversationId, silent: true });
-        } else if (routeName && SCREENS.CHAT === routeName && isAllNewerMessagesFetched) {
+        // The new interface has its own: see useNewestPage.
+        if (
+          !novaInterface &&
+          routeName &&
+          SCREENS.CHAT === routeName &&
+          isAllNewerMessagesFetched
+        ) {
           dispatch(
             conversationActions.fetchPreviousMessages({
               conversationId,
@@ -261,14 +262,7 @@ export const MessagesListContainer = () => {
     return () => {
       appStateListener?.remove();
     };
-  }, [
-    appState,
-    conversationId,
-    dispatch,
-    isAllNewerMessagesFetched,
-    loadNewestPage,
-    novaInterface,
-  ]);
+  }, [appState, conversationId, dispatch, isAllNewerMessagesFetched, novaInterface]);
 
   // Inverted list: older history is at the end of the data, fetched when the
   // user scrolls to the bottom (visually the top).
@@ -310,6 +304,7 @@ export const MessagesListContainer = () => {
     dispatch(conversationParticipantActions.index({ conversationId }));
     return () => {
       active = false;
+      newestPage.cancel();
       inFlightSearchFetchesRef.current.forEach(request => request.abort());
       inFlightSearchFetchesRef.current = [];
     };

@@ -67,6 +67,7 @@ import { checkOutboundPickup } from '@/store/call/arqosOutboundActions';
 import { callActions } from '@/store/call/callActions';
 import { clearActiveCall, clearLocalCall } from '@/store/call/callSlice';
 import { leadReload } from '@/store/lead/leadReload';
+import { socketConnection } from './socketConnection';
 
 interface ActionCableConfig {
   pubSubToken: string;
@@ -132,6 +133,12 @@ class ActionCableConnector extends BaseActionCableConnector {
     probeConverters(store);
     checkOutboundPickup(store);
     leadReload.request();
+    if (currentConnector === this) socketConnection.set(true);
+  }
+
+  // That of the previous account may still close after the new one connects.
+  protected onDisconnected() {
+    if (currentConnector === this) socketConnection.set(false);
   }
 
   onMessageCreated = (data: Message) => {
@@ -382,6 +389,7 @@ let currentConnector: ActionCableConnector | null = null;
 export default {
   init({ pubSubToken, webSocketUrl, accountId, userId }: ActionCableConfig) {
     currentConnector?.disconnect();
+    socketConnection.set(false);
     currentConnector = new ActionCableConnector(pubSubToken, webSocketUrl, accountId, userId);
     return currentConnector;
   },

@@ -38,7 +38,7 @@ class BaseActionCableConnector {
 
     channel.on('received', this.onReceived);
     channel.on('connected', this.handleConnected);
-    channel.on('disconnect', this.handleDisconnected);
+    channel.on('disconnected', this.handleDisconnected);
 
     this.events = {};
     this.accountId = accountId;
@@ -80,7 +80,10 @@ class BaseActionCableConnector {
 
   private handleDisconnected = (): void => {
     console.log('Disconnected from ActionCable');
+    this.onDisconnected();
   };
+
+  protected onDisconnected(): void {}
 }
 
 export default BaseActionCableConnector;
