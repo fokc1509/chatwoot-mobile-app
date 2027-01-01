@@ -1,6 +1,10 @@
 import { combineReducers } from 'redux';
 
-import { persistedAuthSlice, persistedSettingsSlice } from '@/store/persistConfig';
+import {
+  persistedArqosInterfaceSlice,
+  persistedAuthSlice,
+  persistedSettingsSlice,
+} from '@/store/persistConfig';
 import conversationFilterSlice from '@/store/conversation/conversationFilterSlice';
 import conversationSelectedSlice from '@/store/conversation/conversationSelectedSlice';
 import conversationHeaderSlice from '@/store/conversation/conversationHeaderSlice';
@@ -70,4 +74,5 @@ export const appReducer = combineReducers({
   account: accountSlice,
   ligacoes: ligacaoSlice,
   metaTemplates: metaTemplateSlice,
+  arqosInterface: persistedArqosInterfaceSlice,
 });

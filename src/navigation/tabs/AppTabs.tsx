@@ -22,6 +22,7 @@ import ResolveAttributesScreen from '@/screens/resolve-attributes/ResolveAttribu
 import type { ResolveAttributesParams } from '@/screens/resolve-attributes/useRequiredAttributes';
 
 import { SideColumnDivider } from './SideColumnDivider';
+import { ArqosInterfaceHost } from './ArqosInterfaceHost';
 import { LayoutChangeCover } from './LayoutChangeCover';
 import { GlassToastHost } from '@/components-next/toast';
 import { CallChoiceHost, InAppCallScreen } from '@/screens/call';
@@ -138,6 +139,7 @@ export const AppTabs = () => {
             component={MetaTemplateFillScreen}
           />
         </Stack.Navigator>
+        <ArqosInterfaceHost />
         <SideColumnDivider />
         <LayoutChangeCover />
         <InAppCallScreen />

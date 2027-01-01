@@ -69,6 +69,7 @@ import { CallDebug } from './components/CallDebug';
 import { DebugActions } from './components/DebugActions';
 import { WorkPausedNote } from './components/WorkPausedNote';
 import { useWorkPreferences } from './hooks/useWorkPreferences';
+import { novaInterfaceItem } from './novaInterfaceItem';
 import {
   selectCurrentUserAvailability,
   selectSupportsWorkPreferences,
@@ -84,6 +85,12 @@ import {
 } from '@/store/settings/settingsSelectors';
 import { settingsActions } from '@/store/settings/settingsActions';
 import { setLocale } from '@/store/settings/settingsSlice';
+import {
+  interfaceKey,
+  selectNovaInterface,
+  selectPodeUsarNova,
+} from '@/store/arqos-interface/arqosInterfaceSelectors';
+import { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
 
 import AnalyticsHelper from '@/utils/analyticsUtils';
 import { PROFILE_EVENTS } from '@/constants/analyticsEvents';
@@ -204,6 +211,9 @@ const SettingsScreen = () => {
   const enableAccountSwitch = accounts.length > 1;
 
   const activeLocale = useSelector(selectLocale);
+  const arqosInterfaceKey = useAppSelector(interfaceKey);
+  const podeUsarNova = useAppSelector(selectPodeUsarNova);
+  const novaInterfaceOn = useAppSelector(selectNovaInterface);
   const {
     userAvailabilityStatusSheetRef,
     languagesModalSheetRef,
@@ -306,7 +316,16 @@ const SettingsScreen = () => {
     },
   ];
 
+  const novaInterface = novaInterfaceItem({ podeUsar: podeUsarNova, on: novaInterfaceOn });
+
+  const toggleNovaInterface = () => {
+    if (!arqosInterfaceKey) return;
+    hapticSelection?.();
+    dispatch(setPreference({ key: arqosInterfaceKey, on: !novaInterfaceOn }));
+  };
+
   const preferencesList: GenericListType[] = [
+    ...(novaInterface ? [{ ...novaInterface, onPressListItem: toggleNovaInterface }] : []),
     {
       hasChevron: true,
       title: i18n.t('SETTINGS.APPEARANCE'),

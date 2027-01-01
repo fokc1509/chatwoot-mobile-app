@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Sentry from '@sentry/react-native';
 import type { Reducer } from '@reduxjs/toolkit';
 import { getStoredState, persistReducer, type PersistedState } from 'redux-persist';
+import arqosInterfaceSlice from '@/store/arqos-interface/arqosInterfaceSlice';
 import authSlice from '@/store/auth/authSlice';
 import settingsSlice from '@/store/settings/settingsSlice';
 import { repairPersistedWebSocketUrl } from '@/store/settings/settingsUtils';
@@ -11,6 +12,15 @@ export const ROOT_PERSIST_VERSION = 2;
 
 export const SESSION_SLICES = ['auth', 'settings'] as const;
 type SessionSlice = (typeof SESSION_SLICES)[number];
+
+const ARQOS_INTERFACE_KEY = 'arqosInterface';
+
+/**
+ * Slices saved under their own key. The root entry must never carry one: rehydrated from there,
+ * the slice would lose its value and stop being saved.
+ */
+export const SELF_PERSISTED_SLICES = [...SESSION_SLICES, ARQOS_INTERFACE_KEY] as const;
+type SelfPersistedSlice = (typeof SELF_PERSISTED_SLICES)[number];
 
 let rootRead: Promise<string | null> | undefined;
 
@@ -58,10 +68,10 @@ const readSliceFromRoot = async (key: SessionSlice) => {
   }
 };
 
-export const withoutSessionSlices = <T extends Record<string, unknown>>(state: T) => {
+export const withoutSelfPersistedSlices = <T extends Record<string, unknown>>(state: T) => {
   const rest: Record<string, unknown> = { ...state };
-  SESSION_SLICES.forEach(key => delete rest[key]);
-  return rest as Omit<T, SessionSlice>;
+  SELF_PERSISTED_SLICES.forEach(key => delete rest[key]);
+  return rest as Omit<T, SelfPersistedSlice>;
 };
 
 /**
@@ -90,4 +100,10 @@ export const persistedSettingsSlice = persistSessionReducer(
   'settings',
   settingsSlice,
   repairPersistedWebSocketUrl,
+);
+
+/** Access to the new interface and the user's choice; kept on logout, unlike the root slices. */
+export const persistedArqosInterfaceSlice = persistReducer(
+  { key: ARQOS_INTERFACE_KEY, storage: AsyncStorage },
+  arqosInterfaceSlice,
 );

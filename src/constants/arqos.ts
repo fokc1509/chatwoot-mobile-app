@@ -12,6 +12,12 @@ export const ARQOS_HIDE_UPSTREAM_TEMPLATES: boolean = true;
  */
 export const ARQOS_DISABLE_BULK_STATUS: boolean = true;
 
+/**
+ * New interface for brokers (Leads). Off, the app neither asks for the access nor offers it in
+ * Settings, and everyone stays on today's interface.
+ */
+export const ARQOS_LEADS_ENABLED: boolean = true;
+
 /** Marks a contact that is not a lead. Only administrators and supervisors may take it off. */
 export const ARQOS_NOT_LEAD_LABEL = 'arqos';
 

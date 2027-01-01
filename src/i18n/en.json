@@ -1088,6 +1088,11 @@
       "RETOMAR": "Resume attendance"
     }
   },
+  "ARQOS_LEADS": {
+    "MENU": {
+      "NOVA_INTERFACE": "New interface"
+    }
+  },
   "COPILOT": {
     "IMPROVE_REPLY": "Improve reply",
     "CHANGE_TONE": "Change tone",

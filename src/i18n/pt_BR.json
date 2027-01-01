@@ -1088,6 +1088,11 @@
       "RETOMAR": "Retomar atendimento"
     }
   },
+  "ARQOS_LEADS": {
+    "MENU": {
+      "NOVA_INTERFACE": "Nova interface"
+    }
+  },
   "COPILOT": {
     "IMPROVE_REPLY": "Melhorar resposta",
     "CHANGE_TONE": "Mudar o tom",
