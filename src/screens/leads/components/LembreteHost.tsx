@@ -47,7 +47,7 @@ const NOTA_MAX = 300;
  */
 const FUSO = 'Etc/GMT+3';
 
-/** Longest wait for the sheet to finish appearing or closing (its fade takes well under this). */
+/** Longest wait for the sheet to finish closing (its fade takes well under this). */
 const FADE_TIMEOUT_MS = 1000;
 /** From when a sheet that has not appeared counts as refused by iOS, and not as slow. */
 const REFUSED_AFTER_MS = 3000;
@@ -232,7 +232,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
   const esperaAparecer = sessao.fechada && visible;
   useEffect(() => {
     if (!esperaAparecer) return undefined;
-    const timer = setTimeout(() => muda({ apareceu: true }), FADE_TIMEOUT_MS);
+    const timer = setTimeout(() => muda({ apareceu: true }), REFUSED_AFTER_MS);
     return () => clearTimeout(timer);
   }, [esperaAparecer, muda]);
 
@@ -280,7 +280,9 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
       const ultimo = ultimoRef.current;
       if (ultimo) {
         const aberto = pedidoRef.current === ultimo;
-        const aparecendo = !ultimo.apareceu && Date.now() - ultimo.abertoEm < REFUSED_AFTER_MS;
+        const idade = Date.now() - ultimo.abertoEm;
+        // Negative when the device clock was set back: that would hold it for as long.
+        const aparecendo = !ultimo.apareceu && idade >= 0 && idade < REFUSED_AFTER_MS;
         // One at a time, unless iOS refused to present it.
         if (aberto && (ultimo.apareceu || aparecendo)) return;
         // Replacing a modal that is still appearing, even one already asked to close, would leave

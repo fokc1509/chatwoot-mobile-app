@@ -699,10 +699,11 @@ describe('enquanto a folha aparece', () => {
     expect(folha()).toBeUndefined();
   });
 
-  it('no iOS, não espera para sempre', async () => {
+  // Asked to close while iOS still presents it, a slow sheet would stay over the app.
+  it('no iOS, espera 3 s pela que demora a aparecer, e não para sempre', async () => {
     recusar();
     await pedirParaAbrir();
-    await act(async () => jest.advanceTimersByTime(999));
+    await act(async () => jest.advanceTimersByTime(2999));
     expect(folha()).toBeDefined();
     await act(async () => jest.advanceTimersByTime(1));
     expect(folha()).toBeUndefined();
@@ -761,6 +762,15 @@ describe('enquanto a folha aparece', () => {
     expect(modal()).not.toBe(primeiro);
     expect(get).toHaveBeenLastCalledWith('conversations/7/lembrete', expect.anything());
     expect(folha()).toBeDefined();
+  });
+
+  it('no iOS, o relógio atrasado depois de abrir não prende a folha que não apareceu', async () => {
+    await pedirParaAbrir();
+    const primeiro = modal();
+    jest.setSystemTime(MANHA.getTime() - 3600_000);
+    await abrir(7);
+    expect(modal()).not.toBe(primeiro);
+    expect(get).toHaveBeenLastCalledWith('conversations/7/lembrete', expect.anything());
   });
 
   it('no iOS, o aviso atrasado do modal anterior não vale para o seguinte', async () => {
