@@ -1,6 +1,7 @@
-import { configureStore, type AnyAction } from '@reduxjs/toolkit';
+import { configureStore, isAnyOf, type AnyAction } from '@reduxjs/toolkit';
 
 import arqosInterfaceReducer from '@/store/arqos-interface/arqosInterfaceSlice';
+import { authActions } from '@/store/auth/authActions';
 import { setAccount } from '@/store/auth/authSlice';
 
 import { fetchLeads } from '../leadActions';
@@ -45,6 +46,17 @@ const deferred = <T>() => {
 
 type AuthState = { user: { id: number; account_id: number } | null };
 
+const signedIn = isAnyOf(
+  authActions.login.fulfilled,
+  authActions.verifyMfa.fulfilled,
+  authActions.loginWithSso.fulfilled,
+);
+const signIn = (thunk: 'login' | 'verifyMfa' | 'loginWithSso', id: number) => ({
+  type: authActions[thunk].fulfilled.type,
+  payload: { user: { id, account_id: 1 }, headers: {} },
+  meta: {},
+});
+
 const setupStore = () => {
   const types: string[] = [];
   const store = configureStore({
@@ -52,6 +64,7 @@ const setupStore = () => {
       auth: (state: AuthState = { user: { id: 7, account_id: 1 } }, action: AnyAction) => {
         types.push(action.type);
         if (setAccount.match(action)) return { user: { id: 7, account_id: action.payload } };
+        if (signedIn(action)) return { user: (action as AnyAction).payload.user };
         if (action.type === 'test/login') return { user: action.payload };
         return state;
       },
@@ -240,6 +253,98 @@ describe('another account', () => {
 
     expect(leads()).toEqual({ accountId: 2, ...EMPTY, status: 'carregando' });
     await fetching;
+  });
+});
+
+describe('another user without a logout', () => {
+  it.each(['login', 'verifyMfa', 'loginWithSso'] as const)(
+    '%s empties the list, and a failure does not bring the previous one back',
+    async thunk => {
+      const { store, leads } = setupStore();
+      await store.dispatch(fetchLeads());
+      store.dispatch(signIn(thunk, 8));
+      expect(leads()).toEqual({ accountId: null, ...EMPTY });
+
+      list.mockRejectedValueOnce(httpError(500));
+      await store.dispatch(fetchLeads());
+      expect(leads()).toEqual({ accountId: 1, ...EMPTY, status: 'erro' });
+    },
+  );
+
+  it.each([
+    ['answer', (request: ReturnType<typeof deferred>) => request.resolve(answer([lead(1)]))],
+    ['failure', (request: ReturnType<typeof deferred>) => request.reject(httpError(500))],
+  ])('drops the late %s of the previous one', async (_, settle) => {
+    const { store, leads } = setupStore();
+    const late = deferred();
+    list.mockReturnValueOnce(late.promise);
+    const fetching = store.dispatch(fetchLeads());
+    store.dispatch(signIn('loginWithSso', 8));
+    settle(late);
+    await fetching;
+
+    expect(leads()).toEqual({ accountId: null, ...EMPTY });
+  });
+});
+
+describe('two requests at once', () => {
+  const settlements: [string, (request: ReturnType<typeof deferred>) => void][] = [
+    ['answer', request => request.resolve(answer([lead(1)]))],
+    ['failure', request => request.reject(httpError(500))],
+    ['refusal', request => request.reject(httpError(403))],
+  ];
+  const twoRequests = (between: (store: ReturnType<typeof setupStore>['store']) => void) => {
+    const { store, leads } = setupStore();
+    const [older, newer] = [deferred(), deferred()];
+    list.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const first = store.dispatch(fetchLeads());
+    between(store);
+    const second = store.dispatch(fetchLeads());
+    return { store, leads, older, newer, first, second };
+  };
+  const backAndForth = (store: ReturnType<typeof setupStore>['store']) => {
+    store.dispatch(setAccount(2));
+    store.dispatch(setAccount(1));
+  };
+
+  describe.each([
+    ['after leaving the account and returning', backAndForth],
+    ['after turning the interface off and on', () => {}],
+  ])('%s', (_, between) => {
+    it.each(settlements)('the older %s does not replace the newer list', async (__, settle) => {
+      const { store, leads, older, newer, first, second } = twoRequests(between);
+      newer.resolve(answer([lead(3)]));
+      await second;
+      settle(older);
+
+      expect((await first).payload).toBe('stale');
+      expect(leads()).toMatchObject({ accountId: 1, leads: [lead(3)], status: 'pronto' });
+      expect(store.getState().arqosInterface.access).toEqual({ [KEY]: true });
+    });
+
+    it.each(settlements)(
+      'the older %s that comes first waits for the newer',
+      async (__, settle) => {
+        const { leads, older, newer, first, second } = twoRequests(between);
+        settle(older);
+        await first;
+        expect(leads()).toEqual({ accountId: 1, ...EMPTY, status: 'carregando' });
+
+        newer.resolve(answer([lead(3)]));
+        await second;
+        expect(leads()).toMatchObject({ leads: [lead(3)], status: 'pronto' });
+      },
+    );
+  });
+
+  it('the failure of the newer one counts, and the older answer does not hide it', async () => {
+    const { leads, older, newer, first, second } = twoRequests(() => {});
+    newer.reject(httpError(500));
+    await second;
+    older.resolve(answer([lead(1)]));
+    await first;
+
+    expect(leads()).toEqual({ accountId: 1, ...EMPTY, status: 'erro' });
   });
 });
 

@@ -15,8 +15,15 @@ export interface LeadsPayload {
   geradoEm: string;
 }
 
-/** Rejection of a request whose user or account is no longer the current one. */
+/**
+ * Rejection of a request followed by a newer one, or whose user or account is no longer the
+ * current one.
+ */
 export const STALE = 'stale';
+
+// A later request can start while this one runs: the account was left and chosen again, or the new
+// interface was turned off and on.
+let latestRequestId: string | undefined;
 
 const requestLeads = async (): Promise<LeadsPayload> => {
   const response = await LeadService.list();
@@ -38,14 +45,16 @@ export const fetchLeads = createAsyncThunk<
   { state: InterfaceKeyState; rejectValue: typeof STALE; pendingMeta: { accountId: number | null } }
 >(
   'leads/fetchLeads',
-  async (_, { dispatch, getState, rejectWithValue }) => {
+  async (_, { dispatch, getState, rejectWithValue, requestId }) => {
+    latestRequestId = requestId;
     const key = interfaceKey(getState());
-    const isStale = () => interfaceKey(getState()) !== key;
+    const isLatest = () => latestRequestId === requestId;
+    const isStale = () => !isLatest() || interfaceKey(getState()) !== key;
     try {
       const payload = await requestLeads();
       return isStale() ? rejectWithValue(STALE) : payload;
     } catch (error) {
-      if (key !== null && isPermissionDenied(error)) dispatch(accessDenied({ key }));
+      if (key !== null && isLatest() && isPermissionDenied(error)) dispatch(accessDenied({ key }));
       if (isStale()) return rejectWithValue(STALE);
       throw error;
     }

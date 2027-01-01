@@ -6,6 +6,7 @@ import { configureStore } from '@reduxjs/toolkit';
 import { ArqosInterfaceHost } from '@/navigation/tabs/ArqosInterfaceHost';
 import { ArqosInterfaceService } from '@/store/arqos-interface/arqosInterfaceService';
 import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
+import { authActions } from '@/store/auth/authActions';
 import { setAccount } from '@/store/auth/authSlice';
 import { INTERVAL_MS, leadReload } from '@/store/lead/leadReload';
 import { LeadService } from '@/store/lead/leadService';
@@ -37,8 +38,19 @@ const on = { [KEY]: true, [OTHER_KEY]: true };
 const setupStore = (preference: Record<string, boolean>) =>
   configureStore({
     reducer: {
-      auth: (state: { user: object } = { user: { id: 7, account_id: 1 } }, action) =>
-        setAccount.match(action) ? { user: { id: 7, account_id: action.payload } } : state,
+      auth: (
+        state: { user: object; headers: object } = {
+          user: { id: 7, account_id: 1 },
+          headers: {},
+        },
+        action,
+      ) => {
+        if (setAccount.match(action)) {
+          return { ...state, user: { id: 7, account_id: action.payload } };
+        }
+        if (authActions.loginWithSso.fulfilled.match(action)) return action.payload;
+        return state;
+      },
       settings: (state: { installationUrl: string } = { installationUrl: SERVER }) => state,
       arqosInterface: arqosInterfaceReducer,
       leads: leadReducer,
@@ -120,6 +132,39 @@ it('on account change loads the new list at once, without the late one', async (
   expect(shown()).toEqual([2]);
 
   await act(async () => release(answer(1)));
+  expect(shown()).toEqual([2]);
+});
+
+// The sign-in empties the list, and the key of the user and account is still the same.
+it('loads at once when the same user signs in again', async () => {
+  await render(on);
+  await act(async () => {
+    mockStore.dispatch({
+      type: authActions.loginWithSso.fulfilled.type,
+      payload: { user: { id: 7, account_id: 1 }, headers: {} },
+      meta: {},
+    });
+  });
+
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(shown()).toEqual([1]);
+});
+
+it('turned off and on during a load, settles who waited and keeps the newer list', async () => {
+  await render(on);
+  let release!: (value: unknown) => void;
+  list.mockReturnValueOnce(new Promise(resolve => (release = resolve)));
+  const waiting = [jest.fn(), jest.fn()];
+  leadReload.reloadNow().then(waiting[0]);
+  leadReload.reloadUntil(() => false).then(waiting[1]);
+
+  list.mockResolvedValueOnce(answer(2));
+  await act(async () => void mockStore.dispatch(setPreference({ key: KEY, on: false })));
+  await act(async () => void mockStore.dispatch(setPreference({ key: KEY, on: true })));
+  expect(shown()).toEqual([2]);
+
+  await act(async () => release(answer(1)));
+  waiting.forEach(done => expect(done).toHaveBeenCalledTimes(1));
   expect(shown()).toEqual([2]);
 });
 

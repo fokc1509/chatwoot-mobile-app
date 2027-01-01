@@ -1,5 +1,6 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, isAnyOf } from '@reduxjs/toolkit';
 
+import { authActions } from '@/store/auth/authActions';
 import { setAccount } from '@/store/auth/authSlice';
 import { fetchLeads, STALE } from './leadActions';
 import type { Lead, Vendido } from './leadTypes';
@@ -43,7 +44,16 @@ const leadSlice = createSlice({
       })
       .addCase(fetchLeads.rejected, (state, action) => {
         if (action.payload !== STALE) state.status = 'erro';
-      });
+      })
+      // An SSO link puts another user in, maybe in the same account, without a logout.
+      .addMatcher(
+        isAnyOf(
+          authActions.login.fulfilled,
+          authActions.verifyMfa.fulfilled,
+          authActions.loginWithSso.fulfilled,
+        ),
+        () => initialState,
+      );
   },
 });
 
