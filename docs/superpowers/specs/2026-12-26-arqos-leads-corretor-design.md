@@ -1,6 +1,6 @@
 # Leads do corretor no app Arqos Atendimento: design
 
-Data: 2026-12-26 · Etapa 1 da nova cara do app (corretor). **Situação: PARADA, não construir. Em 26/12/2026 o Felipe
+Data: 2026-12-26 · Etapa 1 da nova cara do app (corretor). **Situação: SUBSTITUÍDA por `2027-01-01-arqos-meus-leads-celular-design.md`, não construir. Em 26/12/2026 o Felipe
 esclareceu que a interface nova é para o Chatwoot na web; o aplicativo de celular não muda agora.**
 Mockups: artefato privado "da383bc6", quadros H (Celular, meus leads; Celular, conversa). Onde este texto e o mockup
 divergem, vale este texto (seção "O que muda em relação ao mockup").
