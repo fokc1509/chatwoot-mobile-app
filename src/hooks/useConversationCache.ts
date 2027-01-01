@@ -1,5 +1,5 @@
 import { NavigationContainerRefContext } from '@react-navigation/native';
-import { useCallback, useContext, useEffect } from 'react';
+import { useCallback, useContext, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { LAST_ACTIVE_TIMESTAMP_THRESHOLD } from '@/constants';
@@ -15,6 +15,8 @@ import {
 } from '@/store/conversation/conversationSelectors';
 import { keepConversations } from '@/store/conversation/conversationSlice';
 import { isOnServer } from '@/store/conversation/messageHistory';
+import type { Message } from '@/types';
+import { hasOneDayPassed } from '@/utils/dateTimeUtils';
 
 /**
  * Conversations held before the cache is emptied with the app in front. Each takes a few KB, and
@@ -48,33 +50,39 @@ export const useConversationInPane = (id: number | null | undefined): void => {
   }, [id]);
 };
 
-const keepOnlyOpen = (open: OpenParams[]) => (dispatch: AppDispatch, getState: () => RootState) => {
-  const state = getState();
-  const conversationIds = ids([
-    ...open.map(({ conversationId }) => conversationId),
-    ...[...inPane].map(({ id }) => id),
-    // An Arqos call has the number of the conversation in the second.
-    ...selectCalls(state).flatMap(call => [call.conversationId, call.conversationDisplayId]),
-    // Only the phone has these messages.
-    ...selectAllConversations(state)
-      .filter(({ messages }) => messages?.some(message => !isOnServer(message)))
-      .map(({ id }) => id),
-  ]);
-  const conversations = conversationIds.map(id => selectConversationById(state, id));
-  const contactIds = [
-    ...open.map(({ contactId }) => contactId),
-    ...conversations.map(conversation => conversation?.meta?.sender?.id),
-  ];
-  dispatch(keepConversations(conversationIds));
-  dispatch(keepContacts(ids(contactIds)));
-  dispatch(keepAssignableAgents(ids(conversations.map(conversation => conversation?.inboxId))));
-};
+/** Only the phone has it. After one day it can no longer be retried, and one cut short never ends. */
+const isWaitingToBeSent = (message: Message): boolean =>
+  !isOnServer(message) && !hasOneDayPassed(message.createdAt);
+
+const keepOnlyOpen =
+  (open: OpenParams[], keepUnsent: boolean) =>
+  (dispatch: AppDispatch, getState: () => RootState) => {
+    const state = getState();
+    const unsent = keepUnsent
+      ? selectAllConversations(state).filter(({ messages }) => messages?.some(isWaitingToBeSent))
+      : [];
+    const conversationIds = ids([
+      ...open.map(({ conversationId }) => conversationId),
+      ...[...inPane].map(({ id }) => id),
+      // An Arqos call has the number of the conversation in the second.
+      ...selectCalls(state).flatMap(call => [call.conversationId, call.conversationDisplayId]),
+      ...unsent.map(({ id }) => id),
+    ]);
+    const conversations = conversationIds.map(id => selectConversationById(state, id));
+    const contactIds = [
+      ...open.map(({ contactId }) => contactId),
+      ...conversations.map(conversation => conversation?.meta?.sender?.id),
+    ];
+    dispatch(keepConversations(conversationIds));
+    dispatch(keepContacts(ids(contactIds)));
+    dispatch(keepAssignableAgents(ids(conversations.map(conversation => conversation?.inboxId))));
+  };
 
 /**
  * The socket brings every conversation of the inbox, and the phone saves them. The old interface
  * empties them in its list, which the new one does not have: here it is done on launch, on return
- * after a while and when they are too many, except for what open screens and calls use and for
- * messages that were not sent.
+ * after a while and when they are too many, except for what open screens and calls use and,
+ * for one day, for messages that were not sent.
  */
 export const useConversationCache = (): void => {
   const dispatch = useAppDispatch();
@@ -85,8 +93,20 @@ export const useConversationCache = (): void => {
     state => novaInterface && state.conversations.ids.length > CACHE_LIMIT,
   );
 
+  // An SSO link can replace the user without a logout, and the messages not sent are of the previous
+  // one. Noted in either interface, before the effects below: the access of the new user may take long.
+  const owner = useRef<string | null>(null);
+  const ownerChanged = useRef(false);
+  useEffect(() => {
+    if (key === null) return;
+    if (owner.current !== null && owner.current !== key) ownerChanged.current = true;
+    owner.current = key;
+  }, [key]);
+
   const empty = useCallback(() => {
-    dispatch(keepOnlyOpen(openParams(navigation?.getRootState() as OpenRoutes | undefined)));
+    const open = openParams(navigation?.getRootState() as OpenRoutes | undefined);
+    dispatch(keepOnlyOpen(open, !ownerChanged.current));
+    ownerChanged.current = false;
   }, [dispatch, navigation]);
 
   useEffect(() => {

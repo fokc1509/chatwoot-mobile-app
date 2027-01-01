@@ -7,6 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CACHE_LIMIT, useConversationInPane } from '@/hooks/useConversationCache';
 import { ArqosInterfaceHost } from '@/navigation/tabs/ArqosInterfaceHost';
+import { arqosInterfaceActions } from '@/store/arqos-interface/arqosInterfaceActions';
 import { ArqosInterfaceService } from '@/store/arqos-interface/arqosInterfaceService';
 import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
 import { assignableAgentActions } from '@/store/assignable-agent/assignableAgentActions';
@@ -35,7 +36,13 @@ jest.mock('@/screens/call/components/WideActionButton', () => ({ WideActionButto
 const SERVER = 'https://atendimento.arqos.online/';
 const KEY = `${SERVER}|7|1`;
 const reducer = combineReducers({
-  auth: (state = { user: { id: 7, account_id: 1 }, headers: {} }) => state,
+  auth: (
+    state: { user: { id: number; account_id: number } | null; headers: object } = {
+      user: { id: 7, account_id: 1 },
+      headers: {},
+    },
+    action: { type: string; user?: { id: number; account_id: number } | null },
+  ) => (action.type === 'test/user' ? { ...state, user: action.user ?? null } : state),
   settings: (state = { installationUrl: SERVER }) => state,
   arqosInterface: arqosInterfaceReducer,
   leads: leadReducer,
@@ -61,12 +68,19 @@ jest.mock('@/hooks', () => {
 });
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 /** Conversation 20 is of contact 1020, in inbox 5. As the socket brings it. */
 const arrive = (id: number, { inboxId = 5, messages = [] as object[] } = {}) => {
   const sender = { id: 1000 + id, name: `Contact ${id}` };
   mockStore.dispatch(updateConversation({ id, inboxId, messages, meta: { sender } }));
   mockStore.dispatch(addContact(sender));
 };
+/** As the app creates it: the time in seconds. */
+const unsent = (status: 'failed' | 'progress', age = 0) => ({
+  id: `uuid-${status}-${age}`,
+  status,
+  createdAt: Math.floor((Date.now() - age) / 1000),
+});
 const agentsOf = (inboxId: number) =>
   mockStore.dispatch(
     assignableAgentActions.fetchAgents.fulfilled({ inboxIds: [inboxId], agents: [] }, '', {
@@ -333,17 +347,17 @@ it('keeps the conversation with a message that is being sent or was not sent', a
   const sent = { id: 1, status: 'sent' };
   // Refused by WhatsApp after it reached the server, which has it.
   const refused = { id: 2, status: 'failed' };
-  const unsent = () => {
-    arrive(20, { messages: [sent, { id: 'uuid-1', status: 'failed' }] });
-    arrive(21, { inboxId: 6, messages: [sent, { id: 'uuid-2', status: 'progress' }] });
+  const arriveAll = () => {
+    arrive(20, { messages: [sent, unsent('failed')] });
+    arrive(21, { inboxId: 6, messages: [sent, unsent('progress')] });
     arrive(22, { inboxId: 7, messages: [sent, refused] });
     [5, 6, 7].forEach(agentsOf);
   };
   const KEPT = { conversations: [20, 21], contacts: [1020, 1021], agents: ['5', '6'] };
-  await launch({ before: unsent });
+  await launch({ before: arriveAll });
   expect(held()).toEqual(KEPT);
 
-  act(unsent);
+  act(arriveAll);
   const failed = mockStore.getState().conversations.entities[20];
   await awayFor(MINUTE + 1);
   expect(held()).toEqual(KEPT);
@@ -352,6 +366,125 @@ it('keeps the conversation with a message that is being sent or was not sent', a
   for (let id = 100; id <= 100 + CACHE_LIMIT; id += 1) act(() => arrive(id));
   expect(held().conversations.length).toBeLessThanOrEqual(CACHE_LIMIT);
   expect(held().conversations).toEqual(expect.arrayContaining([20, 21]));
+});
+
+it('a message not sent keeps its conversation for one day', async () => {
+  await launch({
+    before: () => {
+      arrive(20, { messages: [unsent('failed', DAY - MINUTE)] });
+      arrive(21, { messages: [unsent('progress', DAY - MINUTE)] });
+      arrive(22, { messages: [unsent('failed', DAY)] });
+      arrive(23, { messages: [unsent('progress', DAY)] });
+      arrive(24, { messages: [unsent('failed', 3 * DAY), unsent('failed', MINUTE)] });
+    },
+  });
+  expect(held().conversations).toEqual([20, 21, 24]);
+
+  await awayFor(2 * MINUTE);
+  expect(held().conversations).toEqual([24]);
+});
+
+describe('another user signs in without a logout', () => {
+  const OTHER = { id: 8, account_id: 1 };
+  const OTHER_KEY = `${SERVER}|8|1`;
+  const signIn = (user: typeof OTHER | null) =>
+    act(async () => void mockStore.dispatch({ type: 'test/user', user }));
+  const prefersNew = (key: string) => mockStore.dispatch(setPreference({ key, on: true }));
+  const mayUse = (key: string) =>
+    mockStore.dispatch(
+      arqosInterfaceActions.checkAccess.fulfilled({ key, podeUsar: true }, '', undefined),
+    );
+  const ofTheFirst = () => arrive(20, { messages: [unsent('failed')] });
+  const ofTheSecond = () => arrive(21, { messages: [unsent('failed')] });
+
+  it.each([
+    ['new', true],
+    ['old', false],
+  ])('from the %s interface: the messages of the first do not stay', async (_, on) => {
+    await launch({
+      on,
+      before: () => {
+        mayUse(OTHER_KEY);
+        prefersNew(OTHER_KEY);
+        ofTheFirst();
+      },
+    });
+    expect(held().conversations).toEqual([20]);
+
+    await signIn(OTHER);
+    expect(held()).toEqual(EMPTY);
+
+    // From then on, the messages not sent are of the second.
+    act(ofTheSecond);
+    await awayFor(MINUTE + 1);
+    expect(held().conversations).toEqual([21]);
+  });
+
+  it.each([
+    ['new', true],
+    ['old', false],
+  ])('from the %s interface, and the access arrives later: the same', async (_, on) => {
+    await launch({
+      on,
+      before: () => {
+        prefersNew(OTHER_KEY);
+        ofTheFirst();
+      },
+    });
+    let answer!: (value: object) => void;
+    (ArqosInterfaceService.acesso as jest.Mock).mockReturnValue(
+      new Promise(done => (answer = done)),
+    );
+    await signIn(OTHER);
+    await awayFor(MINUTE + 1);
+    // Until it arrives this is the old interface, which empties in its own list.
+    expect(held().conversations).toEqual([20]);
+
+    await act(async () => answer({ pode_usar: true, supervisao: false }));
+    expect(held()).toEqual(EMPTY);
+
+    act(ofTheSecond);
+    await awayFor(MINUTE + 1);
+    expect(held().conversations).toEqual([21]);
+  });
+
+  it('the same user in another account is another owner', async () => {
+    await launch({
+      before: () => {
+        mayUse(`${SERVER}|7|2`);
+        prefersNew(`${SERVER}|7|2`);
+        ofTheFirst();
+      },
+    });
+    await signIn({ id: 7, account_id: 2 });
+    expect(held()).toEqual(EMPTY);
+  });
+
+  it('what an open screen shows stays', async () => {
+    await launch({
+      routes: [{ name: 'Tab' }, { name: 'ChatScreen', params: { conversationId: 22 } }],
+      before: () => {
+        mayUse(OTHER_KEY);
+        prefersNew(OTHER_KEY);
+        ofTheFirst();
+        arrive(22);
+      },
+    });
+    await signIn(OTHER);
+    expect(held().conversations).toEqual([22]);
+  });
+
+  it('the user restored when the app starts is not another', async () => {
+    await launch({
+      before: () => {
+        mockStore.dispatch({ type: 'test/user', user: null });
+        ofTheFirst();
+        arrive(22);
+      },
+    });
+    await signIn({ id: 7, account_id: 1 });
+    expect(held().conversations).toEqual([20]);
+  });
 });
 
 it('empties when the interface is switched on with the app open', async () => {
