@@ -10,39 +10,21 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ChatHeaderContainer } from './components';
 import { ConversationActions } from './conversation-actions';
 
-import { ReplyBoxContainer } from './components';
-import { MessagesListContainer } from './components';
 import { ChatWindowProvider, useChatWindowContext, useRefsContext } from '@/context';
 import { TabBarExcludedScreenParamList } from '@/navigation/tabs/AppTabs';
-import {
-  selectConversationById,
-  selectConversationError,
-  selectConversationFetching,
-} from '@/store/conversation/conversationSelectors';
-import { useAppDispatch, useAppSelector } from '@/hooks';
+import { selectConversationById } from '@/store/conversation/conversationSelectors';
+import { useAppSelector } from '@/hooks';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 
-import { notificationActions } from '@/store/notification/notificationAction';
-import { MarkAsReadPayload } from '@/store/notification/notificationTypes';
-import { PrimaryActorType } from '@/types/Notification';
-import { assignableAgentActions } from '@/store/assignable-agent/assignableAgentActions';
 import ActionBottomSheet from '@/navigation/tabs/ActionBottomSheet';
-import { conversationActions } from '@/store/conversation/conversationActions';
 import { TAB_BAR_HEIGHT } from '@/constants';
-import { ARQOS_HIDE_UPSTREAM_TEMPLATES } from '@/constants/arqos';
 import { ErrorIcon } from '@/svg-icons';
 import { Button } from '@/components-next';
 import { ActivityIndicator, Pressable } from 'react-native';
 import i18n from '@/i18n';
 import { StackActions, useNavigation } from '@react-navigation/native';
-import { MacrosList } from './components/macros/MacrosList';
-import { WhatsAppTemplatesList } from './components/whatsapp-templates';
-import { macroActions } from '@/store/macro/macroActions';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
-import { metaTemplateActions } from '@/store/meta-template/metaTemplateActions';
 import { isCommercialInbox } from '@/store/attendance/attendanceRules';
-import { isAttendanceInboxLoading } from '@/store/attendance/attendanceMenu';
-import { inboxActions } from '@/store/inbox/inboxActions';
 import { ApprovalBanner } from './components/attendance/ApprovalBanner';
 import { useIsInDetailPane, useSplitView } from '@/navigation/split/SplitViewContext';
 import { IOS_DESIGN, useIsSplitLayout, useSideTabBarLayout } from '@/utils';
@@ -50,20 +32,8 @@ import { getUnfoldHandoff, handOffToSplitView } from '@/navigation/split/splitHa
 import { ChatRefsProvider, SideToolbarProvider } from '@/context';
 import { SideToolbarSlot } from '@/navigation/tabs/SideToolbarSlot';
 import { PaneErrorState } from './PaneErrorState';
-
-export const ChatWindow = (props: ChatScreenProps) => {
-  const tailwind = useTailwind();
-  return (
-    <Animated.View style={tailwind.style('flex-1')}>
-      <MessagesListContainer />
-      <ReplyBoxContainer />
-      <MacrosList conversationId={props.route.params.conversationId} />
-      {ARQOS_HIDE_UPSTREAM_TEMPLATES ? null : (
-        <WhatsAppTemplatesList conversationId={props.route.params.conversationId} />
-      )}
-    </Animated.View>
-  );
-};
+import { ChatWindow } from './ChatWindow';
+import { useConversationFetch, useConversationSetup } from './useConversationSetup';
 
 type ChatScreenProps = NativeStackScreenProps<TabBarExcludedScreenParamList, 'ChatScreen'>;
 
@@ -94,7 +64,7 @@ const ConversationPagerView = (props: ChatScreenProps) => {
       scrollEnabled={!isInDetailPane && !IOS_DESIGN}
       initialPage={0}
       onPageSelected={onPageSelected}>
-      <ChatWindow {...props} />
+      <ChatWindow conversationId={props.route.params.conversationId} />
       <ConversationActions />
     </PagerView>
   );
@@ -107,7 +77,6 @@ const ConversationPagerView = (props: ChatScreenProps) => {
 };
 
 const ChatScreenWrapper = (props: ChatScreenProps) => {
-  const dispatch = useAppDispatch();
   const slaPillVisibility = useSharedValue(1);
   const { conversationId } = useChatWindowContext();
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
@@ -115,35 +84,8 @@ const ChatScreenWrapper = (props: ChatScreenProps) => {
   const { meta: { sender: { name = '', thumbnail = '' } = {} } = {} } = conversation || {};
   const { inboxId } = conversation || {};
 
-  useEffect(() => {
-    const inboxIds = inboxId ? [inboxId] : [];
-    if (inboxIds.length > 0) {
-      dispatch(assignableAgentActions.fetchAgents({ inboxIds }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inboxId]);
-
-  // Templates (and whether this user may use them) are checked when a
-  // conversation of an inbox with the feature on is opened.
+  useConversationSetup(conversationId);
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
-  const templatesEnabled = !!inbox?.metaInboxConfig?.enabled;
-  // Cold start from a push opens this screen without the tabs, which are what fetch the
-  // inboxes: fetch them here (once per inbox) when this conversation's inbox is missing.
-  // Until it arrives the status controls treat the inbox as loading (attendanceMenu).
-  const inboxLoading = isAttendanceInboxLoading({ inbox });
-  const requestedInboxId = useRef<number | null>(null);
-  useEffect(() => {
-    if (inboxId && inboxLoading && requestedInboxId.current !== inboxId) {
-      requestedInboxId.current = inboxId;
-      dispatch(inboxActions.fetchInboxes());
-    }
-  }, [dispatch, inboxId, inboxLoading]);
-
-  useEffect(() => {
-    if (inboxId && templatesEnabled) {
-      dispatch(metaTemplateActions.fetchTemplates(inboxId));
-    }
-  }, [dispatch, inboxId, templatesEnabled]);
 
   return (
     <SlaPillVisibilityContext.Provider value={slaPillVisibility}>
@@ -164,42 +106,14 @@ const ChatScreen = (props: ChatScreenProps) => {
   const sideTabBar = useSideTabBarLayout();
   const paneTopMargin = sideTabBar?.contentTopPadding ?? 0;
   const { conversationId, primaryActorId, primaryActorType } = props.route.params;
-  const dispatch = useAppDispatch();
 
-  const conversationError = useAppSelector(state => selectConversationError(state));
-  const conversationFetching = useAppSelector(state => selectConversationFetching(state));
-  const conversation = useAppSelector(state => selectConversationById(state, conversationId));
+  const {
+    conversation,
+    error: conversationError,
+    fetching: conversationFetching,
+    retry: fetchConversation,
+  } = useConversationFetch({ conversationId, primaryActorId, primaryActorType });
   const accountId = useAppSelector(selectCurrentUserAccountId);
-
-  const fetchConversation = () => {
-    dispatch(conversationActions.fetchConversation(conversationId));
-  };
-
-  // Refetch when the conversation or account changes, since a push can reuse this
-  // screen with new params instead of remounting.
-  useEffect(() => {
-    if (!conversation) {
-      fetchConversation();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, accountId]);
-
-  useEffect(() => {
-    dispatch(macroActions.fetchMacros());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId]);
-
-  useEffect(() => {
-    if (primaryActorId && primaryActorType) {
-      const payload: MarkAsReadPayload = {
-        primaryActorId,
-        primaryActorType: primaryActorType as PrimaryActorType,
-      };
-      dispatch(notificationActions.markAsRead(payload));
-    }
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [primaryActorId, primaryActorType]);
 
   // Unfolding hands chat to split view.
   const isSplitLayout = useIsSplitLayout();
