@@ -50,6 +50,8 @@ export interface Lead {
   espera_resposta: boolean;
   supervisao_respondeu: boolean;
   adiado_ate: string | null;
+  /** When a lead waiting for a launch comes back. Left out by a server older than the field. */
+  lancamento_ate?: string | null;
   visita: LeadVisita | null;
   visita_vencida: boolean;
   visita_atrasada: boolean;

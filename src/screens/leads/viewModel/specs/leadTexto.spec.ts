@@ -19,6 +19,7 @@ import {
   tempoAte,
   textoDaJanela,
   visitaVenceu,
+  voltaDoLancamento,
 } from '../leadTexto';
 
 // Sábado, 26/12/2026, 12h em São Paulo.
@@ -170,6 +171,35 @@ describe('linhaDeEstado', () => {
     ['fora_chatwoot', null, 'Fora do Chatwoot'],
   ])('parados em %s, volta %s: %s', (subgrupo, adiadoAte, texto) => {
     expect(estado({ coluna: 'parados', subgrupo, adiado_ate: adiadoAte })).toBe(texto);
+  });
+
+  it.each([
+    [em(50 * DIA), 'Volta em 14/02'],
+    // 22h do dia 23 em São Paulo.
+    ['2027-02-24T01:00:00Z', 'Volta em 23/02'],
+    // O vencido pode esperar a vez de voltar.
+    [em(-MIN), 'Volta vencida'],
+    [em(0), 'Volta vencida'],
+    [null, 'Aguardando lançamento'],
+    [undefined, 'Aguardando lançamento'],
+  ])('aguardando lançamento até %s: %s', (lancamento_ate, texto) => {
+    const subgrupo = 'aguardando_lancamento';
+    expect(estado({ coluna: 'parados', subgrupo, parado_em: subgrupo, lancamento_ate })).toBe(
+      texto,
+    );
+  });
+
+  it('a data do lançamento só conta para quem está aguardando', () => {
+    const lancamento_ate = em(50 * DIA);
+    const adiado = { subgrupo: 'adiados', parado_em: 'adiados', adiado_ate: em(4 * DIA) };
+    expect(estado({ coluna: 'parados', ...adiado, lancamento_ate })).toBe('Volta em 4 dias');
+    expect(voltaDoLancamento({ parado_em: null, lancamento_ate }, AGORA)).toBeNull();
+
+    // Com lembrete, o lead fica em outro subgrupo: o cartão diz o dele, e o topo da tela, a volta.
+    const parado_em = 'aguardando_lancamento';
+    const comLembrete = { coluna: 'parados', subgrupo: 'lembrar_depois', parado_em };
+    expect(estado({ ...comLembrete, lancamento_ate })).toBe('Lembrar depois');
+    expect(voltaDoLancamento({ parado_em, lancamento_ate }, AGORA)).toBe('Volta em 14/02');
   });
 
   it.each([
@@ -707,6 +737,16 @@ describe.each([
       'adiado_ate',
       { coluna: 'parados', subgrupo: 'adiados', adiado_ate: invalida },
       'Em espera, sem data de volta',
+    ],
+    [
+      'lancamento_ate',
+      {
+        coluna: 'parados',
+        subgrupo: 'aguardando_lancamento',
+        parado_em: 'aguardando_lancamento',
+        lancamento_ate: invalida,
+      },
+      'Aguardando lançamento',
     ],
     ['com_ia_desde', { coluna: 'com_ia', motivo: null, com_ia_desde: invalida }, 'Com a IA'],
     [

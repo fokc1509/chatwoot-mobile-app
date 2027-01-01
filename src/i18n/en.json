@@ -1166,6 +1166,7 @@
       "VISITA_HOJE": "Visit today at %{hora}",
       "COM_IA": "With the AI for %{tempo}",
       "VOLTA": "Back in %{tempo}",
+      "VOLTA_EM": "Back on %{data}",
       "SEM_VOLTA": "On hold, with no return date",
       "VOLTA_VENCIDA": "Return overdue",
       "SEM_RESPOSTA": "No reply from you for %{tempo}",

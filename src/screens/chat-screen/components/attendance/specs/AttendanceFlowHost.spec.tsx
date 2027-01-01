@@ -848,6 +848,10 @@ describe('AttendanceFlowProvider in the new interface', () => {
       [{ error: 'nao_aplicavel' }, ERRO],
       [{ error: 'O prazo já passou.', code: 'prazo_vencido' }, 'O prazo já passou.'],
       [{ code: 'prazo_vencido' }, ERRO],
+      [
+        { error: 'O prazo de 60 dias acabou.', code: 'PRAZO_VENCIDO' },
+        'O prazo de 60 dias acabou.',
+      ],
       [{ error: 'Há um pedido pendente.', code: 'PENDENTE_SUPERVISAO' }, 'Há um pedido pendente.'],
     ])('refused with %j keeps the modal and says "%s"', async (data, message) => {
       post.mockRejectedValue(refusal(422, data));

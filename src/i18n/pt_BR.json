@@ -1166,6 +1166,7 @@
       "VISITA_HOJE": "Visita hoje às %{hora}",
       "COM_IA": "Com a IA há %{tempo}",
       "VOLTA": "Volta em %{tempo}",
+      "VOLTA_EM": "Volta em %{data}",
       "SEM_VOLTA": "Em espera, sem data de volta",
       "VOLTA_VENCIDA": "Volta vencida",
       "SEM_RESPOSTA": "Sem resposta sua há %{tempo}",

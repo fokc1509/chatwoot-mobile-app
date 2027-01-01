@@ -12,7 +12,12 @@ import { useTailwind } from '@/theme/useTailwind';
 import type { Conversation } from '@/types/Conversation';
 
 import { janelaDeResposta } from '../viewModel/janela';
-import { empreendimentoDe, prazoDeDevolucao, textoDaJanela } from '../viewModel/leadTexto';
+import {
+  empreendimentoDe,
+  prazoDeDevolucao,
+  textoDaJanela,
+  voltaDoLancamento,
+} from '../viewModel/leadTexto';
 import { Etiqueta } from './Etiqueta';
 
 interface BotaoProps {
@@ -67,6 +72,7 @@ export const LeadHeader = ({
 
   const empreendimento = empreendimentoDe(lead);
   const prazo = prazoDeDevolucao(lead, agora);
+  const volta = voltaDoLancamento(lead, agora);
   const janela = conversa ? janelaDeResposta(conversa, inbox, agora) : null;
   const cor = tailwind.color('text-slate-950');
 
@@ -122,9 +128,10 @@ export const LeadHeader = ({
           />
         ) : null}
       </View>
-      {(prazo || janela) && !compacto ? (
+      {(prazo || volta || janela) && !compacto ? (
         <View style={tailwind.style('flex-row flex-wrap gap-1.5 px-4 pt-2')}>
           {prazo ? <Etiqueta tom="vermelho" texto={prazo} /> : null}
+          {volta ? <Etiqueta tom="ardosia" texto={volta} /> : null}
           {janela ? (
             <Etiqueta
               tom={janela.aberta ? 'ardosia' : 'ambar'}

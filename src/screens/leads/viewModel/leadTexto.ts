@@ -182,7 +182,22 @@ const estadoDaVisita = ({ quando }: LeadVisita, agora: number): string => {
   });
 };
 
-const estadoParado = ({ subgrupo, adiado_ate }: Lead, agora: number): string => {
+/** An overdue one may be waiting its turn: the server brings back a few a day for each broker. */
+export const voltaDoLancamento = (
+  { parado_em, lancamento_ate }: Pick<Lead, 'parado_em' | 'lancamento_ate'>,
+  agora: number,
+): string | null => {
+  if (parado_em !== 'aguardando_lancamento' || !temData(lancamento_ate)) return null;
+
+  return instantOf(lancamento_ate) <= agora
+    ? i18n.t('ARQOS_LEADS.ESTADO.VOLTA_VENCIDA')
+    : i18n.t('ARQOS_LEADS.ESTADO.VOLTA_EM', { data: diaDoAno(lancamento_ate) });
+};
+
+const estadoParado = (lead: Lead, agora: number): string => {
+  const { subgrupo, adiado_ate } = lead;
+  const volta = subgrupo === 'aguardando_lancamento' ? voltaDoLancamento(lead, agora) : null;
+  if (volta) return volta;
   if (subgrupo !== 'adiados') return textoDoCodigo('SUBGRUPO', subgrupo);
   if (!temData(adiado_ate)) return i18n.t('ARQOS_LEADS.ESTADO.SEM_VOLTA');
   if (instantOf(adiado_ate) <= agora) return i18n.t('ARQOS_LEADS.ESTADO.VOLTA_VENCIDA');

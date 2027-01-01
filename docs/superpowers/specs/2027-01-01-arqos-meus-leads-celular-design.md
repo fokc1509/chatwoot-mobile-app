@@ -129,10 +129,11 @@ quando o modal abre por um botão dentro da conversa.
 
 ## Mudanças previstas no servidor
 
-Avisadas pela sessão `cw-novaui` em 01/01/2027, ainda sem versão nem nomes finais. Conferir antes do plano da parte afetada:
+Avisadas pela sessão `cw-novaui` em 01/01/2027. Em homologação, ainda fora da produção; nomes finais:
 
-- Aguardar lançamento passa a durar até 60 dias: o lead traz a data de volta e a entrada pode ser recusada (`prazo_vencido`).
-  O cartão mostra a data quando ela vier e, sem ela, fica como hoje.
+- Aguardar lançamento passa a durar até 60 dias. Cada lead de `GET arqos/meus_leads` traz `lancamento_ate` (data em UTC, ou nulo).
+  Com ela, o cartão e o topo da tela do lead dizem "Volta em DD/MM" ou, passada a data, "Volta vencida"; sem ela, tudo como hoje.
+- A entrada pode ser recusada: 422 com `code` `PRAZO_VENCIDO` e a frase em `error`, que o app já mostra.
 - Pedido de devolução já negado duas vezes perde a opção de negar. Interessa à supervisão; a faixa de aprovação mostra só as opções
   que o servidor mandar.
 

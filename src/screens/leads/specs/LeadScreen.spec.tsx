@@ -492,6 +492,16 @@ describe('topo', () => {
     expect(textos()).toContain('Janela fechada · só template');
   });
 
+  it('em aguardando lançamento diz quando o lead volta, e só então', async () => {
+    const lancamento_ate = '2027-02-23T12:00:00Z';
+    await abrir(lead({ parado_em: 'aguardando_lancamento', lancamento_ate }));
+    expect(textos()).toContain('Volta em 23/02');
+    act(() => tree.unmount());
+
+    await abrir(lead({ lancamento_ate }));
+    expect(textos()).not.toContain('Volta em 23/02');
+  });
+
   it('sem nome usa o título do painel', async () => {
     await abrir(lead({ nome: null }));
     expect(textos()).toContain('Painel do lead');
