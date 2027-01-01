@@ -24,7 +24,9 @@ import {
 jest.mock('@sentry/react-native', () => ({ captureException: jest.fn() }));
 jest.mock('@/i18n', () => ({
   __esModule: true,
-  default: { t: (key: string) => key },
+  default: {
+    t: (key: string, params?: { minimo: number }) => (params ? `${key} ${params.minimo}` : key),
+  },
 }));
 
 const item: MessageOptionItem = { title: 'Adiar', value: 'adiar', frame: 'adiar_modal' };
@@ -38,7 +40,7 @@ const makeDeps = (
   clickOption: jest.Mock;
 } =>
   ({
-    runAction: jest.fn().mockResolvedValue(undefined),
+    runAction: jest.fn().mockResolvedValue({ pedidoEnviado: false }),
     clickOption: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   }) as FlowDeps & { runAction: jest.Mock; clickOption: jest.Mock };
@@ -234,7 +236,13 @@ describe('flowSessionReducer', () => {
   it('open stores the flow, context and request mode', () => {
     const session = openSession('discard', { conversationId: 3 }, false);
     expect(session).toEqual({
-      active: { flow: 'discard', ctx: { conversationId: 3 }, requestMode: true },
+      active: {
+        flow: 'discard',
+        ctx: { conversationId: 3 },
+        requestMode: true,
+        minimo: 5,
+        posVisita: false,
+      },
       submitting: false,
       error: null,
     });
@@ -309,6 +317,59 @@ describe('flowSessionReducer', () => {
     expect(next.error).toBeNull();
   });
 
+  describe('minimum learned from a refused motive', () => {
+    const learned = flowSessionReducer(
+      flowSessionReducer(openSession('adiar'), { type: 'submit' }),
+      {
+        type: 'finish',
+        outcome: {
+          close: false,
+          toast: null,
+          inlineError: 'curto',
+          minimo: 20,
+          posVisita: true,
+        },
+      },
+    );
+
+    it('is kept while typing and through another error', () => {
+      expect(learned).toMatchObject({ error: 'curto', active: { minimo: 20, posVisita: true } });
+      const typed = flowSessionReducer(learned, { type: 'clearError' });
+      expect(typed).toMatchObject({ error: null, active: { minimo: 20, posVisita: true } });
+      const failed = flowSessionReducer(flowSessionReducer(typed, { type: 'submit' }), {
+        type: 'finish',
+        outcome: { close: false, toast: null, inlineError: 'sem rede' },
+      });
+      expect(failed.active).toMatchObject({ minimo: 20, posVisita: true });
+    });
+
+    it('is forgotten by a new opening and by a switch of flow', () => {
+      const closed = flowSessionReducer(learned, { type: 'cancel' });
+      const reopened = flowSessionReducer(closed, {
+        type: 'open',
+        flow: 'adiar',
+        ctx: { conversationId: 7 },
+        canDirect: true,
+      });
+      const switched = flowSessionReducer(learned, { type: 'switch', flow: 'aguardar' });
+      for (const { active } of [reopened, switched]) {
+        expect(active).toMatchObject({ minimo: 5, posVisita: false });
+      }
+    });
+
+    it('validates the next submit', async () => {
+      const deps = makeDeps();
+      const session = flowSessionReducer(learned, { type: 'clearError' });
+      expect(await submitFlow(deps, session, { adiarMotivo: 'a'.repeat(19) })).toEqual({
+        status: 'invalid',
+      });
+      expect(deps.runAction).not.toHaveBeenCalled();
+      expect(await submitFlow(deps, session, { adiarMotivo: 'a'.repeat(20) })).toMatchObject({
+        status: 'success',
+      });
+    });
+  });
+
   it('switch is ignored while submitting, from another flow or with none open', () => {
     const submitting = flowSessionReducer(openSession('adiar'), { type: 'submit' });
     for (const state of [submitting, openSession('ia'), INITIAL_FLOW_SESSION]) {
@@ -368,6 +429,7 @@ describe('submitFlow', () => {
     const deps = makeDeps({
       runAction: jest.fn(async () => {
         calls.push('action');
+        return { pedidoEnviado: false };
       }),
       clickOption: jest.fn(async () => {
         calls.push('click');
@@ -383,6 +445,7 @@ describe('submitFlow', () => {
       action_type: 'vigia_adiar',
       bucket: null,
       motivo: 'retomar dia 15',
+      in_reply_to: 55,
     });
     expect(deps.clickOption).toHaveBeenCalledWith({
       conversationId: 7,
@@ -393,11 +456,32 @@ describe('submitFlow', () => {
     expect(result).toEqual({ status: 'success', messageKey: 'ATTENDANCE.ADIAR_MODAL.SUCCESS' });
   });
 
+  it('a kept lead that became a request says so, and still replays the click', async () => {
+    const deps = makeDeps({ runAction: jest.fn().mockResolvedValue({ pedidoEnviado: true }) });
+    const ctx = { conversationId: 7, replayClick: { item, messageId: 55 } };
+    expect(
+      await submitFlow(deps, openSession('adiar', ctx), { adiarMotivo: 'retomar dia 15' }),
+    ).toEqual({ status: 'success', messageKey: 'ATTENDANCE.ADIAR_MODAL.PEDIDO_ENVIADO' });
+    expect(deps.clickOption).toHaveBeenCalledTimes(1);
+  });
+
+  it('other actions ignore the request flag', async () => {
+    const deps = makeDeps({ runAction: jest.fn().mockResolvedValue({ pedidoEnviado: true }) });
+    expect(
+      await submitFlow(deps, openSession('aguardar'), { aguardarMotivo: 'espera a Alameda' }),
+    ).toEqual({ status: 'success', messageKey: 'ATTENDANCE.AGUARDAR_MODAL.SUCCESS' });
+    expect(await submitFlow(deps, openSession('ia'), {})).toEqual({
+      status: 'success',
+      messageKey: 'ATTENDANCE.IA_CONFIRM.SUCCESS',
+    });
+  });
+
   it('agendar books the visit before replaying the click', async () => {
     const calls: string[] = [];
     const deps = makeDeps({
       runAction: jest.fn(async () => {
         calls.push('action');
+        return { pedidoEnviado: false };
       }),
       clickOption: jest.fn(async () => {
         calls.push('click');
@@ -426,12 +510,27 @@ describe('submitFlow', () => {
     expect(deps.clickOption).not.toHaveBeenCalled();
   });
 
+  it('a button of a cancelled request is refused before the action, and the click is not sent', async () => {
+    const error = { code: 'PEDIDO_CANCELADO_VISITA', message: 'Pedido cancelado.', conflict: true };
+    const deps = makeDeps({ runAction: jest.fn().mockRejectedValue(error) });
+    const session = openSession('discard', {
+      conversationId: 7,
+      replayClick: { item, messageId: 55 },
+    });
+    expect(await submitFlow(deps, session, { discard: discardForm() })).toEqual({
+      status: 'error',
+      ...error,
+    });
+    expect(deps.runAction).toHaveBeenCalledWith(7, expect.objectContaining({ in_reply_to: 55 }));
+    expect(deps.clickOption).not.toHaveBeenCalled();
+  });
+
   it('without replayClick only the action runs', async () => {
     const deps = makeDeps();
     const result = await submitFlow(deps, openSession('discard', { conversationId: 7 }, false), {
       discard: discardForm(),
     });
-    expect(deps.runAction).toHaveBeenCalledWith(7, {
+    expect(deps.runAction.mock.calls[0][1]).toStrictEqual({
       action_type: 'request_discard',
       bucket: 'descartado',
       motivo: 'Não responde',
@@ -527,12 +626,35 @@ describe('flowOutcome', () => {
   it('adiar errors stay in the modal (MOTIVO_REQUIRED inline)', () => {
     expect(
       flowOutcome('adiar', { status: 'error', code: 'MOTIVO_REQUIRED', message: 'server' }),
-    ).toEqual({ close: false, toast: null, inlineError: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED' });
+    ).toEqual({
+      close: false,
+      toast: null,
+      inlineError: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 5',
+    });
     expect(flowOutcome('adiar', { status: 'error', message: 'Sem permissão' })).toEqual({
       close: false,
       toast: null,
       inlineError: 'Sem permissão',
     });
+  });
+
+  it('a refused motive shows and hands over the minimum of the server', () => {
+    const refused = {
+      status: 'error',
+      code: 'MOTIVO_REQUIRED',
+      message: 'server',
+      minimo: 20,
+      posVisita: true,
+    } as const;
+    const outcome = (scope: string) => ({
+      close: false,
+      toast: null,
+      inlineError: `ATTENDANCE.${scope}.MOTIVO_REQUIRED 20`,
+      minimo: 20,
+      posVisita: true,
+    });
+    expect(flowOutcome('adiar', refused)).toEqual(outcome('ADIAR_MODAL'));
+    expect(flowOutcome('aguardar', refused)).toEqual(outcome('AGUARDAR_MODAL'));
   });
 
   it('other flows close and toast the error', () => {
@@ -542,6 +664,24 @@ describe('flowOutcome', () => {
         toast: 'Sem permissão',
         inlineError: null,
       });
+    }
+  });
+
+  it('a conflict closes and toasts the server sentence in every flow', () => {
+    const flows: AttendanceFlow[] = [
+      'discard',
+      'discard_request_legacy',
+      'adiar',
+      'ia',
+      'enviar_msg',
+      'agendar',
+      'aguardar',
+      'retomar',
+    ];
+    for (const flow of flows) {
+      expect(
+        flowOutcome(flow, { status: 'error', message: 'Pedido cancelado.', conflict: true }),
+      ).toEqual({ close: true, toast: 'Pedido cancelado.', inlineError: null });
     }
   });
 
@@ -569,7 +709,7 @@ describe('flowOutcome', () => {
     ).toEqual({
       close: false,
       toast: null,
-      inlineError: 'ATTENDANCE.AGUARDAR_MODAL.MOTIVO_REQUIRED',
+      inlineError: 'ATTENDANCE.AGUARDAR_MODAL.MOTIVO_REQUIRED 5',
     });
     expect(flowOutcome('aguardar', { status: 'error', message: 'Sem permissão' })).toEqual({
       close: false,

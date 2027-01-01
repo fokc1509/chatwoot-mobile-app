@@ -10,7 +10,7 @@ import { AttendanceService } from '../attendanceService';
 import type { AttendanceStatus } from '../attendanceTypes';
 
 jest.mock('@/i18n', () => ({
-  t: (key: string) => key,
+  t: (key: string, params?: { minimo: number }) => (params ? `${key} ${params.minimo}` : key),
 }));
 
 jest.mock('../attendanceService', () => {
@@ -140,11 +140,35 @@ describe('attendanceActions', () => {
     });
   });
 
+  it('a 409 rejects the click and the action with the server sentence, marked as a conflict', async () => {
+    const error = 'Este pedido de descarte foi cancelado porque a visita foi agendada.';
+    mockedService.click.mockRejectedValue(httpError(409, { error }));
+    mockedService.action.mockRejectedValue(
+      httpError(409, { error, code: 'PEDIDO_CANCELADO_VISITA' }),
+    );
+    const { store, dispatched } = setupStore();
+
+    const click = await store.dispatch(
+      attendanceActions.clickOption({ conversationId: 42, item, messageId: 7 }),
+    );
+    const action = await store.dispatch(
+      attendanceActions.runAttendanceAction({ conversationId: 42, body: buildSwitchToIaBody() }),
+    );
+
+    expect(click.payload).toEqual({ message: error, conflict: true });
+    expect(action.payload).toEqual({
+      code: 'PEDIDO_CANCELADO_VISITA',
+      message: error,
+      conflict: true,
+    });
+    expect(types(dispatched)).not.toContain(REFRESH);
+  });
+
   describe('runAttendanceAction', () => {
     const body = { action_type: 'vigia_adiar' as const, bucket: null, motivo: 'cliente viajando' };
 
     it('posts the body and refreshes the conversation', async () => {
-      mockedService.action.mockResolvedValue(undefined);
+      mockedService.action.mockResolvedValue({ pedidoEnviado: false });
       const { store, dispatched } = setupStore();
 
       const result = await store.dispatch(
@@ -154,6 +178,17 @@ describe('attendanceActions', () => {
       expect(result.type).toBe('attendance/runAttendanceAction/fulfilled');
       expect(mockedService.action).toHaveBeenCalledWith(42, body);
       expect(types(dispatched)).toContain(REFRESH);
+    });
+
+    it('resolves with whether the action became a request', async () => {
+      mockedService.action.mockResolvedValue({ pedidoEnviado: true });
+      const { store } = setupStore();
+
+      const result = await store.dispatch(
+        attendanceActions.runAttendanceAction({ conversationId: 42, body }),
+      );
+
+      expect(result.payload).toEqual({ pedidoEnviado: true });
     });
 
     it('rejects a 422 MOTIVO_REQUIRED with the code the modal recognizes', async () => {
@@ -169,9 +204,32 @@ describe('attendanceActions', () => {
       expect(result.type).toBe('attendance/runAttendanceAction/rejected');
       expect(result.payload).toEqual({
         code: 'MOTIVO_REQUIRED',
-        message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED',
+        message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 5',
       });
       expect(types(dispatched)).not.toContain(REFRESH);
+    });
+
+    it('carries the minimum and the visit mark of a refused motive', async () => {
+      const payload = async (data: object) => {
+        mockedService.action.mockRejectedValue(
+          httpError(422, { code: 'MOTIVO_REQUIRED', error: 'motivo obrigatório', ...data }),
+        );
+        const action = attendanceActions.runAttendanceAction({ conversationId: 42, body });
+        return (await setupStore().store.dispatch(action)).payload;
+      };
+
+      expect(await payload({ minimo: 20, pos_visita: true })).toStrictEqual({
+        code: 'MOTIVO_REQUIRED',
+        message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 20',
+        minimo: 20,
+        posVisita: true,
+      });
+      for (const data of [{}, { minimo: 0, pos_visita: false }, { minimo: '20' }]) {
+        expect(await payload(data)).toStrictEqual({
+          code: 'MOTIVO_REQUIRED',
+          message: 'ATTENDANCE.ADIAR_MODAL.MOTIVO_REQUIRED 5',
+        });
+      }
     });
 
     it('carries the machine code of a 422 `error` as reason', async () => {
@@ -258,7 +316,7 @@ describe('attendanceActions', () => {
     const settle = () => new Promise(resolve => setImmediate(resolve));
 
     beforeEach(() => {
-      mockedService.action.mockResolvedValue(undefined);
+      mockedService.action.mockResolvedValue({ pedidoEnviado: false });
       mockedService.click.mockResolvedValue(undefined);
       mockedFetchConversation.mockResolvedValue({ conversation: fresh });
     });
@@ -343,6 +401,26 @@ describe('narrowAttendanceError', () => {
       message: 'x',
     });
     expect(narrowAttendanceError({ reason: '', message: 'x' })).toEqual({ message: 'x' });
+  });
+
+  it('keeps the conflict mark only when it is true', () => {
+    expect(narrowAttendanceError({ message: 'x', conflict: true })).toEqual({
+      message: 'x',
+      conflict: true,
+    });
+    expect(narrowAttendanceError({ message: 'x', conflict: 'yes' })).toStrictEqual({
+      message: 'x',
+    });
+  });
+
+  it('keeps only a valid minimum and a true visit mark', () => {
+    const learned = { message: 'x', minimo: 20, posVisita: true };
+    expect(narrowAttendanceError(learned)).toStrictEqual(learned);
+    for (const minimo of [undefined, 0, -1, 2.5, '20']) {
+      expect(narrowAttendanceError({ message: 'x', minimo, posVisita: 1 })).toStrictEqual({
+        message: 'x',
+      });
+    }
   });
 
   it('falls back to the generic error for anything else', () => {

@@ -84,6 +84,10 @@ export const resolveOptionFlow = (
   return 'direct';
 };
 
+/** Bare machine code ('nao_aplicavel'), as opposed to a user-facing text. */
+export const isMachineCode = (text: unknown): text is string =>
+  typeof text === 'string' && /^[a-z_]+$/.test(text);
+
 // Canonical discard motivos (ConversationWorkflow/attendanceMotivos.js). `value` is the
 // pt-BR string persisted to the backend / CV; "Outro" sends the free text instead.
 export const DISCARD_MOTIVOS = [
@@ -93,8 +97,12 @@ export const DISCARD_MOTIVOS = [
   { key: 'SEM_INTERESSE_REGIAO', value: 'Não tem interesse na região' },
 ] as const;
 
-/** Server minimum for the adiar motivo (AttendanceActionService::MOTIVO_MIN). */
+/** Usual server minimum for the adiar motivo (AttendanceActionService::MOTIVO_MIN). */
 export const ADIAR_MOTIVO_MIN = 5;
+
+/** `minimo` of a MOTIVO_REQUIRED refusal (larger after a visit); undefined when unusable. */
+export const parseMotivoMin = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 
 // Bodies mirror the web's ConversationApi.attendanceAction, which always sends the three
 // keys (bucket/motivo null when unused).

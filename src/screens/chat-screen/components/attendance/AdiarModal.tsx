@@ -11,6 +11,10 @@ interface AdiarModalProps {
   scope?: 'ADIAR_MODAL' | 'AGUARDAR_MODAL';
   visible: boolean;
   submitting: boolean;
+  /** Minimum length of the motivo (larger once the server refused a shorter one). */
+  minimo: number;
+  /** The motivo is also the feedback of the visit (adiar only). */
+  posVisita?: boolean;
   /** Server error shown inline; the modal stays open so the text is kept. */
   error: string | null;
   onClearError: () => void;
@@ -24,12 +28,14 @@ interface AdiarModalProps {
 
 /**
  * Adiar 15 dias (`vigia_adiar`) and Aguardando lançamento (`aguardar_lancamento`):
- * motivo of at least 5 characters.
+ * motivo of at least `minimo` characters.
  */
 export const AdiarModal = ({
   scope = 'ADIAR_MODAL',
   visible,
   submitting,
+  minimo,
+  posVisita = false,
   error,
   onClearError,
   onSubmit,
@@ -49,7 +55,7 @@ export const AdiarModal = ({
     if (error) onClearError();
   };
 
-  const valid = adiarValid(motivo);
+  const valid = adiarValid(motivo, minimo);
 
   return (
     <AttendanceModalShell
@@ -85,7 +91,7 @@ export const AdiarModal = ({
         </View>
       ) : null}
       <Text style={tailwind.style('text-sm font-inter-medium-24 text-gray-950')}>
-        {I18n.t(`ATTENDANCE.${scope}.LABEL`)}
+        {I18n.t(posVisita ? 'ATTENDANCE.ADIAR_MODAL.LABEL_FEEDBACK' : `ATTENDANCE.${scope}.LABEL`)}
       </Text>
       <TextInput
         value={motivo}
@@ -102,7 +108,7 @@ export const AdiarModal = ({
         )}
       />
       <Text style={tailwind.style('mt-1 text-xs text-right text-gray-800')}>
-        {I18n.t(`ATTENDANCE.${scope}.COUNTER`, { count: motivo.trim().length })}
+        {I18n.t(`ATTENDANCE.${scope}.COUNTER`, { count: motivo.trim().length, minimo })}
       </Text>
       {error ? (
         <Text accessibilityRole="alert" style={tailwind.style('mt-2 text-sm text-ruby-800')}>

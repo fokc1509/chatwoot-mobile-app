@@ -51,6 +51,14 @@ export type AttendanceActionBody = {
   hora?: string;
   /** agendar_visita only. */
   empreendimento?: string;
+  /** Message of the tapped button: the server refuses (409) a request a visit cancelled. */
+  in_reply_to?: number;
+};
+
+/** Outcome of an accepted attendance_action. */
+export type AttendanceActionResult = {
+  /** The lead is not kept yet: the request waits for the supervision (vigia_adiar). */
+  pedidoEnviado: boolean;
 };
 
 /** Body of POST conversations/:id/interactive_messages. */

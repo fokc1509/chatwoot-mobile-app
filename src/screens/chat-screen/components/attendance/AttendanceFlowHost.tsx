@@ -13,7 +13,7 @@ import { useStore } from 'react-redux';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { attendanceActions } from '@/store/attendance/attendanceActions';
-import { canDirectDiscard } from '@/store/attendance/attendanceRules';
+import { ADIAR_MOTIVO_MIN, canDirectDiscard } from '@/store/attendance/attendanceRules';
 import type { RootState } from '@/store';
 import { selectCurrentUserAccountId, selectUser } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
@@ -177,7 +177,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
 
   const api = useMemo(() => ({ open }), [open]);
   // While a modal fades out after reset, keep rendering the last flow's copy
-  // (title, request mode) instead of falling back to the defaults.
+  // (title, request mode, minimum) instead of falling back to the defaults.
   const lastActiveRef = useRef<FlowSession['active']>(null);
   if (session.active) lastActiveRef.current = session.active;
   const flow = session.active?.flow;
@@ -196,6 +196,8 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       <AdiarModal
         visible={flow === 'adiar'}
         submitting={session.submitting}
+        minimo={shown?.minimo ?? ADIAR_MOTIVO_MIN}
+        posVisita={shown?.posVisita}
         error={session.error}
         onClearError={clearError}
         onSubmit={adiarMotivo => submit({ adiarMotivo })}
@@ -207,6 +209,7 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
         scope="AGUARDAR_MODAL"
         visible={flow === 'aguardar'}
         submitting={session.submitting}
+        minimo={shown?.minimo ?? ADIAR_MOTIVO_MIN}
         error={session.error}
         onClearError={clearError}
         onSubmit={aguardarMotivo => submit({ aguardarMotivo })}
