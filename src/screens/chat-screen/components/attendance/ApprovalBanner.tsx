@@ -4,6 +4,7 @@ import Animated from 'react-native-reanimated';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import i18n from '@/i18n';
+import { selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { attendanceActions, narrowAttendanceError } from '@/store/attendance/attendanceActions';
 import type {
   AttendanceApprovalOption,
@@ -30,6 +31,7 @@ export const ApprovalBanner = ({ conversationId }: { conversationId: number }) =
   const tailwind = useTailwind();
   const dispatch = useAppDispatch();
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
+  const novaInterface = useAppSelector(selectNovaInterface);
   const refreshKey = approvalRefreshKey(conversation);
   const [status, setStatus] = useState<AttendanceStatus | null>(null);
   const [sending, setSending] = useState(false);
@@ -70,6 +72,7 @@ export const ApprovalBanner = ({ conversationId }: { conversationId: number }) =
           conversationId,
           item: { title: label, value },
           messageId: model.messageId,
+          novaInterface,
         }),
       ).unwrap();
       // Hide the answered request right away, then re-read the status. The refreshKey

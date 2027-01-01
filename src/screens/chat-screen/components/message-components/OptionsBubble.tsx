@@ -4,6 +4,7 @@ import Animated from 'react-native-reanimated';
 
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { attendanceActions, narrowAttendanceError } from '@/store/attendance/attendanceActions';
+import { selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import { useTailwind } from '@/theme/useTailwind';
@@ -28,6 +29,7 @@ export const OptionsBubble = ({ item, variant }: OptionsBubbleProps) => {
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
   const inboxId = conversation?.inboxId ?? item.inboxId;
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
+  const novaInterface = useAppSelector(selectNovaInterface);
   const [sending, setSending] = useState(false);
   // Synchronous guard so a double tap in the same frame cannot post twice.
   const sendingRef = useRef(false);
@@ -44,7 +46,12 @@ export const OptionsBubble = ({ item, variant }: OptionsBubbleProps) => {
     setSending(true);
     try {
       await dispatch(
-        attendanceActions.clickOption({ conversationId, item: option, messageId: item.id }),
+        attendanceActions.clickOption({
+          conversationId,
+          item: option,
+          messageId: item.id,
+          novaInterface,
+        }),
       ).unwrap();
     } catch (error) {
       if (!isCanceledError(error)) {
