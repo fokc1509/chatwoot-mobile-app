@@ -1,6 +1,6 @@
 import i18n from '@/i18n';
 import type { Lead, LeadVisita, Prazo } from '@/store/lead/leadTypes';
-import { spDaysBetween, spParts } from '@/utils/saoPaulo';
+import { instantOf, spDaysBetween, spParts } from '@/utils/saoPaulo';
 
 import { tomDaColuna, type Tone } from './leadTones';
 
@@ -17,7 +17,9 @@ const DIA_POR_DISTANCIA: Record<number, string> = {
 const SEMANA = ['DOMINGO', 'SEGUNDA', 'TERCA', 'QUARTA', 'QUINTA', 'SEXTA', 'SABADO'];
 
 const doisDigitos = (numero: number) => String(numero).padStart(2, '0');
-const instante = (em: Instante) => new Date(em).getTime();
+
+/** A date the server left out or that cannot be read counts as absent in every text below. */
+const temData = (em: Instante | null | undefined): em is Instante => !Number.isNaN(instantOf(em));
 
 /** The text of a server code; empty when there is none or this version does not know it. */
 const textoDoCodigo = (grupo: string, codigo: string | null | undefined): string =>
@@ -25,7 +27,9 @@ const textoDoCodigo = (grupo: string, codigo: string | null | undefined): string
 
 /** Distance to `em` in either direction: "20 min", "2 h", "3 dias". */
 export const tempoAte = (em: Instante, agora: number, arredondar = Math.round): string => {
-  const minutos = Math.max(1, arredondar(Math.abs(instante(em) - agora) / MINUTO_MS));
+  if (!temData(em)) return '';
+
+  const minutos = Math.max(1, arredondar(Math.abs(instantOf(em) - agora) / MINUTO_MS));
   if (minutos < 60) return i18n.t('ARQOS_LEADS.TEMPO.MINUTOS', { n: minutos });
 
   const horas = arredondar(minutos / 60);
@@ -37,7 +41,7 @@ export const tempoAte = (em: Instante, agora: number, arredondar = Math.round): 
 
 /** Time left until `em`, still ahead. Rounds down: the screen never promises time there is not. */
 const tempoQueFalta = (em: Instante, agora: number): string =>
-  instante(em) - agora < MINUTO_MS
+  instantOf(em) - agora < MINUTO_MS
     ? i18n.t('ARQOS_LEADS.TEMPO.MENOS_DE_UM_MINUTO')
     : tempoAte(em, agora, Math.floor);
 
@@ -47,12 +51,16 @@ export const visitaVenceu = (quando: Instante, agora: number): boolean =>
 
 /** "30/12" */
 export const diaDoAno = (em: Instante): string => {
+  if (!temData(em)) return '';
+
   const { day, month } = spParts(em);
   return i18n.t('ARQOS_LEADS.DIA.DATA', { dia: doisDigitos(day), mes: doisDigitos(month) });
 };
 
 /** "14h", "9h05" */
 export const horaDoDia = (em: Instante): string => {
+  if (!temData(em)) return '';
+
   const { hour, minute } = spParts(em);
   return minute
     ? i18n.t('ARQOS_LEADS.DIA.HORA_MINUTO', { h: hour, m: doisDigitos(minute) })
@@ -68,14 +76,17 @@ const diaDaSemana = (em: Instante): string =>
   i18n.t(`ARQOS_LEADS.DIA.SEMANA.${SEMANA[spParts(em).weekday]}`);
 
 /** In a sheet: "quarta, 30/12, às 14h"; on the same day, "hoje, às 16h". */
-export const quandoPorExtenso = (em: Instante, agora: number): string =>
-  spDaysBetween(em, agora) === 0
+export const quandoPorExtenso = (em: Instante, agora: number): string => {
+  if (!temData(em)) return '';
+
+  return spDaysBetween(em, agora) === 0
     ? i18n.t('ARQOS_LEADS.DIA.HOJE_AS', { hora: horaDoDia(em) })
     : i18n.t('ARQOS_LEADS.DIA.SEMANA_AS', {
         semana: diaDaSemana(em),
         data: diaDoAno(em),
         hora: horaDoDia(em),
       });
+};
 
 /** On the card: "quarta, 14h"; a week or more away, "13/01, 9h". */
 const quandoCurto = (em: Instante, agora: number): string => {
@@ -93,7 +104,7 @@ const quandoCurto = (em: Instante, agora: number): string => {
 export const prazoVencido = (prazo: Prazo | null, agora: number): boolean => {
   if (!prazo) return false;
 
-  const falta = instante(prazo.em) - agora;
+  const falta = instantOf(prazo.em) - agora;
   if (prazo.tipo === 'prazo') return falta < MINUTO_MS;
   return prazo.tipo === 'cobranca' && falta <= 0;
 };
@@ -107,10 +118,10 @@ export const linhaDoLembrete = (
 
   const { quando, prazo } = lembrete;
   const partes: string[] = [];
-  if (instante(quando) > agora) {
+  if (instantOf(quando) > agora) {
     partes.push(i18n.t('ARQOS_LEADS.CARTAO.LEMBRAR', { quando: quandoCurto(quando, agora) }));
   }
-  if (prazo?.tipo === 'prazo') {
+  if (prazo?.tipo === 'prazo' && temData(prazo.em)) {
     partes.push(
       prazoVencido(prazo, agora)
         ? i18n.t('ARQOS_LEADS.CARTAO.PRAZO_VENCIDO')
@@ -125,14 +136,16 @@ export const prazoDaFicha = (
   prazo: Prazo | null,
   agora: number,
 ): { texto: string; urgente: boolean } | null => {
-  if (prazo?.tipo === 'mantido') {
-    if (instante(prazo.em) <= agora) return null;
+  if (!prazo || !temData(prazo.em)) return null;
+
+  if (prazo.tipo === 'mantido') {
+    if (instantOf(prazo.em) <= agora) return null;
     const quando = diaDoAno(prazo.em);
     return { texto: i18n.t('ARQOS_LEADS.LEMBRAR.QUADRO.MANTIDO', { quando }), urgente: false };
   }
 
   const vencido = prazoVencido(prazo, agora);
-  if (prazo?.tipo === 'cobranca') {
+  if (prazo.tipo === 'cobranca') {
     const quando = quandoCurto(prazo.em, agora);
     return {
       texto: vencido
@@ -141,7 +154,7 @@ export const prazoDaFicha = (
       urgente: true,
     };
   }
-  if (prazo?.tipo === 'prazo') {
+  if (prazo.tipo === 'prazo') {
     return vencido
       ? { texto: i18n.t('ARQOS_LEADS.FICHA.PRAZO.VENCIDO'), urgente: true }
       : {
@@ -160,7 +173,7 @@ const textoDaEtapa = ({ etapa, negociacao }: Lead): string =>
   (etapa === 'proposta' && textoDoCodigo('ETAPA', negociacao)) || nomeDaEtapa(etapa);
 
 const estadoDaVisita = ({ quando }: LeadVisita, agora: number): string => {
-  if (instante(quando) > agora || visitaVenceu(quando, agora)) {
+  if (instantOf(quando) > agora || visitaVenceu(quando, agora)) {
     return i18n.t('ARQOS_LEADS.ESTADO.VISITA', { quando: diaEHora(quando, agora) });
   }
   const { hour, minute } = spParts(quando);
@@ -171,18 +184,19 @@ const estadoDaVisita = ({ quando }: LeadVisita, agora: number): string => {
 
 const estadoParado = ({ subgrupo, adiado_ate }: Lead, agora: number): string => {
   if (subgrupo !== 'adiados') return textoDoCodigo('SUBGRUPO', subgrupo);
-  if (!adiado_ate) return i18n.t('ARQOS_LEADS.ESTADO.SEM_VOLTA');
-  if (instante(adiado_ate) <= agora) return i18n.t('ARQOS_LEADS.ESTADO.VOLTA_VENCIDA');
+  if (!temData(adiado_ate)) return i18n.t('ARQOS_LEADS.ESTADO.SEM_VOLTA');
+  if (instantOf(adiado_ate) <= agora) return i18n.t('ARQOS_LEADS.ESTADO.VOLTA_VENCIDA');
   return i18n.t('ARQOS_LEADS.ESTADO.VOLTA', { tempo: tempoAte(adiado_ate, agora) });
 };
 
 /** How the lead is, in one line. Empty when the server sends only codes this version does not know. */
 export const linhaDeEstado = (lead: Lead, agora: number): string => {
-  const { coluna, motivo, visita } = lead;
+  const { coluna, motivo } = lead;
+  const visita = temData(lead.visita?.quando) ? lead.visita : null;
   if (coluna === 'parados') return estadoParado(lead, agora);
 
   if (coluna === 'com_ia') {
-    return lead.com_ia_desde
+    return temData(lead.com_ia_desde)
       ? i18n.t('ARQOS_LEADS.ESTADO.COM_IA', { tempo: tempoAte(lead.com_ia_desde, agora) })
       : i18n.t('ARQOS_LEADS.COLUNA.COM_IA');
   }
@@ -192,14 +206,14 @@ export const linhaDeEstado = (lead: Lead, agora: number): string => {
   }
 
   if (motivo === 'retomar_contato') {
-    return lead.retomar?.desde
+    return temData(lead.retomar?.desde)
       ? i18n.t('ARQOS_LEADS.ESTADO.SEM_RESPOSTA', { tempo: tempoAte(lead.retomar.desde, agora) })
       : i18n.t('ARQOS_LEADS.MOTIVO.RETOMAR_CONTATO');
   }
 
   // A lead that has not written yet is not waiting for a reply: `espera_desde` is its arrival.
   if (motivo === 'primeiro_contato') {
-    return lead.espera_desde
+    return temData(lead.espera_desde)
       ? i18n.t('ARQOS_LEADS.ESTADO.AGUARDA_CONTATO', { tempo: tempoAte(lead.espera_desde, agora) })
       : i18n.t('ARQOS_LEADS.MOTIVO.PRIMEIRO_CONTATO');
   }
@@ -209,7 +223,7 @@ export const linhaDeEstado = (lead: Lead, agora: number): string => {
   if (coluna === 'precisam' && lead.supervisao_respondeu) {
     return i18n.t('ARQOS_LEADS.ESTADO.SUPERVISAO_RESPONDEU');
   }
-  if (coluna === 'precisam' && lead.espera_resposta && lead.espera_desde) {
+  if (coluna === 'precisam' && lead.espera_resposta && temData(lead.espera_desde)) {
     return i18n.t('ARQOS_LEADS.ESTADO.ESPERA', { tempo: tempoAte(lead.espera_desde, agora) });
   }
   if ((coluna === 'precisam' || coluna === 'visita') && visita) {
@@ -223,11 +237,11 @@ export const prazoDeDevolucao = (
   { retomar }: Pick<Lead, 'retomar'>,
   agora: number,
 ): string | null => {
-  if (!retomar?.devolve_em || !retomar.destino) return null;
+  if (!retomar?.destino || !temData(retomar.devolve_em)) return null;
 
   const destino = `ARQOS_LEADS.PRAZO.${retomar.destino.toUpperCase()}`;
   const texto =
-    instante(retomar.devolve_em) <= agora
+    instantOf(retomar.devolve_em) <= agora
       ? i18n.t(`${destino}_VENCIDO`, { defaultValue: '' })
       : i18n.t(destino, { tempo: tempoQueFalta(retomar.devolve_em, agora), defaultValue: '' });
   return texto || null;
@@ -239,16 +253,29 @@ export const textoDaJanela = (
   agora: number,
 ): string => {
   if (!aberta) return i18n.t('ARQOS_LEADS.JANELA.FECHADA');
-  if (!fechaEm) return i18n.t('ARQOS_LEADS.JANELA.ABERTA');
+  if (!temData(fechaEm)) return i18n.t('ARQOS_LEADS.JANELA.ABERTA');
   return i18n.t('ARQOS_LEADS.JANELA.ABERTA_ATE', { tempo: tempoQueFalta(fechaEm, agora) });
 };
 
 export const oQueFazer = ({ motivo }: Pick<Lead, 'motivo'>): string | null =>
   textoDoCodigo('MOTIVO', motivo) || null;
 
-/** The contact attribute may be a text or a list. */
-export const empreendimentoDe = ({ empreendimento }: Pick<Lead, 'empreendimento'>): string =>
-  [empreendimento].flat().filter(Boolean).join(', ');
+/** In Vendidos the server reads the attribute as text, so a list arrives as its JSON. */
+const listaDoJson = (texto: string): unknown[] | null => {
+  if (!texto.startsWith('[')) return null;
+  try {
+    const lista: unknown = JSON.parse(texto);
+    return Array.isArray(lista) ? lista : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The contact attribute may be a text or a list. Serves a `Lead` and a `Vendido`. */
+export const empreendimentoDe = ({ empreendimento }: Pick<Lead, 'empreendimento'>): string => {
+  const lista = typeof empreendimento === 'string' ? listaDoJson(empreendimento) : null;
+  return [lista ?? empreendimento].flat().filter(Boolean).join(', ');
+};
 
 export interface CartaoDoLead {
   nome: string;

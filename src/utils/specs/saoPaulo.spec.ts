@@ -27,40 +27,9 @@ describe('spParts', () => {
     });
   });
 
-  describe('when the runtime cannot be trusted with the zone', () => {
-    afterEach(() => jest.restoreAllMocks());
-
-    const partsWith = (formatter: () => unknown) => {
-      jest
-        .spyOn(Intl, 'DateTimeFormat')
-        .mockImplementation(formatter as unknown as typeof Intl.DateTimeFormat);
-      let parts;
-      jest.isolateModules(() => {
-        parts = jest
-          .requireActual<typeof import('../saoPaulo')>('../saoPaulo')
-          .spParts(NEW_YEAR_EVE);
-      });
-      return parts;
-    };
-    const answering = (answer: Record<string, string>) => () => ({
-      formatToParts: () => Object.entries(answer).map(([type, value]) => ({ type, value })),
-    });
-    const DAY = { year: '2026', month: '12', day: '31', minute: '30' };
-
-    it.each([
-      [
-        'the zone is missing',
-        () => {
-          throw new RangeError('Invalid time zone');
-        },
-      ],
-      ['formatToParts is missing', () => ({})],
-      ['a part is missing', answering(DAY)],
-      ['the 24-hour clock is ignored', answering({ ...DAY, hour: '11', dayPeriod: 'PM' })],
-      ['midnight comes as 24', answering({ ...DAY, hour: '24' })],
-    ])('%s: falls back to UTC-3', (_, formatter) => {
-      expect(partsWith(formatter)).toEqual(PARTS);
-    });
+  it.each(['', 'lixo', null, undefined, NaN])('has no date to give for %j', at => {
+    expect(Object.values(spParts(at as string))).toEqual(Array(6).fill(NaN));
+    expect(spDaysBetween(at as string, NEW_YEAR_EVE)).toBeNaN();
   });
 });
 
@@ -73,6 +42,18 @@ describe('spToUtc', () => {
     expect(spToUtc({ ...NINE_AM, day: 34, hour: 23 }).toISOString()).toBe(
       '2027-02-04T02:00:00.000Z',
     );
+  });
+});
+
+describe('spToUtc read back by spParts', () => {
+  it.each([
+    ['midnight', { year: 2027, month: 1, day: 2, hour: 0, minute: 0, weekday: 6 }],
+    ['the last minute of a year', { ...PARTS, minute: 59 }],
+    ['a winter morning', { year: 2027, month: 7, day: 5, hour: 9, minute: 30, weekday: 1 }],
+    // Zone tables still have DST here, as an old phone has for every summer.
+    ['a summer with DST', { year: 2018, month: 1, day: 15, hour: 9, minute: 0, weekday: 1 }],
+  ])('%s', (_, parts) => {
+    expect(spParts(spToUtc(parts).getTime())).toEqual(parts);
   });
 });
 
@@ -104,11 +85,18 @@ describe.each([
         exports.spParts('${NEW_YEAR_EVE}'),
         exports.spToUtc(${JSON.stringify(NINE_AM)}),
         exports.spDaysBetween('2027-01-01T03:00:00Z', '${NEW_YEAR_EVE}'),
+        exports.spParts(exports.spToUtc(${JSON.stringify(NINE_AM)}).getTime()),
       ]));`;
     const output = execFileSync(process.execPath, ['-e', script], {
       env: { ...process.env, TZ: zone },
       encoding: 'utf8',
     });
-    expect(JSON.parse(output)).toEqual([offset, PARTS, '2027-01-02T12:00:00.000Z', 1]);
+    expect(JSON.parse(output)).toEqual([
+      offset,
+      PARTS,
+      '2027-01-02T12:00:00.000Z',
+      1,
+      { ...NINE_AM, weekday: 6 },
+    ]);
   });
 });

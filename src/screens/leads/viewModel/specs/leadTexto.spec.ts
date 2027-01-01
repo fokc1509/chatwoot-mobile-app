@@ -1,7 +1,7 @@
 import i18n from '@/i18n';
 import en from '@/i18n/en.json';
 import ptBR from '@/i18n/pt_BR.json';
-import type { Lead } from '@/store/lead/leadTypes';
+import type { Lead, Vendido } from '@/store/lead/leadTypes';
 
 import {
   cartaoDoLead,
@@ -342,6 +342,21 @@ describe('empreendimentoDe', () => {
   ])('empreendimento %j: "%s"', (empreendimento, texto) => {
     expect(empreendimentoDe({ empreendimento })).toBe(texto);
   });
+
+  // Em Vendidos o servidor lê o atributo como texto: a lista chega em JSON.
+  it.each([
+    ['["Torre Azul", "Vila"]', 'Torre Azul, Vila'],
+    ['["Torre Azul"]', 'Torre Azul'],
+    ['[]', ''],
+    ['Torre Azul', 'Torre Azul'],
+    ['[Breve] Torre Azul', '[Breve] Torre Azul'],
+    ['"Torre Azul"', '"Torre Azul"'],
+    ['123', '123'],
+    [null, ''],
+  ])('vendido com %j: "%s"', (empreendimento, texto) => {
+    const vendido: Vendido = { display_id: 1, nome: 'Ana', empreendimento, vendido_em: em(0) };
+    expect(empreendimentoDe(vendido)).toBe(texto);
+  });
 });
 
 const LEAD: Lead = {
@@ -650,6 +665,81 @@ describe('códigos que esta versão não conhece', () => {
   it('nas funções soltas', () => {
     expect(nomeDaEtapa('x_novo')).toBe('');
     expect(oQueFazer({ motivo: 'x_novo' })).toBeNull();
+  });
+});
+
+describe.each([
+  ['""', ''],
+  ['lixo', 'lixo'],
+  ['null', null],
+  ['undefined', undefined],
+])('data inválida (%s) vale como ausente', (_, valor) => {
+  const invalida = valor as string;
+  const SEM_ESPERA = { espera_resposta: false, espera_desde: null, motivo: null };
+
+  it('nas funções soltas', () => {
+    expect(tempoAte(invalida, AGORA)).toBe('');
+    expect(diaDoAno(invalida)).toBe('');
+    expect(horaDoDia(invalida)).toBe('');
+    expect(quandoPorExtenso(invalida, AGORA)).toBe('');
+    expect(visitaVenceu(invalida, AGORA)).toBe(false);
+    expect(textoDaJanela({ aberta: true, fechaEm: valor as never }, AGORA)).toBe('Janela aberta');
+  });
+
+  it.each(['prazo', 'cobranca', 'mantido'])('no prazo do tipo %s', tipo => {
+    expect(prazoVencido({ tipo, em: invalida }, AGORA)).toBe(false);
+    expect(prazoDaFicha({ tipo, em: invalida }, AGORA)).toBeNull();
+  });
+
+  it('no lembrete, sem deixar meia frase', () => {
+    const linha = (quando: string, ate: string) =>
+      linhaDoLembrete(
+        { lembrete: { quando, nota: null, prazo: { tipo: 'prazo', em: ate } } },
+        AGORA,
+      );
+    expect(linha(invalida, invalida)).toBeNull();
+    expect(linha(em(2 * DIA), invalida)).toBe('Lembrar segunda, 12h');
+    expect(linha(invalida, em(2 * DIA))).toBe('Falar até segunda, 12h');
+  });
+
+  it.each<[string, Partial<Lead>, string]>([
+    [
+      'adiado_ate',
+      { coluna: 'parados', subgrupo: 'adiados', adiado_ate: invalida },
+      'Em espera, sem data de volta',
+    ],
+    ['com_ia_desde', { coluna: 'com_ia', motivo: null, com_ia_desde: invalida }, 'Com a IA'],
+    [
+      'retomar.desde',
+      { motivo: 'retomar_contato', retomar: { desde: invalida, devolve_em: null, destino: null } },
+      'Retomar contato',
+    ],
+    [
+      'espera_desde do lead novo',
+      { motivo: 'primeiro_contato', espera_desde: invalida },
+      'Primeiro contato',
+    ],
+    ['espera_desde', { espera_desde: invalida }, 'Em atendimento'],
+    ['visita', { ...SEM_ESPERA, visita: visitaEm(invalida) }, 'Em atendimento'],
+    [
+      'visita marcada',
+      { ...SEM_ESPERA, coluna: 'visita', etapa: 'visita_marcada', visita: visitaEm(invalida) },
+      'Visita marcada',
+    ],
+    [
+      'visita atrasada',
+      { ...SEM_ESPERA, visita: visitaEm(invalida), visita_atrasada: true },
+      'Em atendimento',
+    ],
+    [
+      'retomar.devolve_em',
+      { retomar: { desde: null, devolve_em: invalida, destino: 'ia' } },
+      'Espera há 2 h',
+    ],
+  ])('no cartão: %s', (_campo, extra, texto) => {
+    const resultado = cartao(extra);
+    expect(resultado).toMatchObject({ estado: texto, prazo: null });
+    expect(JSON.stringify(resultado)).not.toMatch(/NaN|missing|1969/);
   });
 });
 

@@ -68,6 +68,7 @@ export interface Lead {
 export interface Vendido {
   display_id: number;
   nome: string | null;
-  empreendimento: string | string[] | null;
+  /** A list attribute arrives as JSON text; `empreendimentoDe` reads it. */
+  empreendimento: string | null;
   vendido_em: string;
 }
