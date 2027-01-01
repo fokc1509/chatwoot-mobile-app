@@ -19,6 +19,7 @@ import {
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { RefsProvider } from '@/context';
+import i18n from '@/i18n';
 import { ConversationRoute } from '@/navigation/ConversationRoute';
 import {
   AttendanceFlowProvider,
@@ -31,6 +32,7 @@ import arqosInterfaceReducer from '@/store/arqos-interface/arqosInterfaceSlice';
 import assignableAgentReducer from '@/store/assignable-agent/assignableAgentSlice';
 import authReducer from '@/store/auth/authSlice';
 import contactReducer from '@/store/contact/contactSlice';
+import { conversationActions } from '@/store/conversation/conversationActions';
 import conversationReducer, {
   addConversation,
   updateConversation,
@@ -289,6 +291,11 @@ let respostas: Record<string, unknown>;
 const A_DA_LOJA = 'a da loja';
 let pedidos: string[];
 const buscas = () => pedidos.filter(url => url === 'conversations/20').length;
+const SILENCIOSO = { skipGlobalErrorHandler: true };
+const configDasBuscas = () =>
+  (apiService.get as jest.Mock).mock.calls
+    .filter(([url]) => url === 'conversations/20')
+    .map(([, config]) => config);
 
 let tree: ReactTestRenderer;
 let reloadNow: jest.SpyInstance;
@@ -326,6 +333,7 @@ const abrir = async (
     pelaPush = false,
     embaixo = (pelaPush ? [] : ['Tab']) as (keyof Telas)[],
     conta = { id: 1, role: 'agent' } as object,
+    erroDeAntes = false,
   } = {},
 ) => {
   if (respostas['conversations/20'] === A_DA_LOJA) {
@@ -335,6 +343,11 @@ const abrir = async (
   mockStore.dispatch({ type: fetchLeads.pending.type, meta: { accountId: 1 } });
   chegarLeads(oLead);
   if (naLoja) mockStore.dispatch(addConversation(transformConversation(naLoja)));
+  if (erroDeAntes) {
+    mockStore.dispatch(
+      conversationActions.fetchConversation.rejected(new Error('offline'), '', 99),
+    );
+  }
   const payload = [transformInbox(inbox)];
   mockStore.dispatch(inboxActions.fetchInboxes.fulfilled({ payload }, ''));
   const params = {
@@ -1104,6 +1117,14 @@ describe('cópia da conversa na memória', () => {
     expect(rotas()).toEqual(['Tab', 'ChatScreen']);
   });
 
+  it('se não dá para pedir de novo, fica a cópia, sem o aviso geral de erro', async () => {
+    delete respostas['conversations/20'];
+    (apiService.get as jest.Mock).mockClear();
+    await abrir(lead());
+    expect(textos()).toContain('mensagens');
+    expect(configDasBuscas()).toEqual([SILENCIOSO]);
+  });
+
   it('sem cópia, é pedida uma vez só', async () => {
     await abrir(lead(), { naLoja: null });
     expect(buscas()).toBe(1);
@@ -1119,6 +1140,15 @@ describe('enquanto a conversa não chega', () => {
     expect(tree.root.findByType(ActivityIndicator).props.accessibilityLabel).toBe('Abrindo o lead');
     expect(textos()).toEqual(['Marina Duarte', 'Jardim Aurora', 'Volta para a IA em 3 h']);
     expect(rotulos()).toEqual(['Voltar']);
+  });
+
+  it('o erro de outra conversa não é desta, nem no primeiro quadro', async () => {
+    respostas['conversations/20'] = new Promise(() => {});
+    const desenhado = jest.spyOn(i18n, 't');
+    await abrir(lead(), { naLoja: null, erroDeAntes: true });
+    expect(desenhado).toHaveBeenCalledWith('ARQOS_LEADS.PAINEL.CARREGANDO');
+    expect(desenhado).not.toHaveBeenCalledWith('ARQOS_LEADS.PAINEL.NAO_ABRIU');
+    desenhado.mockRestore();
   });
 
   it('a falha oferece tentar de novo e voltar', async () => {
@@ -1146,9 +1176,11 @@ describe('janela no tempo', () => {
   it('quando vence no relógio, pede a conversa uma vez', async () => {
     await abrir(lead());
     pedidos.splice(0);
+    (apiService.get as jest.Mock).mockClear();
     await passar(2 * HORA + 60_000);
     expect(textos()).toContain('Janela fechada · só template');
     expect(buscas()).toBe(1);
+    expect(configDasBuscas()).toEqual([SILENCIOSO]);
 
     await passar(10 * 60_000);
     expect(buscas()).toBe(1);
@@ -1198,5 +1230,25 @@ describe('volta ao app', () => {
     expect(buscas()).toBe(0);
     await ir('inactive', 'background', 'active');
     expect(buscas()).toBe(1);
+    expect(configDasBuscas().pop()).toEqual(SILENCIOSO);
+  });
+
+  it('pede a lista antes, e a conversa só se ainda puder abrir', async () => {
+    await abrir(lead());
+    pedidos.splice(0);
+    let responder!: () => void;
+    reloadNow.mockReturnValue(new Promise<void>(resolve => (responder = resolve)));
+    await ir('background', 'active');
+    expect(reloadNow).toHaveBeenCalledTimes(1);
+    expect(buscas()).toBe(0);
+
+    // In the same turn, as the real reload does: the screen has not been drawn again yet.
+    await fazer(() => {
+      chegarLeads(COM_IA);
+      responder();
+    });
+    expect(buscas()).toBe(0);
+    expect(rotas()).toEqual(['Tab']);
+    expect(avisos()).toEqual([]);
   });
 });

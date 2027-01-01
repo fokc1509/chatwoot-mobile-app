@@ -30,7 +30,6 @@ import {
   useConversationFetch,
   useConversationSetup,
 } from '@/screens/chat-screen/useConversationSetup';
-import { attendanceActions } from '@/store/attendance/attendanceActions';
 import { isCommercialInbox } from '@/store/attendance/attendanceRules';
 import { selectUserId } from '@/store/auth/authSelectors';
 import { togglePrivateMessage } from '@/store/conversation/sendMessageSlice';
@@ -38,6 +37,7 @@ import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import { leadReload } from '@/store/lead/leadReload';
 import { selectLeadByDisplayId } from '@/store/lead/leadSelectors';
 import type { Lead } from '@/store/lead/leadTypes';
+import { refreshHeldConversation } from '@/store/lead/refreshHeldConversation';
 import {
   selectTemplateAccess,
   shouldShowTemplateButton,
@@ -169,7 +169,7 @@ const LeadAtivo = ({ lead, conversa, agora, teclado }: LeadAtivoProps) => {
   const estavaAberta = useRef(aberta);
   useEffect(() => {
     if (estavaAberta.current && aberta === false && canReply) {
-      dispatch(attendanceActions.refreshConversation(conversationId));
+      dispatch(refreshHeldConversation(conversationId));
     }
     estavaAberta.current = aberta;
   }, [aberta, canReply, conversationId, dispatch]);
@@ -263,10 +263,12 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
   const [semAcordo, setSemAcordo] = useState(false);
   const [tentativa, setTentativa] = useState(0);
 
-  // The copy in memory may be old: with this interface no list of conversations refreshes it.
-  const tinhaCopia = useRef(!!conversation);
+  // The copy in memory may be old. Without one, it was asked for just above, and from then on the
+  // error in the store, which is of any conversation, is of this one.
+  const [pediu, setPediu] = useState(false);
   useEffect(() => {
-    if (tinhaCopia.current) dispatch(attendanceActions.refreshConversation(conversationId));
+    setPediu(true);
+    dispatch(refreshHeldConversation(conversationId));
   }, [conversationId, dispatch]);
 
   const { assignee, assigneeType } = conversation?.meta ?? {};
@@ -302,7 +304,7 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
       await leadReload.reloadNow();
       if (!valendo) return;
       // Still in the list: the copy of the conversation may be the one of the previous broker.
-      await dispatch(attendanceActions.refreshConversation(conversationId));
+      await dispatch(refreshHeldConversation(conversationId));
       if (valendo) setSemAcordo(true);
     };
     conferir();
@@ -311,17 +313,26 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
     };
   }, [ativa, parada, passou, esperaResposta, tentativa, conversationId, dispatch, sair]);
 
-  // In background the socket misses what the lead wrote, and with it the new window.
+  // In background the socket misses what the lead wrote, and with it the new window. The list comes
+  // first: the lead may have gone to the IA meanwhile.
   useEffect(() => {
     if (ativaId === null) return;
+    let valendo = true;
     let emSegundoPlano = false;
+    const atualizar = async () => {
+      await leadReload.reloadNow();
+      if (valendo) dispatch(refreshHeldConversation(ativaId));
+    };
     const subscription = AppState.addEventListener('change', estado => {
       if (estado === 'background') emSegundoPlano = true;
       if (estado !== 'active' || !emSegundoPlano) return;
       emSegundoPlano = false;
-      dispatch(attendanceActions.refreshConversation(ativaId));
+      atualizar();
     });
-    return () => subscription.remove();
+    return () => {
+      valendo = false;
+      subscription.remove();
+    };
   }, [ativaId, dispatch]);
 
   const voltar = () => sair();
@@ -329,7 +340,7 @@ const LeadAberto = ({ lead, params, agora, tirando, sair }: LeadAbertoProps) => 
     Keyboard.dismiss();
     acoes.current?.present();
   };
-  const falhou = semAcordo || (!conversation && !fetching && !!error);
+  const falhou = semAcordo || (pediu && !conversation && !fetching && !!error);
   const tentar = () => (conversation ? setTentativa(atual => atual + 1) : retry());
 
   return (

@@ -3,13 +3,18 @@ import React from 'react';
 import { ActivityIndicator } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { apiService } from '@/services/APIService';
 import arqosInterfaceReducer from '@/store/arqos-interface/arqosInterfaceSlice';
 import { setAccount } from '@/store/auth/authSlice';
+import conversationReducer, { addConversation } from '@/store/conversation/conversationSlice';
 import { fetchLeads } from '@/store/lead/leadActions';
 import { leadReload } from '@/store/lead/leadReload';
 import leadReducer from '@/store/lead/leadSlice';
+import { transformConversation } from '@/utils/camelCaseKeys';
 
 import { ConversationRoute } from '../ConversationRoute';
+
+jest.mock('@/services/APIService', () => ({ apiService: { get: jest.fn() } }));
 
 // The two screens only record when they are mounted, drawn and left.
 const mockLog: string[] = [];
@@ -37,6 +42,7 @@ jest.mock('@/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { useSyncExternalStore } = require('react');
   return {
+    useAppDispatch: () => mockStore.dispatch,
     useAppSelector: (selector: (state: unknown) => unknown) =>
       useSyncExternalStore(mockStore.subscribe, () => selector(mockStore.getState())),
   };
@@ -56,6 +62,7 @@ const criarStore = (novaNaConta: Record<number, boolean>) => {
       settings: (state = { installationUrl: SERVIDOR }) => state,
       arqosInterface: arqosInterfaceReducer,
       leads: leadReducer,
+      conversations: conversationReducer,
     }),
     preloadedState: { arqosInterface: { access: acesso, preference: acesso } } as never,
   });
@@ -67,6 +74,19 @@ const chegar = (accountId: number, ...ids: number[]) => {
     payload: { leads: ids.map(display_id => ({ display_id })), vendidos: [], geradoEm: 'agora' },
   });
 };
+
+const conversa = (extra: object = {}) => ({
+  id: 20,
+  inbox_id: 5,
+  status: 'open',
+  meta: { assignee: { id: 7 } },
+  messages: [],
+  ...extra,
+});
+const guardarCopia = () =>
+  mockStore.dispatch(addConversation(transformConversation(conversa() as never)));
+const naLoja = () => mockStore.getState().conversations.entities[20];
+const pedidos = () => (apiService.get as jest.Mock).mock.calls;
 
 let tree: ReactTestRenderer;
 let reloadNow: jest.SpyInstance;
@@ -83,6 +103,8 @@ const esperando = () => tree.root.findAllByType(ActivityIndicator).length > 0;
 beforeEach(() => {
   jest.useFakeTimers();
   aconteceu();
+  const nova = conversa({ status: 'resolved', meta: { assignee: { id: 8 } } });
+  (apiService.get as jest.Mock).mockReset().mockResolvedValue({ data: nova });
   reloadNow = jest.spyOn(leadReload, 'reloadNow').mockResolvedValue();
 });
 afterEach(() => {
@@ -94,6 +116,7 @@ afterEach(() => {
 describe('interface antiga', () => {
   it('é a tela da conversa com os mesmos parâmetros, sem espera e sem pedido', async () => {
     mockStore = criarStore({});
+    guardarCopia();
     await abrir({ conversationId: 20, primaryActorId: 900, messageId: 5 });
     expect(aconteceu()).toEqual([
       'conversa {"conversationId":20,"primaryActorId":900,"messageId":5}',
@@ -105,6 +128,7 @@ describe('interface antiga', () => {
     await fazer(() => void mockStore.dispatch(setAccount(2)));
     expect(aconteceu().filter(linha => /^[+-]/.test(linha))).toEqual([]);
     expect(reloadNow).not.toHaveBeenCalled();
+    expect(pedidos()).toEqual([]);
   });
 });
 
@@ -159,5 +183,39 @@ describe('interface nova', () => {
     aconteceu();
     await fazer(() => void mockStore.dispatch(setAccount(2)));
     expect(aconteceu()).toEqual(['conversa {"conversationId":20}', '- lead', '+ conversa']);
+  });
+});
+
+describe('cópia da conversa na memória, na interface nova', () => {
+  const PEDIDO = ['conversations/20', { skipGlobalErrorHandler: true }];
+
+  it('a que não é lead é pedida de novo uma vez, só depois de conferir', async () => {
+    mockStore = criarStore({ 1: true });
+    guardarCopia();
+    await abrir({ conversationId: 20 });
+    expect(pedidos()).toEqual([]);
+
+    await fazer(() => chegar(1, 19));
+    expect(pedidos()).toEqual([PEDIDO]);
+    expect(naLoja()).toMatchObject({ status: 'resolved', meta: { assignee: { id: 8 } } });
+
+    await fazer(() => chegar(1, 18));
+    expect(pedidos()).toHaveLength(1);
+  });
+
+  it('sem cópia, quem pede é a tela da conversa', async () => {
+    mockStore = criarStore({ 1: true });
+    await abrir({ conversationId: 20 });
+    await fazer(() => chegar(1, 19));
+    expect(aconteceu()).toContain('+ conversa');
+    expect(pedidos()).toEqual([]);
+  });
+
+  it('a do lead é da tela do lead', async () => {
+    mockStore = criarStore({ 1: true });
+    guardarCopia();
+    chegar(1, 20);
+    await abrir({ conversationId: 20 });
+    expect(pedidos()).toEqual([]);
   });
 });

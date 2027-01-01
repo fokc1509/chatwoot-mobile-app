@@ -70,9 +70,13 @@ export class ConversationService {
     return transformedResponse;
   }
 
-  static async fetchConversation(conversationId: number): Promise<ConversationResponse> {
+  static async fetchConversation(
+    conversationId: number,
+    ...config: [AxiosRequestConfig?]
+  ): Promise<ConversationResponse> {
     const response = await apiService.get<ConversationAPIResponse>(
       `conversations/${conversationId}`,
+      ...config,
     );
 
     const { data: conversation } = response;
@@ -82,7 +86,7 @@ export class ConversationService {
   }
 
   static async fetchPreviousMessages(payload: MessagesPayload): Promise<MessagesResponse> {
-    const { conversationId, beforeId, afterId } = payload;
+    const { conversationId, beforeId, afterId, silent } = payload;
 
     const params: Record<string, number> = {};
     if (beforeId) {
@@ -96,6 +100,7 @@ export class ConversationService {
       `conversations/${conversationId}/messages`,
       {
         params,
+        ...(silent && { skipGlobalErrorHandler: true }),
       },
     );
     const { meta, payload: messages } = response.data;

@@ -1,11 +1,12 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
-import { useAppSelector } from '@/hooks';
+import { useAppDispatch, useAppSelector } from '@/hooks';
 import ChatScreen from '@/screens/chat-screen/ChatScreen';
 import { LeadScreen } from '@/screens/leads/LeadScreen';
-import { interfaceKey } from '@/store/arqos-interface/arqosInterfaceSelectors';
+import { interfaceKey, selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
+import { refreshHeldConversation } from '@/store/lead/refreshHeldConversation';
 import { useTailwind } from '@/theme/useTailwind';
 
 import type { TabBarExcludedScreenParamList } from './tabs/AppTabs';
@@ -22,6 +23,14 @@ export const ConversationRoute = (props: ConversationRouteProps) => {
   const { conversationId } = props.route.params;
   const situacao = useLeadRoute(conversationId);
   const dono = useAppSelector(interfaceKey);
+  const dispatch = useAppDispatch();
+
+  // The chat asks only for a conversation it does not have, and a copy may be days old: in the old
+  // interface the list and the inbox refresh it. The lead screen does it by itself.
+  const conversaDaNova = useAppSelector(selectNovaInterface) && situacao === 'conversa';
+  useEffect(() => {
+    if (conversaDaNova) dispatch(refreshHeldConversation(conversationId));
+  }, [conversaDaNova, conversationId, dono, dispatch]);
 
   if (situacao === 'conversa') return <ChatScreen {...props} />;
   if (situacao === 'conferindo') {

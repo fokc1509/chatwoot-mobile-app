@@ -5,6 +5,7 @@ import { findPendingMessageIndex } from '@/utils/conversationUtils';
 
 import { CONTENT_TYPES, MESSAGE_TYPES } from '@/constants';
 import { Message } from '@/types/Message';
+import { heldBesideNewestPage } from './messageHistory';
 import { PendingMessage } from './conversationTypes';
 
 export interface ConversationState {
@@ -246,7 +247,15 @@ const conversationSlice = createSlice({
           return;
         }
         const conversation = state.entities[conversationId];
-        const { afterId, beforeId, resetMessages } = action.meta.arg;
+        const { afterId, beforeId, resetMessages, history } = action.meta.arg;
+
+        if (history && beforeId == null) {
+          conversation.messages = heldBesideNewestPage(conversation.messages, messages, history);
+        } else if (history && !conversation.messages.some(({ id }) => id === beforeId)) {
+          // Older than messages replaced while it was on its way.
+          state.isLoadingMessages = false;
+          return;
+        }
 
         if (resetMessages) {
           // Search navigation: replace the list with the target + older window so
