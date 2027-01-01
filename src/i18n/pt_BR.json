@@ -1115,14 +1115,28 @@
     "MENU": {
       "NOVA_INTERFACE": "Nova interface"
     },
+    "BARRA": {
+      "LEADS": "Leads"
+    },
+    "TITULO": "Meus leads",
+    "CARREGANDO": "Carregando seus leads",
+    "VAZIO": "Nenhum lead com você agora",
     "COLUNA": {
-      "COM_IA": "Com a IA"
+      "PRECISAM": "Precisam de você",
+      "ATENDIMENTO": "Em atendimento",
+      "VISITA": "Visita marcada",
+      "POS_VISITA": "Pós-visita",
+      "PROPOSTA": "Em negociação",
+      "COM_IA": "Com a IA",
+      "PARADOS": "Parados",
+      "OUTROS": "Outros"
     },
     "SUBGRUPO": {
       "LEMBRAR_DEPOIS": "Lembrar depois",
       "ADIADOS": "Em espera",
       "AGUARDANDO_LANCAMENTO": "Aguardando lançamento",
-      "FORA_CHATWOOT": "Fora do Chatwoot"
+      "FORA_CHATWOOT": "Fora do Chatwoot",
+      "OUTROS": "Outros"
     },
     "ETAPA": {
       "ATENDIMENTO": "Em atendimento",
@@ -1203,10 +1217,20 @@
       "FALAR_ATE": "Falar até %{quando}",
       "PRAZO_VENCIDO": "Prazo vencido"
     },
+    "BUSCA": {
+      "ROTULO": "Buscar por nome ou empreendimento",
+      "SEM_RESULTADO": "Nenhum lead encontrado para \"%{termo}\"",
+      "LIMPAR": "Limpar a busca"
+    },
+    "ERRO": {
+      "MENSAGEM": "Não foi possível atualizar seus leads.",
+      "TENTAR_DE_NOVO": "Tentar de novo"
+    },
     "ACAO": {
       "AGENDAR_VISITA": "Agendar visita",
       "CONFIRMAR_VISITA": "Confirmar visita",
       "REMARCAR_VISITA": "Remarcar visita",
+      "LEMBRAR": "Lembrar depois",
       "ADIAR": "Manter lead"
     },
     "LEMBRAR": {
@@ -1251,6 +1275,12 @@
     "AVISO": {
       "ADIADO": "Lead mantido por 15 dias",
       "PEDIDO_ENVIADO": "Pedido enviado à supervisão"
+    },
+    "VENDIDOS": {
+      "TITULO": "Vendidos"
+    },
+    "FILTRO": {
+      "TODOS": "Todos"
     }
   },
   "COPILOT": {

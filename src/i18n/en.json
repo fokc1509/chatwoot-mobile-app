@@ -1115,14 +1115,28 @@
     "MENU": {
       "NOVA_INTERFACE": "New interface"
     },
+    "BARRA": {
+      "LEADS": "Leads"
+    },
+    "TITULO": "My leads",
+    "CARREGANDO": "Loading your leads",
+    "VAZIO": "No leads with you right now",
     "COLUNA": {
-      "COM_IA": "With the AI"
+      "PRECISAM": "Need you",
+      "ATENDIMENTO": "In service",
+      "VISITA": "Visit scheduled",
+      "POS_VISITA": "After visit",
+      "PROPOSTA": "In negotiation",
+      "COM_IA": "With the AI",
+      "PARADOS": "Paused",
+      "OUTROS": "Others"
     },
     "SUBGRUPO": {
       "LEMBRAR_DEPOIS": "Remind me later",
       "ADIADOS": "On hold",
       "AGUARDANDO_LANCAMENTO": "Waiting for launch",
-      "FORA_CHATWOOT": "Outside Chatwoot"
+      "FORA_CHATWOOT": "Outside Chatwoot",
+      "OUTROS": "Others"
     },
     "ETAPA": {
       "ATENDIMENTO": "In service",
@@ -1203,10 +1217,20 @@
       "FALAR_ATE": "Contact by %{quando}",
       "PRAZO_VENCIDO": "Deadline passed"
     },
+    "BUSCA": {
+      "ROTULO": "Search by name or development",
+      "SEM_RESULTADO": "No leads found for \"%{termo}\"",
+      "LIMPAR": "Clear search"
+    },
+    "ERRO": {
+      "MENSAGEM": "We could not update your leads.",
+      "TENTAR_DE_NOVO": "Try again"
+    },
     "ACAO": {
       "AGENDAR_VISITA": "Schedule visit",
       "CONFIRMAR_VISITA": "Confirm visit",
       "REMARCAR_VISITA": "Reschedule visit",
+      "LEMBRAR": "Remind me later",
       "ADIAR": "Keep lead"
     },
     "LEMBRAR": {
@@ -1251,6 +1275,12 @@
     "AVISO": {
       "ADIADO": "Lead kept for 15 days",
       "PEDIDO_ENVIADO": "Request sent to the supervisors"
+    },
+    "VENDIDOS": {
+      "TITULO": "Sold"
+    },
+    "FILTRO": {
+      "TODOS": "All"
     }
   },
   "COPILOT": {

@@ -20,7 +20,7 @@ import { useSideTabBarLayout } from '@/utils';
 import { SideToolbarProvider } from '@/context';
 import { CONVERSATION_PERMISSIONS } from 'constants/permissions';
 
-import { ConversationStack, SettingsStack, InboxStack, LigacoesStack } from '../stack';
+import { ConversationStack, SettingsStack, InboxStack, LeadsStack, LigacoesStack } from '../stack';
 
 import { selectInstallationUrl } from '@/store/settings/settingsSelectors';
 import { settingsActions } from '@/store/settings/settingsActions';
@@ -39,6 +39,7 @@ import { clearSelection } from '@/store/conversation/conversationSelectedSlice';
 import { FullScreenCallPrompt } from '@/screens/call/FullScreenCallPrompt';
 import { runCallReadiness } from '@/screens/call/utils/callReadiness';
 import { RESULTS, checkNotifications, requestNotifications } from 'react-native-permissions';
+import { selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectLigacaoAccess } from '@/store/ligacao/ligacaoSelectors';
 import { useLigacaoAccess } from '@/hooks/useLigacaoAccess';
 import { registerArqosCallSync } from '@/hooks/arqosCallSync';
@@ -63,6 +64,7 @@ export const Tabs = () => {
   const accountId = useAppSelector(selectCurrentUserAccountId);
   const webSocketUrl = useAppSelector(selectWebSocketUrl);
   const hasLigacaoAccess = useAppSelector(selectLigacaoAccess);
+  const novaInterface = useAppSelector(selectNovaInterface);
 
   useLigacaoAccess();
   // Arqos: role permissions come with the profile, otherwise fetched only on mount.
@@ -76,8 +78,6 @@ export const Tabs = () => {
     askForPermissions(inboxesLoaded);
     initActionCable();
     dispatch(labelActions.fetchLabels());
-    dispatch(setCurrentState('none'));
-    dispatch(clearSelection());
     dispatch(dashboardAppActions.index());
     dispatch(customAttributeActions.index());
     dispatch(accountActions.show());
@@ -86,6 +86,13 @@ export const Tabs = () => {
     initPushNotifications();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // On mount, and when the interface changes: a selection left behind in Conversations would keep
+  // the bar hidden.
+  useEffect(() => {
+    dispatch(setCurrentState('none'));
+    dispatch(clearSelection());
+  }, [novaInterface, dispatch]);
 
   const askForPermissions = useCallback(async (inboxesLoaded: Promise<unknown>) => {
     try {
@@ -169,7 +176,7 @@ export const Tabs = () => {
     <SideToolbarProvider>
       <Tab.Navigator
         tabBar={CustomTabBar}
-        initialRouteName="Inbox"
+        initialRouteName={novaInterface ? 'Leads' : 'Inbox'}
         sceneContainerStyle={
           sideTabBar
             ? {
@@ -179,10 +186,20 @@ export const Tabs = () => {
               }
             : undefined
         }>
+        {novaInterface && (
+          <Tab.Screen
+            name="Leads"
+            options={{
+              headerShown: false,
+              tabBarAccessibilityLabel: I18n.t('ARQOS_LEADS.BARRA.LEADS'),
+            }}
+            component={LeadsStack}
+          />
+        )}
         {hasConversationPermission && (
           <Tab.Screen name="Inbox" component={InboxStack} options={{ headerShown: false }} />
         )}
-        {hasConversationPermission && (
+        {hasConversationPermission && !novaInterface && (
           <Tab.Screen
             name="Conversations"
             options={{ headerShown: false }}

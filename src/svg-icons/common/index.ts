@@ -57,3 +57,4 @@ export * from './ChevronUpDown';
 export * from './CalendarCheck';
 export * from './Hourglass';
 export * from './Undo';
+export * from './Alarm';

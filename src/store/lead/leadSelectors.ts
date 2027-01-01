@@ -13,6 +13,8 @@ interface LeadsUserState extends LeadsRootState {
 
 export const selectLeads = (state: LeadsRootState): Lead[] => state.leads.leads;
 export const selectVendidos = (state: LeadsRootState): Vendido[] => state.leads.vendidos;
+/** The account of the list. It may be another than the user's: see `forAccount` in the slice. */
+export const selectLeadsAccountId = (state: LeadsRootState): number | null => state.leads.accountId;
 export const selectLeadsGeradoEm = (state: LeadsRootState): string | null => state.leads.geradoEm;
 export const selectLeadsStatus = (state: LeadsRootState): LeadsState['status'] =>
   state.leads.status;
