@@ -1,5 +1,5 @@
 import I18n from '@/i18n';
-import { isMachineCode, narrowAttendanceError } from '@/store/attendance/attendanceActions';
+import { narrowAttendanceError, type AttendanceError } from '@/store/attendance/attendanceActions';
 import {
   ADIAR_MOTIVO_MIN,
   DISCARD_MOTIVOS,
@@ -9,6 +9,7 @@ import {
   buildDiscardBody,
   buildRetomarBody,
   buildSwitchToIaBody,
+  isMachineCode,
 } from '@/store/attendance/attendanceRules';
 import type {
   AttendanceActionBody,
@@ -240,7 +241,7 @@ export interface FlowDeps {
 
 export type FlowResult =
   | { status: 'success'; messageKey: string }
-  | { status: 'error'; code?: string; reason?: string; message: string }
+  | ({ status: 'error' } & AttendanceError)
   | { status: 'invalid' }
   /** The account was switched while the request was in flight. */
   | { status: 'canceled' };
@@ -254,7 +255,8 @@ const toFlowError = (error: unknown): FlowResult => ({
 /**
  * Runs a confirmed flow (AttendanceFlowHost runAction / runInteractiveReplyOnly):
  * attendance_action (except enviar_msg) → replay of the follow-up click with
- * frame_confirmed. Returns null — sending nothing — when no flow is open (cancelled)
+ * frame_confirmed. The action names the button's message, so the server refuses a request
+ * that is already cancelled before acting. Returns null — sending nothing — when no flow is open (cancelled)
  * or one is already in flight. Call it with the session from before `submit`.
  */
 export const submitFlow = async (
@@ -267,6 +269,7 @@ export const submitFlow = async (
   if (!flowInputValid(flow, input)) return { status: 'invalid' };
   // requestMode already folds in canDirect for discard (legacy is always suggest).
   const body = flowActionBody(flow, input, !requestMode);
+  if (body && ctx.replayClick) body.in_reply_to = ctx.replayClick.messageId;
   try {
     if (body) await deps.runAction(ctx.conversationId, body);
     if (ctx.replayClick) {
@@ -289,7 +292,8 @@ const userText = (message: string): string =>
   isMachineCode(message) ? I18n.t('ATTENDANCE.ERROR') : message;
 
 /**
- * What the host does with a result. Adiar, aguardar and agendar keep the modal open on
+ * What the host does with a result. A conflict (409) always closes and toasts: there is
+ * nothing to fix, and resubmitting would repeat the action. Adiar, aguardar and agendar keep the modal open on
  * errors so the agent keeps the input; MOTIVO_REQUIRED and the visit refusals show fixed
  * copy. Aguardar closes when a supervisor decision is pending (nothing to fix there). The
  * other flows close and toast, as the web closes those dialogs before the request.
@@ -300,6 +304,7 @@ export const flowOutcome = (flow: AttendanceFlow, result: FlowResult): FlowOutco
   }
   if (result.status === 'canceled') return { close: true, toast: null, inlineError: null };
   if (result.status === 'invalid') return { close: false, toast: null, inlineError: null };
+  if (result.conflict) return { close: true, toast: result.message, inlineError: null };
   if (flow === 'adiar') {
     const inlineError =
       result.code === 'MOTIVO_REQUIRED'

@@ -383,6 +383,7 @@ describe('submitFlow', () => {
       action_type: 'vigia_adiar',
       bucket: null,
       motivo: 'retomar dia 15',
+      in_reply_to: 55,
     });
     expect(deps.clickOption).toHaveBeenCalledWith({
       conversationId: 7,
@@ -426,12 +427,27 @@ describe('submitFlow', () => {
     expect(deps.clickOption).not.toHaveBeenCalled();
   });
 
+  it('a button of a cancelled request is refused before the action, and the click is not sent', async () => {
+    const error = { code: 'PEDIDO_CANCELADO_VISITA', message: 'Pedido cancelado.', conflict: true };
+    const deps = makeDeps({ runAction: jest.fn().mockRejectedValue(error) });
+    const session = openSession('discard', {
+      conversationId: 7,
+      replayClick: { item, messageId: 55 },
+    });
+    expect(await submitFlow(deps, session, { discard: discardForm() })).toEqual({
+      status: 'error',
+      ...error,
+    });
+    expect(deps.runAction).toHaveBeenCalledWith(7, expect.objectContaining({ in_reply_to: 55 }));
+    expect(deps.clickOption).not.toHaveBeenCalled();
+  });
+
   it('without replayClick only the action runs', async () => {
     const deps = makeDeps();
     const result = await submitFlow(deps, openSession('discard', { conversationId: 7 }, false), {
       discard: discardForm(),
     });
-    expect(deps.runAction).toHaveBeenCalledWith(7, {
+    expect(deps.runAction.mock.calls[0][1]).toStrictEqual({
       action_type: 'request_discard',
       bucket: 'descartado',
       motivo: 'Não responde',
@@ -542,6 +558,24 @@ describe('flowOutcome', () => {
         toast: 'Sem permissão',
         inlineError: null,
       });
+    }
+  });
+
+  it('a conflict closes and toasts the server sentence in every flow', () => {
+    const flows: AttendanceFlow[] = [
+      'discard',
+      'discard_request_legacy',
+      'adiar',
+      'ia',
+      'enviar_msg',
+      'agendar',
+      'aguardar',
+      'retomar',
+    ];
+    for (const flow of flows) {
+      expect(
+        flowOutcome(flow, { status: 'error', message: 'Pedido cancelado.', conflict: true }),
+      ).toEqual({ close: true, toast: 'Pedido cancelado.', inlineError: null });
     }
   });
 

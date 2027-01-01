@@ -51,6 +51,8 @@ export type AttendanceActionBody = {
   hora?: string;
   /** agendar_visita only. */
   empreendimento?: string;
+  /** Message of the tapped button: the server refuses (409) a request a visit cancelled. */
+  in_reply_to?: number;
 };
 
 /** Body of POST conversations/:id/interactive_messages. */

@@ -140,6 +140,30 @@ describe('attendanceActions', () => {
     });
   });
 
+  it('a 409 rejects the click and the action with the server sentence, marked as a conflict', async () => {
+    const error = 'Este pedido de descarte foi cancelado porque a visita foi agendada.';
+    mockedService.click.mockRejectedValue(httpError(409, { error }));
+    mockedService.action.mockRejectedValue(
+      httpError(409, { error, code: 'PEDIDO_CANCELADO_VISITA' }),
+    );
+    const { store, dispatched } = setupStore();
+
+    const click = await store.dispatch(
+      attendanceActions.clickOption({ conversationId: 42, item, messageId: 7 }),
+    );
+    const action = await store.dispatch(
+      attendanceActions.runAttendanceAction({ conversationId: 42, body: buildSwitchToIaBody() }),
+    );
+
+    expect(click.payload).toEqual({ message: error, conflict: true });
+    expect(action.payload).toEqual({
+      code: 'PEDIDO_CANCELADO_VISITA',
+      message: error,
+      conflict: true,
+    });
+    expect(types(dispatched)).not.toContain(REFRESH);
+  });
+
   describe('runAttendanceAction', () => {
     const body = { action_type: 'vigia_adiar' as const, bucket: null, motivo: 'cliente viajando' };
 
@@ -343,6 +367,16 @@ describe('narrowAttendanceError', () => {
       message: 'x',
     });
     expect(narrowAttendanceError({ reason: '', message: 'x' })).toEqual({ message: 'x' });
+  });
+
+  it('keeps the conflict mark only when it is true', () => {
+    expect(narrowAttendanceError({ message: 'x', conflict: true })).toEqual({
+      message: 'x',
+      conflict: true,
+    });
+    expect(narrowAttendanceError({ message: 'x', conflict: 'yes' })).toStrictEqual({
+      message: 'x',
+    });
   });
 
   it('falls back to the generic error for anything else', () => {

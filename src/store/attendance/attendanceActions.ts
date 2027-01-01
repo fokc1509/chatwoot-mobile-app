@@ -5,7 +5,7 @@ import I18n from '@/i18n';
 import { ConversationService } from '@/store/conversation/conversationService';
 import { updateConversation } from '@/store/conversation/conversationSlice';
 import { getHttpStatus, isCanceledError } from '@/utils/httpUtils';
-import { buildClickBody } from './attendanceRules';
+import { buildClickBody, isMachineCode } from './attendanceRules';
 import { AttendanceService, getAttendanceErrorMessage } from './attendanceService';
 import type { AttendanceActionBody, AttendanceStatus, MessageOptionItem } from './attendanceTypes';
 
@@ -15,6 +15,8 @@ export interface AttendanceError {
   /** Raw `error` of a 422 when it is a machine code (e.g. 'fora_da_grade'). */
   reason?: string;
   message: string;
+  /** HTTP 409: what was tapped no longer applies, so there is nothing to fix or resend. */
+  conflict?: true;
 }
 
 export interface ClickOptionPayload {
@@ -30,22 +32,19 @@ export interface RunAttendanceActionPayload {
   body: AttendanceActionBody;
 }
 
-/** Bare machine code ('nao_aplicavel'), as opposed to a user-facing text. */
-export const isMachineCode = (text: unknown): text is string =>
-  typeof text === 'string' && /^[a-z_]+$/.test(text);
-
 const toAttendanceError = (error: unknown): AttendanceError => {
   const data = (error as { response?: { data?: { code?: unknown; error?: unknown } } } | null)
     ?.response?.data;
   const result: AttendanceError = { message: getAttendanceErrorMessage(error) };
   if (typeof data?.code === 'string' && data.code) result.code = data.code;
   if (getHttpStatus(error) === 422 && isMachineCode(data?.error)) result.reason = data.error;
+  if (getHttpStatus(error) === 409) result.conflict = true;
   return result;
 };
 
 /**
  * Narrows a rejection caught from `.unwrap()` of the attendance thunks. Their rejection
- * payload is an AttendanceError ({ code?, reason?, message }) with a user-facing message; anything
+ * payload is an AttendanceError with a user-facing message; anything
  * else (Error, RTK SerializedError with `name`, non-objects) gets the generic error.
  */
 export const narrowAttendanceError = (error: unknown): AttendanceError => {
@@ -54,6 +53,7 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
     reason?: unknown;
     message?: unknown;
     name?: unknown;
+    conflict?: unknown;
   } | null;
   const isAttendanceError =
     !!e &&
@@ -66,6 +66,7 @@ export const narrowAttendanceError = (error: unknown): AttendanceError => {
   const result: AttendanceError = { message: e.message as string };
   if (typeof e.code === 'string' && e.code) result.code = e.code;
   if (typeof e.reason === 'string' && e.reason) result.reason = e.reason;
+  if (e.conflict === true) result.conflict = true;
   return result;
 };
 

@@ -84,6 +84,10 @@ export const resolveOptionFlow = (
   return 'direct';
 };
 
+/** Bare machine code ('nao_aplicavel'), as opposed to a user-facing text. */
+export const isMachineCode = (text: unknown): text is string =>
+  typeof text === 'string' && /^[a-z_]+$/.test(text);
+
 // Canonical discard motivos (ConversationWorkflow/attendanceMotivos.js). `value` is the
 // pt-BR string persisted to the backend / CV; "Outro" sends the free text instead.
 export const DISCARD_MOTIVOS = [

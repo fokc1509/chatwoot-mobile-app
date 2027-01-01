@@ -4,13 +4,14 @@ import { apiService } from '@/services/APIService';
 import I18n from '@/i18n';
 import { getHttpStatus } from '@/utils/httpUtils';
 import { classifyUnauthorized } from '@/utils/unauthorized';
+import { isMachineCode } from './attendanceRules';
 import type {
   AttendanceActionBody,
   AttendanceStatus,
   InteractiveClickBody,
 } from './attendanceTypes';
 
-// 403/422 carry user-facing rule errors; the global handler must not toast them.
+// 403/409/422 carry user-facing rule errors; the global handler must not toast them.
 const OPT_OUT: AxiosRequestConfig = { skipGlobalErrorHandler: true };
 
 export class AttendanceService {
@@ -46,8 +47,8 @@ const getErrorData = (error: unknown): ErrorData | undefined => {
 
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
-// MOTIVO_REQUIRED → the adiar modal text; 401 role refusal → ERRORS.NOT_ALLOWED; other 403/422 → the server's `error`
-// (or `message`); anything else → the generic attendance error.
+// MOTIVO_REQUIRED → the adiar modal text; 401 role refusal → ERRORS.NOT_ALLOWED; other 403/409/422 → the server's
+// `error` (or `message`), except a bare code in a 409; anything else → the generic attendance error.
 export const getAttendanceErrorMessage = (error: unknown): string => {
   const status = getHttpStatus(error);
   const data = getErrorData(error);
@@ -57,9 +58,9 @@ export const getAttendanceErrorMessage = (error: unknown): string => {
   if (status === 401 && classifyUnauthorized(data) === 'forbidden') {
     return I18n.t('ERRORS.NOT_ALLOWED');
   }
-  if (status === 403 || status === 422) {
-    if (nonEmpty(data?.error)) return data.error;
-    if (nonEmpty(data?.message)) return data.message;
+  if (status === 403 || status === 409 || status === 422) {
+    const text = [data?.error, data?.message].find(nonEmpty);
+    if (text && !(status === 409 && isMachineCode(text))) return text;
   }
   return I18n.t('ATTENDANCE.ERROR');
 };

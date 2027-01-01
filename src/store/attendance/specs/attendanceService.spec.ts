@@ -94,6 +94,25 @@ describe('getAttendanceErrorMessage', () => {
     expect(getAttendanceErrorMessage(error)).toBe('Algo deu errado');
   });
 
+  it('returns the server sentence for a 409, with or without a code', () => {
+    const error = 'Este pedido de descarte foi cancelado porque a visita foi agendada.';
+    for (const data of [
+      { error, code: 'PEDIDO_CANCELADO_VISITA' },
+      { error },
+      { message: error },
+    ]) {
+      expect(getAttendanceErrorMessage({ response: { status: 409, data } })).toBe(error);
+    }
+  });
+
+  it('never shows the bare machine code of a 409', () => {
+    for (const data of [{ error: 'pedido_cancelado' }, { message: 'pedido_cancelado' }, {}]) {
+      expect(getAttendanceErrorMessage({ response: { status: 409, data } })).toBe(
+        'ATTENDANCE.ERROR',
+      );
+    }
+  });
+
   it('explains a role refusal, but not an expired session', () => {
     const refusal = { error: 'You are not authorized to do this action' };
     expect(getAttendanceErrorMessage({ response: { status: 401, data: refusal } })).toBe(
