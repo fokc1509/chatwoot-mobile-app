@@ -12,13 +12,14 @@ import { Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-nati
 import { useStore } from 'react-redux';
 
 import i18n from '@/i18n';
-import { useAoMudarDeTela } from '@/navigation/useOutroNaTela';
+import { useAoMudarDeTela, useAvisoDoLead } from '@/navigation/useOutroNaTela';
 import { useAttendanceFlow } from '@/screens/chat-screen/components/attendance/AttendanceFlowHost';
 import { AttendanceModalShell } from '@/screens/chat-screen/components/attendance/ConfirmModal';
 import type { RootState } from '@/store';
 import { interfaceKey } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { leadReload } from '@/store/lead/leadReload';
+import { selectLeadByDisplayId } from '@/store/lead/leadSelectors';
 import {
   LembreteService,
   recusaDoLembrete,
@@ -66,6 +67,8 @@ interface Pedido {
   enviando: boolean;
   /** Closed while it sent, because another lead came to the screen: the answer is still told. */
   largado: boolean;
+  /** Of the lead, for that notice. */
+  nome?: string | null;
 }
 
 type Escolha = OpcaoDeLembrete | 'ESCOLHER';
@@ -323,6 +326,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
     return pedido && !pedido.enviando && aindaDoDono(pedido) ? pedido : null;
   };
 
+  const avisa = useAvisoDoLead();
   const enviar = async (chamada: (pedido: Pedido) => Promise<void>, avisoKey: string) => {
     const pedido = pedidoLivre();
     if (!pedido) return;
@@ -336,7 +340,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
       if (!vale()) return;
       const frase = recusaDoLembrete(error)?.frase ?? i18n.t('ARQOS_LEADS.LEMBRAR.ERRO');
       if (pedido.largado) {
-        showToast({ message: frase });
+        avisa(pedido.displayId, pedido.nome, frase);
         return;
       }
       pedido.enviando = false;
@@ -347,7 +351,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
     }
     if (!vale()) return;
     if (!pedido.largado) fechar();
-    showToast({ message: i18n.t(avisoKey) });
+    avisa(pedido.displayId, pedido.nome, i18n.t(avisoKey));
     leadReload.reloadNow();
   };
 
@@ -438,6 +442,7 @@ export const LembreteProvider = ({ children }: { children: React.ReactNode }) =>
     const pedido = pedidoRef.current;
     if (pedido && outroNaTela(pedido.displayId)) {
       pedido.largado = pedido.enviando;
+      pedido.nome = selectLeadByDisplayId(store.getState(), pedido.displayId)?.nome;
       fechar();
     }
     if (manterDepois && outroNaTela(manterDepois.displayId)) setManterDepois(null);

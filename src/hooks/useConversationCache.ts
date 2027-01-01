@@ -9,8 +9,12 @@ import { interfaceKey, selectNovaInterface } from '@/store/arqos-interface/arqos
 import { keepAssignableAgents } from '@/store/assignable-agent/assignableAgentSlice';
 import { selectCalls } from '@/store/call/callSelectors';
 import { keepContacts } from '@/store/contact/contactSlice';
-import { selectConversationById } from '@/store/conversation/conversationSelectors';
+import {
+  selectAllConversations,
+  selectConversationById,
+} from '@/store/conversation/conversationSelectors';
 import { keepConversations } from '@/store/conversation/conversationSlice';
+import { isOnServer } from '@/store/conversation/messageHistory';
 
 /**
  * Conversations held before the cache is emptied with the app in front. Each takes a few KB, and
@@ -51,6 +55,10 @@ const keepOnlyOpen = (open: OpenParams[]) => (dispatch: AppDispatch, getState: (
     ...[...inPane].map(({ id }) => id),
     // An Arqos call has the number of the conversation in the second.
     ...selectCalls(state).flatMap(call => [call.conversationId, call.conversationDisplayId]),
+    // Only the phone has these messages.
+    ...selectAllConversations(state)
+      .filter(({ messages }) => messages?.some(message => !isOnServer(message)))
+      .map(({ id }) => id),
   ]);
   const conversations = conversationIds.map(id => selectConversationById(state, id));
   const contactIds = [
@@ -65,7 +73,8 @@ const keepOnlyOpen = (open: OpenParams[]) => (dispatch: AppDispatch, getState: (
 /**
  * The socket brings every conversation of the inbox, and the phone saves them. The old interface
  * empties them in its list, which the new one does not have: here it is done on launch, on return
- * after a while and when they are too many, except for what open screens and calls use.
+ * after a while and when they are too many, except for what open screens and calls use and for
+ * messages that were not sent.
  */
 export const useConversationCache = (): void => {
   const dispatch = useAppDispatch();

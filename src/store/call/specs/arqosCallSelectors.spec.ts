@@ -1,4 +1,5 @@
 import type { RootState } from '@/store';
+import type { Lead } from '@/store/lead/leadTypes';
 import type { Conversation } from '@/types';
 import type { Inbox } from '@/types/Inbox';
 
@@ -38,9 +39,26 @@ const conversation = (assigneeId?: number, id = 42, assigneeType?: 'User' | 'Age
     id,
     meta: { assignee: assigneeId ? { id: assigneeId } : undefined, assigneeType },
   }) as Conversation;
-const stateWith = (conversations: Conversation[], accountId = 1) =>
+const SERVER = 'https://server/';
+interface Leads {
+  leads?: Partial<Lead>[];
+  /** The account of the list. */
+  listOf?: number | null;
+  nova?: boolean;
+}
+const stateWith = (
+  conversations: Conversation[],
+  accountId = 1,
+  { leads = [], listOf = accountId, nova = true }: Leads = {},
+) =>
   ({
     auth: { user: { id: ME, account_id: accountId } },
+    settings: { installationUrl: SERVER },
+    arqosInterface: {
+      access: { [`${SERVER}|${ME}|${accountId}`]: true },
+      preference: { [`${SERVER}|${ME}|${accountId}`]: nova },
+    },
+    leads: { accountId: listOf, leads },
     conversations: {
       ids: conversations.map(entry => entry.id),
       entities: Object.fromEntries(conversations.map(entry => [entry.id, entry])),
@@ -144,6 +162,46 @@ describe('selectCallConversationId', () => {
   it('does not change other calls', () => {
     expect(selectCallConversationId(stateWith([]), upstreamCall)).toBe(9);
     expect(selectCallConversationId(stateWith([]), null)).toBeUndefined();
+  });
+});
+
+describe('an Arqos call whose conversation the app does not hold', () => {
+  const own = { display_id: 42, pode_abrir: true, em_corrida: false };
+  const of = (state: RootState, call = arqosCall) => [
+    selectDeclineLabelKey(state, call),
+    selectCallConversationId(state, call),
+  ];
+
+  it('is of an open lead of the list: declines, and opens it', () => {
+    expect(of(stateWith([], 1, { leads: [own] }))).toEqual([DECLINE, 42]);
+    // Without an account, the call belongs to the selected one.
+    const noAccount = { ...arqosCall, accountId: undefined };
+    expect(of(stateWith([], 1, { leads: [own] }), noAccount)).toEqual([DECLINE, 42]);
+  });
+
+  it.each<[string, RootState]>([
+    ['with the old interface', stateWith([], 1, { leads: [own], nova: false })],
+    ['from another lead', stateWith([], 1, { leads: [{ ...own, display_id: 43 }] })],
+    ['before the list arrives', stateWith([], 1, { listOf: null })],
+    ['with the list of another account', stateWith([], 1, { leads: [own], listOf: 2 })],
+    ['to another account, with the same number', stateWith([], 2, { leads: [own] })],
+    ['from a lead with the AI', stateWith([], 1, { leads: [{ ...own, pode_abrir: false }] })],
+    ['from a lead offered to others', stateWith([], 1, { leads: [{ ...own, em_corrida: true }] })],
+  ])('%s, passes on and opens nothing', (_, state) => {
+    expect(of(state)).toEqual([PASS, undefined]);
+  });
+
+  it('once it holds it, goes by the conversation and not by the list', () => {
+    expect(of(stateWith([conversation(2)], 1, { leads: [own] }))).toEqual([PASS, 42]);
+    const withAI = { ...own, pode_abrir: false };
+    expect(of(stateWith([conversation(ME)], 1, { leads: [withAI] }))).toEqual([DECLINE, 42]);
+  });
+
+  it('does not change other calls', () => {
+    expect(of(stateWith([], 1, { leads: [own] }), upstreamCall)).toEqual([
+      'CONVERSATION.VOICE_WIDGET.REJECT_CALL',
+      9,
+    ]);
   });
 });
 

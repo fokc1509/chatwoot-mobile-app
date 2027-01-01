@@ -1,6 +1,8 @@
 import { NavigationContainerRefContext } from '@react-navigation/native';
 import { useCallback, useContext, useEffect, useRef } from 'react';
 
+import { showToast } from '@/utils/toastUtils';
+
 /** Tells whether the lead screen in sight, if any, is of another lead. */
 export const useOutroNaTela = () => {
   const navigation = useContext(NavigationContainerRefContext);
@@ -12,6 +14,16 @@ export const useOutroNaTela = () => {
       return !!conversa && Number(params?.conversationId) !== displayId;
     },
     [navigation],
+  );
+};
+
+/** Shows the notice of an action on a lead. Over another lead, it says whose it is, if known. */
+export const useAvisoDoLead = () => {
+  const outroNaTela = useOutroNaTela();
+  return useCallback(
+    (displayId: number, nome: string | null | undefined, aviso: string): void =>
+      showToast({ message: nome && outroNaTela(displayId) ? `${nome}: ${aviso}` : aviso }),
+    [outroNaTela],
   );
 };
 

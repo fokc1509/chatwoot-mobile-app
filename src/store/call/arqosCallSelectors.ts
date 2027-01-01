@@ -7,9 +7,11 @@ import {
 } from '@/services/voice/arqos/arqosCallMapping';
 import type { CallLine } from '@/services/voice/arqos/arqosCallTypes';
 import type { RootState } from '@/store';
+import { selectNovaInterface } from '@/store/arqos-interface/arqosInterfaceSelectors';
 import { selectCurrentUserAccountId, selectUserId } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectAllInboxes } from '@/store/inbox/inboxSelectors';
+import { selectLeadByDisplayId, selectLeadsAccountId } from '@/store/lead/leadSelectors';
 import type { Conversation } from '@/types';
 import type { Inbox } from '@/types/Inbox';
 
@@ -73,6 +75,23 @@ const selectArqosConversation = (state: RootState, call: LiveCall): Conversation
     : undefined;
 
 /**
+ * The new interface does not keep every conversation. For a call of one that is not in the store,
+ * its number when the list says it is the user's own.
+ */
+const selectOwnLeadOfCall = (state: RootState, call: LiveCall): number | undefined => {
+  if (
+    !call.conversationDisplayId ||
+    !isInSelectedAccount(state, call) ||
+    !selectNovaInterface(state) ||
+    selectLeadsAccountId(state) !== selectCurrentUserAccountId(state)
+  ) {
+    return undefined;
+  }
+  const lead = selectLeadByDisplayId(state, call.conversationDisplayId);
+  return lead?.pode_abrir && !lead.em_corrida ? lead.display_id : undefined;
+};
+
+/**
  * "Decline" only for a conversation that is known to be the user's own. Any other call came
  * from the queue, where the button passes it on.
  */
@@ -90,17 +109,25 @@ export const arqosDeclineLabelKey = (
 };
 
 /** Label of the red button of an incoming call. */
-export const selectDeclineLabelKey = (state: RootState, call: LiveCall) =>
-  call.backend === 'arqos'
-    ? arqosDeclineLabelKey(call, selectArqosConversation(state, call), selectUserId(state))
-    : 'CONVERSATION.VOICE_WIDGET.REJECT_CALL';
+export const selectDeclineLabelKey = (state: RootState, call: LiveCall) => {
+  if (call.backend !== 'arqos') return 'CONVERSATION.VOICE_WIDGET.REJECT_CALL';
+  const conversation = selectArqosConversation(state, call);
+  return !conversation && selectOwnLeadOfCall(state, call)
+    ? 'CONVERSATION.CALLS.ARQOS.DECLINE'
+    : arqosDeclineLabelKey(call, conversation, selectUserId(state));
+};
 
-/** The conversation the call screen can open; an Arqos call needs it in the store. */
+/**
+ * The conversation the call screen can open. An Arqos call needs it in the store or, in the new
+ * interface, in the list of leads.
+ */
 export const selectCallConversationId = (
   state: RootState,
   call: LiveCall | null | undefined,
 ): number | undefined =>
-  call?.backend === 'arqos' ? selectArqosConversation(state, call)?.id : call?.conversationId;
+  call?.backend === 'arqos'
+    ? (selectArqosConversation(state, call)?.id ?? selectOwnLeadOfCall(state, call))
+    : call?.conversationId;
 
 /** The Arqos server has no hold, but the phone may hold the call and the user must get it back. */
 export const showsHoldControl = (call: LiveCall, isOnHold: boolean) =>

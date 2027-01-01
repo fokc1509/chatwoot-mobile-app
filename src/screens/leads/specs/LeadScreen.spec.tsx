@@ -997,8 +997,8 @@ describe('uma janela aberta quando a notificação abre outro lead', () => {
     (apiService.post as jest.Mock).mockReturnValueOnce(envio);
     return responder;
   };
-  const enviarManter = async () => {
-    await comDois();
+  const enviarManter = async (extra?: Partial<Lead>) => {
+    await comDois(extra);
     await escolher('Manter lead');
     await escrever(MOTIVO);
     const resposta = segurar();
@@ -1087,7 +1087,7 @@ describe('uma janela aberta quando a notificação abre outro lead', () => {
     await escrever(MOTIVO);
 
     await resposta.sim();
-    expect(avisos()).toEqual(['Lead devolvido para a IA']);
+    expect(avisos()).toEqual(['Marina Duarte: Lead devolvido para a IA']);
     expect(campo()).toMatchObject({ value: MOTIVO, editable: true });
   });
 
@@ -1098,7 +1098,7 @@ describe('uma janela aberta quando a notificação abre outro lead', () => {
     const [, status, data] = caso;
     const resposta = await enviarManter();
     await resposta.nao(status, data);
-    expect(avisos()).toEqual([(data as { error?: string }).error ?? ERRO]);
+    expect(avisos()).toEqual([`Marina Duarte: ${(data as { error?: string }).error ?? ERRO}`]);
     expect(janela()).toBeUndefined();
 
     await escolher('Manter lead');
@@ -1141,7 +1141,7 @@ describe('uma janela aberta quando a notificação abre outro lead', () => {
     expect(janela()).toBeUndefined();
     reloadNow.mockClear();
     await resposta.sim();
-    expect(avisos()).toEqual(['Lembrete marcado']);
+    expect(avisos()).toEqual(['Marina Duarte: Lembrete marcado']);
     expect(reloadNow).toHaveBeenCalledTimes(1);
   });
 
@@ -1149,13 +1149,86 @@ describe('uma janela aberta quando a notificação abre outro lead', () => {
     const resposta = await enviarLembrete();
     await escolher('Lembrar depois');
     await resposta.nao(500, {});
-    expect(avisos()).toEqual(['Não foi possível salvar o lembrete. Tente de novo.']);
+    const frase = 'Não foi possível salvar o lembrete. Tente de novo.';
+    expect(avisos()).toEqual([`Marina Duarte: ${frase}`]);
     expect(titulo()).toBe('Quando devemos lembrar você deste lead?');
-    expect(textos(janela()!)).not.toContain(avisos()[0]);
+    expect(textos(janela()!)).not.toContain(frase);
+  });
+
+  it('"Manter lead" aceito diz de quem é, quando a lista chega', async () => {
+    const reloadUntil = jest.spyOn(leadReload, 'reloadUntil').mockImplementation(async () => {
+      chegarLeads(
+        lead({ coluna: 'parados', parado_em: 'adiados' }),
+        lead({ id: 21, display_id: 21, nome: 'Rui Prado' }),
+      );
+    });
+    const resposta = await enviarManter();
+    await resposta.sim();
+    expect(avisos()).toHaveLength(1);
+    expect(avisos()[0]).toMatch(/^Marina Duarte: \S/);
+    reloadUntil.mockRestore();
+  });
+
+  it('o nome vai com o aviso mesmo que o lead já tenha saído da lista', async () => {
+    const resposta = await enviarManter();
+    await lista(lead({ id: 21, display_id: 21, nome: 'Rui Prado' }));
+    await resposta.nao(500, {});
+    expect(avisos()).toEqual([`Marina Duarte: ${ERRO}`]);
+  });
+
+  it('sem nome conhecido, o aviso fica como está', async () => {
+    const resposta = await enviarManter({ nome: null });
+    await resposta.nao(500, {});
+    expect(avisos()).toEqual([ERRO]);
+  });
+
+  it('de uma conversa fora da lista, vale o nome do contato', async () => {
+    await comDois();
+    const sender = { id: 3, name: 'Ana Reis' };
+    await fazer(
+      () =>
+        void mockStore.dispatch(
+          addConversation(transformConversation(conversa({ id: 30, meta: { sender } }))),
+        ),
+    );
+    const { fluxo } = mockDoChat;
+    await fazer(() => navegacao.goBack());
+    await fazer(() => fluxo!.open('ia', { conversationId: 30 }));
+    const resposta = segurar();
+    await fazer(() => void tree.root.findByType(ConfirmModal).props.onConfirm());
+    await noTopo(21);
+    await resposta.nao(500, {});
+    expect(avisos()).toEqual([`Ana Reis: ${ERRO}`]);
+  });
+
+  it('com a lista ou o próprio lead na tela, também', async () => {
+    const naLista = await enviarManter();
+    await fazer(() => navegacao.reset({ routes: [{ name: 'Tab' }] }));
+    await naLista.nao(500, {});
+    expect(avisos()).toEqual([ERRO]);
+
+    act(() => tree.unmount());
+    const noLead = await enviarLembrete();
+    await noTopo(20);
+    await noLead.sim();
+    expect(avisos()).toEqual([ERRO, 'Lembrete marcado']);
+  });
+
+  it('na interface antiga, o aviso não leva nome', async () => {
+    await comDois();
+    await fazer(
+      () => void mockStore.dispatch(setPreference({ key: `${SERVIDOR}|7|1`, on: false })),
+    );
+    await fazer(() => mockDoChat.fluxo!.open('ia', { conversationId: 20 }));
+    const resposta = segurar();
+    await fazer(() => void tree.root.findByType(ConfirmModal).props.onConfirm());
+    await noTopo(21);
+    await resposta.sim();
+    expect(avisos()).toEqual(['Lead devolvido para a IA']);
   });
 
   it.each([
-    ['ação', enviarManter],
+    ['ação', () => enviarManter()],
     ['o lembrete', enviarLembrete],
   ])('%s de outra conta não avisa', async (_, enviar) => {
     const resposta = await enviar();
@@ -1331,7 +1404,7 @@ describe('ações que tiram o lead', () => {
     await aceitar();
     naTela();
     expect(textos()).toContain('Rui Prado');
-    expect(avisos()).toEqual([DEVOLVIDO]);
+    expect(avisos()).toEqual([`Marina Duarte: ${DEVOLVIDO}`]);
   });
 });
 

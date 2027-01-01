@@ -11,9 +11,13 @@ import { ArqosInterfaceService } from '@/store/arqos-interface/arqosInterfaceSer
 import arqosInterfaceReducer, { setPreference } from '@/store/arqos-interface/arqosInterfaceSlice';
 import { assignableAgentActions } from '@/store/assignable-agent/assignableAgentActions';
 import assignableAgentReducer from '@/store/assignable-agent/assignableAgentSlice';
+import { IncomingCallActions } from '@/screens/call/components/IncomingCallActions';
+import { selectCallConversationId } from '@/store/call/arqosCallSelectors';
 import callReducer, { addCall } from '@/store/call/callSlice';
+import type { LiveCall } from '@/store/call/callTypes';
 import contactReducer, { addContact } from '@/store/contact/contactSlice';
 import conversationReducer, { updateConversation } from '@/store/conversation/conversationSlice';
+import { fetchLeads } from '@/store/lead/leadActions';
 import { LeadService } from '@/store/lead/leadService';
 import leadReducer from '@/store/lead/leadSlice';
 
@@ -22,6 +26,11 @@ jest.mock('@/store/arqos-interface/arqosInterfaceService', () => ({
   ArqosInterfaceService: { acesso: jest.fn() },
 }));
 jest.mock('@/store/lead/leadService', () => ({ LeadService: { list: jest.fn() } }));
+// What draws the buttons of a call.
+jest.mock('@/svg-icons', () => ({ AnswerGlyph: () => null, EndGlyph: () => null }));
+jest.mock('@/screens/call/constants/callTheme', () => ({ useCallTheme: () => ({}) }));
+jest.mock('@/screens/call/components/CallSurface', () => ({ CALL_GLASS: false }));
+jest.mock('@/screens/call/components/WideActionButton', () => ({ WideActionButton: () => null }));
 
 const SERVER = 'https://atendimento.arqos.online/';
 const KEY = `${SERVER}|7|1`;
@@ -173,7 +182,7 @@ it('launched by a push, keeps the conversation it opened as it was', async () =>
     routes: [{ name: 'ChatScreen', params: { conversationId: 20 } }],
     before: () => {
       teamInCache();
-      arrive(30, { messages });
+      arrive(30);
     },
   });
   expect(held()).toEqual({ conversations: [20], contacts: [1020], agents: ['5'] });
@@ -256,6 +265,93 @@ it('keeps the conversation of a call', async () => {
     },
   });
   expect(held().conversations).toEqual([20, 22]);
+});
+
+describe('a call that rings after the cache was emptied', () => {
+  const call: LiveCall = {
+    callSid: 'call',
+    callDirection: 'inbound',
+    backend: 'arqos',
+    provider: 'whatsapp',
+    accountId: 1,
+    conversationDisplayId: 20,
+    isActive: false,
+    addedAt: 1,
+  };
+  const list = (...displayIds: number[]) => ({
+    leads: displayIds.map(id => ({ display_id: id, pode_abrir: true, em_corrida: false })),
+    vendidos: [],
+    meta: { gerado_em: '2027-01-01T12:00:00Z' },
+  });
+  let screen: ReactTestRenderer | undefined;
+  const ring = () => {
+    act(() => {
+      mockStore.dispatch(addCall(call));
+      screen = create(
+        <IncomingCallActions call={call} onAnswer={jest.fn()} onDecline={jest.fn()} />,
+      );
+    });
+  };
+  const red = () =>
+    screen!.root.findAll(({ props }) => !!props.onPress && !!props.label)[0].props.label;
+  const opens = () => selectCallConversationId(mockStore.getState() as never, call);
+  afterEach(() => act(() => screen?.unmount()));
+
+  it('from a lead of the broker: "Recusar", and the conversation opens', async () => {
+    (LeadService.list as jest.Mock).mockResolvedValue(list(20));
+    await launch();
+    act(teamInCache);
+    await awayFor(MINUTE + 1);
+    expect(held().conversations).toEqual([]);
+
+    ring();
+    expect(red()).toBe('Recusar');
+    expect(opens()).toBe(20);
+  });
+
+  it('before the first list, corrects itself when the list arrives', async () => {
+    let answer!: (value: object) => void;
+    (LeadService.list as jest.Mock).mockReturnValue(new Promise(done => (answer = done)));
+    await launch();
+    ring();
+    expect(red()).toBe('Passar');
+    expect(opens()).toBeUndefined();
+
+    await act(async () => answer(list(20)));
+    expect(red()).toBe('Recusar');
+    expect(opens()).toBe(20);
+
+    // And when the lead leaves the broker while it rings.
+    (LeadService.list as jest.Mock).mockResolvedValue(list(21));
+    await act(async () => void (await mockStore.dispatch(fetchLeads() as never)));
+    expect(red()).toBe('Passar');
+    expect(opens()).toBeUndefined();
+  });
+});
+
+it('keeps the conversation with a message that is being sent or was not sent', async () => {
+  const sent = { id: 1, status: 'sent' };
+  // Refused by WhatsApp after it reached the server, which has it.
+  const refused = { id: 2, status: 'failed' };
+  const unsent = () => {
+    arrive(20, { messages: [sent, { id: 'uuid-1', status: 'failed' }] });
+    arrive(21, { inboxId: 6, messages: [sent, { id: 'uuid-2', status: 'progress' }] });
+    arrive(22, { inboxId: 7, messages: [sent, refused] });
+    [5, 6, 7].forEach(agentsOf);
+  };
+  const KEPT = { conversations: [20, 21], contacts: [1020, 1021], agents: ['5', '6'] };
+  await launch({ before: unsent });
+  expect(held()).toEqual(KEPT);
+
+  act(unsent);
+  const failed = mockStore.getState().conversations.entities[20];
+  await awayFor(MINUTE + 1);
+  expect(held()).toEqual(KEPT);
+  expect(mockStore.getState().conversations.entities[20]).toBe(failed);
+
+  for (let id = 100; id <= 100 + CACHE_LIMIT; id += 1) act(() => arrive(id));
+  expect(held().conversations.length).toBeLessThanOrEqual(CACHE_LIMIT);
+  expect(held().conversations).toEqual(expect.arrayContaining([20, 21]));
 });
 
 it('empties when the interface is switched on with the app open', async () => {

@@ -13,7 +13,7 @@ import { useStore } from 'react-redux';
 
 import I18n from '@/i18n';
 import { useAppDispatch, useAppSelector } from '@/hooks';
-import { useAoMudarDeTela } from '@/navigation/useOutroNaTela';
+import { useAoMudarDeTela, useAvisoDoLead } from '@/navigation/useOutroNaTela';
 import { attendanceActions } from '@/store/attendance/attendanceActions';
 import { ADIAR_MOTIVO_MIN, canDirectDiscard } from '@/store/attendance/attendanceRules';
 import type { RootState } from '@/store';
@@ -22,7 +22,6 @@ import { interfaceKey, selectNovaInterface } from '@/store/arqos-interface/arqos
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { leadReload } from '@/store/lead/leadReload';
 import { selectLeadByDisplayId, selectLeads, selectLeadsStatus } from '@/store/lead/leadSelectors';
-import { showToast } from '@/utils/toastUtils';
 import {
   INITIAL_FLOW_SESSION,
   avisoDoManter,
@@ -74,6 +73,12 @@ export const useAttendanceFlow = (): AttendanceFlowApi => {
   const api = useContext(AttendanceFlowContextRef);
   if (!api) throw new Error('useAttendanceFlow must be used inside AttendanceFlowProvider');
   return api;
+};
+
+/** As the list has it or, for a conversation that is not in it, as its contact is called. */
+const nomeDoLead = (state: RootState, displayId: number): string | null | undefined => {
+  const lead = selectLeadByDisplayId(state, displayId);
+  return lead ? lead.nome : selectConversationById(state, displayId)?.meta?.sender?.name;
 };
 
 /** Lets a screen wrap the flows opened from inside it. */
@@ -264,9 +269,10 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     [update],
   );
 
+  const avisa = useAvisoDoLead();
   /** The server may have made it a request to the supervision: the list tells which. */
   const avisaQuandoListado = useCallback(
-    async (displayId: number) => {
+    async (displayId: number, nome: string | null | undefined) => {
       const before = store.getState();
       const lead = () => selectLeadByDisplayId(store.getState(), displayId);
       await leadReload.reloadUntil(() => manterNaLista(lead()));
@@ -274,9 +280,9 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       const reloaded =
         selectLeads(state) !== selectLeads(before) && selectLeadsStatus(state) === 'pronto';
       if (!reloaded || interfaceKey(state) !== interfaceKey(before)) return;
-      showToast({ message: I18n.t(avisoDoManter(lead())) });
+      avisa(displayId, nome, I18n.t(avisoDoManter(lead())));
     },
-    [store],
+    [store, avisa],
   );
 
   useAoMudarDeTela(outroNaTela => {
@@ -293,7 +299,9 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
     async (input: FlowInput) => {
       const before = sessionRef.current;
       if (!before.active || before.submitting) return;
-      const { flow, ctx } = before.active;
+      const { flow, ctx, nova } = before.active;
+      // Taken before sending: the action may take the lead off the list.
+      const nome = nova ? nomeDoLead(store.getState(), ctx.conversationId) : null;
       const envio = { motivo: input.adiarMotivo ?? input.aguardarMotivo ?? '', largado: false };
       envioRef.current = envio;
       update({ type: 'submit' });
@@ -321,15 +329,15 @@ export const AttendanceFlowProvider = ({ children }: { children: React.ReactNode
       }
       const naJanela = outcome.inlineError ?? outcome.recusa;
       const aviso = outcome.toast ?? (envio.largado ? naJanela : null);
-      if (aviso) showToast({ message: aviso });
+      if (aviso) avisa(ctx.conversationId, nome, aviso);
       const feito = result.status === 'success';
       if (feito) ctx.onDone?.({ pedido: soPediuDescarte(before.active) });
       ctx.onSending?.(false);
       if (!feito) return;
-      if (result.messageKey === null) avisaQuandoListado(ctx.conversationId);
+      if (result.messageKey === null) avisaQuandoListado(ctx.conversationId, nome);
       else leadReload.request();
     },
-    [depsDe, update, avisaQuandoListado, store],
+    [depsDe, update, avisa, avisaQuandoListado, store],
   );
 
   const api = useMemo(() => ({ open }), [open]);
