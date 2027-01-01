@@ -1,5 +1,5 @@
 import React from 'react';
-import { Keyboard, Modal, ScrollView, Text } from 'react-native';
+import { AccessibilityInfo, Keyboard, Modal, Platform, ScrollView, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AdiarModal } from '../AdiarModal';
@@ -67,6 +67,44 @@ describe('AttendanceModalShell', () => {
     expect(errors()[0].props).toMatchObject({
       accessibilityRole: 'alert',
       accessibilityLiveRegion: 'polite',
+    });
+  });
+
+  describe('to VoiceOver, which ignores the live region', () => {
+    // React Native's jest setup already mocks it.
+    const announce = jest.mocked(AccessibilityInfo.announceForAccessibility);
+    beforeEach(() => {
+      announce.mockClear();
+      jest.replaceProperty(Platform, 'OS', 'ios');
+    });
+    afterEach(() => jest.restoreAllMocks());
+    const show = (props: object) => act(async () => tree.update(shell(props)));
+    const said = () => announce.mock.calls.map(([sentence]) => sentence);
+
+    it('says the error once when it appears, changes or comes back', async () => {
+      await render(shell({}));
+      expect(said()).toEqual([]);
+      await show({ error: 'Não deu.' });
+      await show({ error: 'Não deu.', submitting: true });
+      expect(said()).toEqual(['Não deu.']);
+      await show({ error: 'Outra.' });
+      await show({ error: null });
+      expect(said()).toEqual(['Não deu.', 'Outra.']);
+      await show({ error: 'Outra.' });
+      expect(said()).toEqual(['Não deu.', 'Outra.', 'Outra.']);
+    });
+
+    it('waits for the modal to be visible', async () => {
+      await render(shell({ error: 'Não deu.', visible: false }));
+      expect(said()).toEqual([]);
+      await show({ error: 'Não deu.' });
+      expect(said()).toEqual(['Não deu.']);
+    });
+
+    it('leaves Android to its live region', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      await render(shell({ error: 'Não deu.' }));
+      expect(said()).toEqual([]);
     });
   });
 });

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -63,6 +64,12 @@ export const AttendanceModalShell = ({
     );
     return () => subscription.remove();
   }, [scroll, visible]);
+  // On Android the live region below says it; iOS has none, nor a trait for the `alert` role.
+  useEffect(() => {
+    if (Platform.OS === 'ios' && visible && error) {
+      AccessibilityInfo.announceForAccessibility(error);
+    }
+  }, [visible, error]);
   const requestClose = () => {
     if (!submitting) onCancel();
   };
