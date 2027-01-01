@@ -1,6 +1,7 @@
 # Meus leads no app Arqos Atendimento (corretor): design
 
-Data: 2027-01-01 · Etapa 1, só o corretor. **Situação: aguardando aprovação do Felipe.** Nada construído.
+Data: 2027-01-01 · Etapa 1, só o corretor. **Aprovado pelo Felipe em 01/01/2027**, com as telas e as diferenças em
+relação à web (lista única, filtros, ações em Mais ações, Vendidos no fim).
 Substitui `2026-12-26-arqos-leads-corretor-design.md`.
 Telas: https://claude.ai/artifact/1iRa2oQLN568TkE7Lq6bPq (privado; claro e escuro). Onde divergirem, vale este texto.
 
@@ -112,7 +113,7 @@ O texto é o do servidor quando vem uma frase. Quando vem só um código (`fora_
 frase; sem frase, o erro genérico. Manter lead não fecha nem perde o
 motivo escrito.
 
-### Correções que valem também na interface antiga (**a confirmar pelo Felipe**)
+### Correções que valem também na interface antiga (aprovadas; ramo `fix/arqos-recusas-atendimento`)
 
 O servidor já aplica estas regras, e hoje o app age ou informa errado:
 
