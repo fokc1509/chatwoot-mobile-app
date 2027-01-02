@@ -129,7 +129,7 @@ quando o modal abre por um botão dentro da conversa.
 
 ## Mudanças previstas no servidor
 
-Avisadas pela sessão `cw-novaui` em 01/01/2027. Em homologação, ainda fora da produção; nomes finais:
+Avisadas pela sessão `cw-novaui` em 01/01/2027. Em produção desde 01/01/2027, 20h59 (4.20.2-arqos7.39.0); nomes finais:
 
 - Aguardar lançamento passa a durar até 60 dias. Cada lead de `GET arqos/meus_leads` traz `lancamento_ate` (data em UTC, ou nulo).
   Com ela, o cartão e o topo da tela do lead dizem "Volta em DD/MM" ou, passada a data, "Volta vencida"; sem ela, tudo como hoje.
